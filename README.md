@@ -1,0 +1,203 @@
+# Rust 跨平台全栈模板（含 Service Mesh 示例）
+
+一套结构清晰的 Rust 跨平台全栈基础，自带可替换的 Service Mesh 示例。
+
+## 架构
+
+```text
+apps/web-client    -> service-mesh
+apps/desktop-app   -> service-mesh -> platform
+apps/mobile-app    -> service-mesh -> platform
+
+service-mesh
+  -> app-shell, app-state, api-client, ui-components
+
+api-client -> shared-types
+app-state  -> api-client
+app-shell  -> dioxus
+platform   -> wasm32 / native
+```
+
+```text
+apps/*/src/main.rs          由平台注入 PlatformHandle，启动 service_mesh::App
+examples/service-mesh       业务示例：Router、服务页、工单页、Mock 数据
+crates/api-client           纯 Rust HTTP 客户端，支持 Web/native 运行时配置
+crates/app-state            分页状态机，负责统一的 Loaded/Failed 语义
+crates/app-shell            Dioxus 通用布局、导航、通知和 Table/Pager
+crates/platform             平台能力抽象：Web localStorage / Desktop 文件存储 / Mobile 打开链接
+crates/api-server           Axum API，错误统一为 {"error":{"code","message"}}
+crates/core-engine          业务校验与状态流转
+crates/storage-db           SQLite 持久化、迁移
+```
+
+分层边界：
+
+- `api-client`、`app-state`、`shared-types` 是无 UI 的基础层；`app-shell` 只负责通用布局。
+- Service Mesh 业务都在 `examples/service-mesh`，删除它后底座依然完整。
+- 平台能力通过 `platform::PlatformHandle` 注入到应用，示例 UI 只消费接口。
+
+## 快速开始
+
+```bash
+# 1. 编译并启动后端（默认 127.0.0.1:3000）
+cargo run -p server
+
+# 2. 启动 Web 端（新终端）
+cd apps/web-client
+dx serve --platform web
+
+# 3. 启动桌面端（新终端）
+cargo run -p desktop-app
+```
+
+### 环境要求
+
+| 依赖 | 版本 |
+|---|---|
+| Rust | 1.85+（已加 `rust-toolchain.toml`） |
+| Dioxus CLI (`dx`) | 0.7.10 |
+| wasm 目标 | `wasm32-unknown-unknown` |
+
+### Linux 系统库
+
+Fedora：
+
+```bash
+sudo dnf install gtk3-devel webkit2gtk4.1-devel libxdo-devel openssl-devel pkg-config
+```
+
+Ubuntu / Debian：
+
+```bash
+sudo apt-get install pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+  libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+```
+
+## 演示
+
+Mock 数据默认关闭。需要离线演示时显式启用：
+
+```bash
+# Web
+cd apps/web-client
+dx serve --platform web --features demo
+
+# 桌面端
+cargo run -p desktop-app --features demo
+```
+
+只有连接失败、超时这类传输错误才会回退到 Mock 数据；HTTP 错误和 JSON 解析错误仍会显示为错误。
+
+### Web E2E
+
+```bash
+# 本地构建 + 浏览器端到端验证
+./scripts/e2e.sh
+```
+
+E2E 会启动 release 后端（`127.0.0.1:3000`）和静态 Web 服务（`127.0.0.1:9099`）。
+
+## 运行时 API 配置
+
+Web 没有运行期环境变量，请编辑 `apps/web-client/index.html`：
+
+```js
+window.__APP_CONFIG__ = { apiBaseUrl: "http://127.0.0.1:3000" };
+```
+
+这是部署时可直接修改的入口。
+
+Native 应用使用：
+
+```bash
+API_BASE_URL=http://127.0.0.1:3000 cargo run -p desktop-app
+```
+
+桌面/移动的存储能力默认为进程级文件存储（macOS/Linux）或 localStorage（Web）；移动端当前主要用于入口/验证。
+
+## API
+
+详细业务 API、工单状态流转和参数上限见：
+
+- [`docs/service-mesh.md`](docs/service-mesh.md)
+
+所有错误统一为：
+
+```json
+{
+  "error": {
+    "code": "invalid_query",
+    "message": "Failed to deserialize query string: limit: invalid digit found in string"
+  }
+}
+```
+
+常见 `code`：
+
+| `code` | HTTP | 说明 |
+|---|---|---|
+| `invalid_query` | 400 | 查询参数无法解析 |
+| `invalid_json` | 400 | 请求体不是合法 JSON |
+| `unsupported_media_type` | 415 | 缺少或错误的 `Content-Type` |
+| `validation_error` | 400 | 业务字段校验失败 |
+| `invalid_ticket_status` | 400 | 未知的工单状态 |
+| `not_found` | 404 | 资源或路由不存在 |
+| `method_not_allowed` | 405 | 路由存在但不支持该 HTTP 方法 |
+| `conflict` | 409 | 非法的工单状态流转 |
+| `internal_error` | 500 | 未预期的服务端错误 |
+
+## 验证
+
+```bash
+./scripts/test.sh       # fmt + clippy + workspace + demo + new crate tests
+./scripts/e2e.sh        # release server + Web E2E
+./scripts/build.sh      # server + desktop + web
+./validate_build.sh     # test + build
+```
+
+## 支持矩阵
+
+| 平台 | 编译/测试 | 状态 |
+|---|---|---|
+| Web | `dx build --release --platform web`, CI, E2E | 完整支持 |
+| Linux Desktop | `cargo build -p desktop-app --release`, CI | 完整支持 |
+| Windows/macOS Desktop | `cargo check -p desktop-app --all-targets`, CI | 手动桌面入口，未在本地验证 |
+| Android/iOS | `cargo check -p mobile-app`（宿主） | 只有入口，未验证真机构建 |
+
+## 当前限制
+
+- 暂无认证与授权，API 目前完全开放。
+- E2E 目前覆盖 Web，桌面/移动入口由 `cargo check` 保证。
+
+## 如何删除示例
+
+如果想只要底座：
+
+```bash
+rm -rf examples/service-mesh
+# 手动移除 root Cargo.toml 的 "examples/service-mesh" member
+# 依次删除或更新依赖它的 apps/*/src/main.rs
+```
+
+## 项目结构
+
+```text
+apps/
+  web-client/       WASM 入口
+  desktop-app/      桌面入口
+  mobile-app/       移动入口（当前主要验证入口）
+crates/
+  api-client/       纯 Rust HTTP 客户端
+  app-state/        分页状态与加载状态
+  app-shell/        Dioxus 通用布局、导航、通知、Table/Pager
+  platform/         Web/Native 平台能力
+  ui-components/    展示组件
+examples/
+  service-mesh/     Service Mesh 示例（可删除）
+scripts/
+  test.sh
+  e2e.sh
+  build.sh
+.github/workflows/
+  ci.yml
+```

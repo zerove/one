@@ -1,0 +1,6 @@
+[application]
+name = "web-client"
+
+# 页面标题由 index.html 提供；留空避免 dx 追加默认标题。
+[web.app]
+title = ""

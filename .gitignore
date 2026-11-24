@@ -1,0 +1,22 @@
+# Build output
+/target/
+/dist/
+apps/web-client/dist/
+.dioxus/
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+
+# Local environment and tooling noise
+.env
+.adg-hook.log
+**/*.rs.bk
+.DS_Store
+
+# E2E artifacts
+e2e/node_modules/
+e2e/playwright-report/
+e2e/test-results/
+e2e/e2e-services.db*

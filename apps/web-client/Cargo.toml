@@ -1,0 +1,15 @@
+[package]
+name = "web-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+service-mesh = { path = "../../examples/service-mesh" }
+platform = { path = "../../crates/platform" }
+dioxus = { version = "0.7", features = ["web"] }
+console_error_panic_hook = "0.1"
+
+[features]
+default = []
+demo = ["service-mesh/demo"]

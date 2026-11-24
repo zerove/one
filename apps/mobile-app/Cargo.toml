@@ -1,0 +1,14 @@
+[package]
+name = "mobile-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+service-mesh = { path = "../../examples/service-mesh" }
+platform = { path = "../../crates/platform" }
+dioxus = { version = "0.7", features = ["mobile"] }
+
+[features]
+default = []
+demo = ["service-mesh/demo"]

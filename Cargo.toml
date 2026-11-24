@@ -1,0 +1,44 @@
+[workspace]
+members = [
+    "crates/shared-types",
+    "crates/api-client",
+    "crates/app-state",
+    "crates/app-shell",
+    "crates/platform",
+    "crates/storage-db",
+    "crates/core-engine",
+    "crates/api-server",
+    "crates/server",
+    "crates/ui-components",
+    "examples/service-mesh",
+    "apps/web-client",
+    "apps/desktop-app",
+    "apps/mobile-app",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.0", features = ["full"] }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower = { version = "0.5", features = ["util"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+reqwest = { version = "0.12", features = ["json"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1.0", features = ["v4"] }
+tempfile = "3.0"
+percent-encoding = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

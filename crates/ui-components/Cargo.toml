@@ -1,0 +1,9 @@
+[package]
+name = "ui-components"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+dioxus = { version = "0.7", default-features = false, features = ["macro", "html"] }

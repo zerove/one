@@ -1,0 +1,11 @@
+[package]
+name = "core-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+uuid = { workspace = true }
+shared-types = { path = "../shared-types" }
+storage-db = { path = "../storage-db" }

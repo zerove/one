@@ -1,0 +1,18 @@
+[package]
+name = "service-mesh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+shared-types = { path = "../../crates/shared-types" }
+api-client = { path = "../../crates/api-client" }
+app-state = { path = "../../crates/app-state" }
+app-shell = { path = "../../crates/app-shell" }
+platform = { path = "../../crates/platform" }
+ui-components = { path = "../../crates/ui-components" }
+dioxus = { version = "0.7", default-features = false, features = ["macro", "html", "signals", "hooks", "router"] }
+
+[features]
+default = []
+demo = []

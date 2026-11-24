@@ -1,0 +1,20 @@
+[package]
+name = "api-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+core-engine = { path = "../core-engine" }
+shared-types = { path = "../shared-types" }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+percent-encoding = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tower = { workspace = true }
