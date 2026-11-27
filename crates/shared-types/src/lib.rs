@@ -142,6 +142,30 @@ pub struct Page<T> {
     pub offset: u32,
 }
 
+/// A domain-agnostic resource record.
+///
+/// Any business entity can be modelled as a `GenericResource`: the `kind`
+/// selects the entity type (for example `user`, `order`, `article`) and
+/// `data` carries an arbitrary JSON payload. This keeps the foundation free of
+/// any specific domain while still offering a ready-to-use persistence and API
+/// path for new applications.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct GenericResource {
+    pub id: String,
+    pub kind: String,
+    pub data: serde_json::Value,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Request body used to create or replace a [`GenericResource`].
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct UpsertResourceRequest {
+    pub id: String,
+    pub kind: String,
+    pub data: serde_json::Value,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

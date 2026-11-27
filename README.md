@@ -1,6 +1,6 @@
-# Rust 跨平台全栈模板（含 Service Mesh 示例）
+# Rust 高性能全栈跨平台基础框架（含 Service Mesh 示例）
 
-一套结构清晰的 Rust 跨平台全栈基础，自带可替换的 Service Mesh 示例。
+一套用于快速开发全栈跨平台不同类型应用的高性能、低资源占用、极致使用体验的基础框架，自带可替换的 Service Mesh 示例。
 
 ## 架构
 
@@ -169,15 +169,16 @@ API_BASE_URL=http://127.0.0.1:3000 cargo run -p desktop-app
 - 暂无认证与授权，API 目前完全开放。
 - E2E 目前覆盖 Web，桌面/移动入口由 `cargo check` 保证。
 
-## 如何删除示例
+## 如何移除示例并开始自定义开发
 
-如果想只要底座：
+本框架设计为纯净、高性能的跨平台基础底座。`examples/service-mesh` 仅作为全栈架构参考示例。若需将其移除以开发您自己的应用：
 
 ```bash
-rm -rf examples/service-mesh
-# 手动移除 root Cargo.toml 的 "examples/service-mesh" member
-# 依次删除或更新依赖它的 apps/*/src/main.rs
+# 运行一键净化脚本，自动清理示例目录并更新 Cargo.toml
+./scripts/clean-example.sh
 ```
+
+之后，您可以在 `apps/*/src/main.rs` 中接入您自己的业务 UI 和模块。
 
 ## 项目结构
 

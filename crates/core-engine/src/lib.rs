@@ -1,6 +1,6 @@
 use shared_types::{
-    CreateTicketRequest, Page, ServiceItem, ServiceTicket, TicketStatus, DEFAULT_PAGE_LIMIT,
-    MAX_PAGE_LIMIT,
+    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
+    UpsertResourceRequest, DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT,
 };
 use std::collections::HashSet;
 use std::path::Path;
@@ -12,6 +12,8 @@ const MAX_CATEGORY_CHARS: usize = 60;
 const MAX_DESCRIPTION_CHARS: usize = 2048;
 const MAX_PLATFORMS: usize = 8;
 const MAX_PLATFORM_CHARS: usize = 32;
+const MAX_RESOURCE_KIND_CHARS: usize = 64;
+const MAX_RESOURCE_DATA_CHARS: usize = 65_536;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -119,6 +121,38 @@ impl CoreEngine {
         self.db.update_ticket_status(ticket_id, status)?;
         self.get_ticket(ticket_id)
     }
+
+    pub fn upsert_resource(
+        &mut self,
+        request: &UpsertResourceRequest,
+    ) -> Result<GenericResource, EngineError> {
+        validate_resource_request(request)?;
+        Ok(self.db.upsert_resource(request)?)
+    }
+
+    pub fn get_resource(&self, id: &str) -> Result<GenericResource, EngineError> {
+        self.db
+            .get_resource(id)?
+            .ok_or_else(|| EngineError::NotFound(format!("resource not found: {id}")))
+    }
+
+    pub fn list_resources(
+        &self,
+        kind: Option<&str>,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<Page<GenericResource>, EngineError> {
+        let (limit, offset) = pagination(limit, offset)?;
+        Ok(self.db.list_resources(kind, limit, offset)?)
+    }
+
+    pub fn delete_resource(&mut self, id: &str) -> Result<(), EngineError> {
+        if self.db.delete_resource(id)? {
+            Ok(())
+        } else {
+            Err(EngineError::NotFound(format!("resource not found: {id}")))
+        }
+    }
 }
 
 fn pagination(limit: Option<u32>, offset: Option<u32>) -> Result<(u32, u32), EngineError> {
@@ -193,6 +227,22 @@ fn validate_ticket_request(request: &CreateTicketRequest) -> Result<(), EngineEr
         return Err(EngineError::Validation(
             "payload must be at most 4096 characters".into(),
         ));
+    }
+    Ok(())
+}
+
+fn validate_resource_request(request: &UpsertResourceRequest) -> Result<(), EngineError> {
+    validate_text("id", &request.id, MAX_ID_CHARS)?;
+    validate_text("kind", &request.kind, MAX_RESOURCE_KIND_CHARS)?;
+
+    let data_len = serde_json::to_string(&request.data)
+        .map_err(|error| EngineError::Validation(format!("data is not serializable: {error}")))?
+        .chars()
+        .count();
+    if data_len > MAX_RESOURCE_DATA_CHARS {
+        return Err(EngineError::Validation(format!(
+            "data must be at most {MAX_RESOURCE_DATA_CHARS} characters"
+        )));
     }
     Ok(())
 }
@@ -435,6 +485,46 @@ mod tests {
         assert!(matches!(
             engine.update_ticket_status("missing", TicketStatus::Closed),
             Err(EngineError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn manages_generic_resources() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        let resource = engine
+            .upsert_resource(&UpsertResourceRequest {
+                id: "res-1".into(),
+                kind: "article".into(),
+                data: serde_json::json!({ "title": "Test Article" }),
+            })
+            .unwrap();
+        assert_eq!(resource.kind, "article");
+
+        let fetched = engine.get_resource("res-1").unwrap();
+        assert_eq!(fetched, resource);
+
+        let list = engine.list_resources(Some("article"), None, None).unwrap();
+        assert_eq!(list.total, 1);
+        assert_eq!(list.items[0].id, "res-1");
+
+        engine.delete_resource("res-1").unwrap();
+        assert!(matches!(
+            engine.get_resource("res-1"),
+            Err(EngineError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_resource_request() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        let request = UpsertResourceRequest {
+            id: String::new(),
+            kind: "article".into(),
+            data: serde_json::json!({}),
+        };
+        assert!(matches!(
+            engine.upsert_resource(&request),
+            Err(EngineError::Validation(_))
         ));
     }
 }

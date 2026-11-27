@@ -1,5 +1,8 @@
 use rusqlite::{params, types::Value, Connection, OptionalExtension};
-use shared_types::{Page, ServiceItem, ServiceStatus, ServiceTicket, TicketStatus};
+use shared_types::{
+    GenericResource, Page, ServiceItem, ServiceStatus, ServiceTicket, TicketStatus,
+    UpsertResourceRequest,
+};
 use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
@@ -84,13 +87,30 @@ const MIGRATIONS: &[(i64, &str)] = &[
             ON service_tickets (service_id, status, created_at DESC, ticket_id);
         ",
     ),
+    (
+        5,
+        "
+        CREATE TABLE IF NOT EXISTS generic_resources (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            data TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_generic_resources_kind
+            ON generic_resources (kind, updated_at DESC, id);
+        ",
+    ),
 ];
 
 const SERVICE_COLUMNS: &str = "id, name, category, platforms, status, latency_ms, description";
 const TICKET_COLUMNS: &str = "ticket_id, service_id, status, payload, created_at";
+const RESOURCE_COLUMNS: &str = "id, kind, data, created_at, updated_at";
 
 type ServiceRow = (String, String, String, String, String, i64, String);
 type TicketRow = (String, String, String, String, String);
+type ResourceRow = (String, String, String, String, String);
 
 pub struct Database {
     conn: Connection,
@@ -266,6 +286,86 @@ impl Database {
         )?;
         Ok(updated > 0)
     }
+
+    pub fn upsert_resource(&mut self, resource: &UpsertResourceRequest) -> Result<GenericResource> {
+        let data_json = serde_json::to_string(&resource.data)?;
+        self.conn.execute(
+            "INSERT INTO generic_resources (id, kind, data, created_at, updated_at)
+             VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+             ON CONFLICT(id) DO UPDATE SET
+                kind = excluded.kind,
+                data = excluded.data,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            params![resource.id, resource.kind, data_json],
+        )?;
+        self.get_resource(&resource.id)?
+            .ok_or_else(|| StorageError::InvalidData(format!("resource vanished: {}", resource.id)))
+    }
+
+    pub fn get_resource(&self, id: &str) -> Result<Option<GenericResource>> {
+        let row = self
+            .conn
+            .query_row(
+                &format!("SELECT {RESOURCE_COLUMNS} FROM generic_resources WHERE id = ?1"),
+                params![id],
+                map_resource_row,
+            )
+            .optional()?;
+        row.map(resource_from_row).transpose()
+    }
+
+    pub fn list_resources(
+        &self,
+        kind: Option<&str>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Page<GenericResource>> {
+        let (count_sql, count_values) = resource_count_query(kind);
+        let total: i64 = self.conn.query_row(
+            &count_sql,
+            rusqlite::params_from_iter(count_values.iter()),
+            |row| row.get(0),
+        )?;
+
+        let (list_sql, mut list_values) = resource_list_query(kind);
+        list_values.push(Value::Integer(i64::from(limit)));
+        list_values.push(Value::Integer(i64::from(offset)));
+
+        let mut statement = self.conn.prepare(&list_sql)?;
+        let rows = statement.query_map(
+            rusqlite::params_from_iter(list_values.iter()),
+            map_resource_row,
+        )?;
+
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(resource_from_row(row?)?);
+        }
+
+        Ok(Page {
+            items,
+            total: count_to_u64(total)?,
+            limit,
+            offset,
+        })
+    }
+
+    pub fn resource_exists(&self, id: &str) -> Result<bool> {
+        let exists: i64 = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM generic_resources WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        Ok(exists != 0)
+    }
+
+    pub fn delete_resource(&mut self, id: &str) -> Result<bool> {
+        let deleted = self
+            .conn
+            .execute("DELETE FROM generic_resources WHERE id = ?1", params![id])?;
+        Ok(deleted > 0)
+    }
 }
 
 fn service_filter(category: Option<&str>) -> (String, Vec<Value>) {
@@ -341,9 +441,62 @@ fn ticket_list_query(service_id: Option<&str>, status: Option<&str>) -> (String,
     )
 }
 
+fn resource_filter(kind: Option<&str>) -> (String, Vec<Value>) {
+    match kind {
+        Some(kind) => (
+            " WHERE kind = ?".to_string(),
+            vec![Value::Text(kind.to_owned())],
+        ),
+        None => (String::new(), Vec::new()),
+    }
+}
+
+fn resource_count_query(kind: Option<&str>) -> (String, Vec<Value>) {
+    let (filter, values) = resource_filter(kind);
+    (
+        format!("SELECT COUNT(*) FROM generic_resources{filter}"),
+        values,
+    )
+}
+
+fn resource_list_query(kind: Option<&str>) -> (String, Vec<Value>) {
+    let (filter, values) = resource_filter(kind);
+    (
+        format!(
+            "SELECT {RESOURCE_COLUMNS}
+             FROM generic_resources{filter}
+             ORDER BY updated_at DESC, id
+             LIMIT ? OFFSET ?"
+        ),
+        values,
+    )
+}
+
+fn map_resource_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ResourceRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+    ))
+}
+
+fn resource_from_row(
+    (id, kind, data_json, created_at, updated_at): ResourceRow,
+) -> Result<GenericResource> {
+    let data = serde_json::from_str(&data_json)?;
+    Ok(GenericResource {
+        id,
+        kind,
+        data,
+        created_at,
+        updated_at,
+    })
+}
+
 fn migrate(conn: &mut Connection) -> Result<()> {
     let mut current: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-
     for (version, sql) in MIGRATIONS {
         if *version <= current {
             continue;
@@ -485,6 +638,51 @@ mod tests {
     }
 
     #[test]
+    fn upserts_and_lists_generic_resources() {
+        use shared_types::UpsertResourceRequest;
+
+        let mut database = Database::new(":memory:").unwrap();
+        let created = database
+            .upsert_resource(&UpsertResourceRequest {
+                id: "res-1".into(),
+                kind: "article".into(),
+                data: serde_json::json!({ "title": "Hello" }),
+            })
+            .unwrap();
+        assert_eq!(created.kind, "article");
+        assert_eq!(created.data["title"], "Hello");
+
+        let updated = database
+            .upsert_resource(&UpsertResourceRequest {
+                id: "res-1".into(),
+                kind: "article".into(),
+                data: serde_json::json!({ "title": "Hello v2" }),
+            })
+            .unwrap();
+        assert_eq!(updated.data["title"], "Hello v2");
+        assert_eq!(updated.created_at, created.created_at);
+
+        database
+            .upsert_resource(&UpsertResourceRequest {
+                id: "res-2".into(),
+                kind: "user".into(),
+                data: serde_json::json!({ "name": "Ada" }),
+            })
+            .unwrap();
+
+        let all = database.list_resources(None, 50, 0).unwrap();
+        assert_eq!(all.total, 2);
+
+        let articles = database.list_resources(Some("article"), 50, 0).unwrap();
+        assert_eq!(articles.total, 1);
+        assert_eq!(articles.items[0].id, "res-1");
+
+        assert!(database.delete_resource("res-1").unwrap());
+        assert!(!database.delete_resource("res-1").unwrap());
+        assert!(database.get_resource("res-1").unwrap().is_none());
+    }
+
+    #[test]
     fn lists_services_in_stable_name_order() {
         let mut database = Database::new(":memory:").unwrap();
         database
@@ -585,7 +783,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         let tickets: i64 = database
             .conn
@@ -624,7 +822,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         let tickets: i64 = database
             .conn
@@ -689,7 +887,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         let columns: Vec<String> = database
             .conn

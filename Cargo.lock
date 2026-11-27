@@ -738,6 +738,7 @@ dependencies = [
 name = "core-engine"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "shared-types",
  "storage-db",
  "thiserror 2.0.21",

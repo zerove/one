@@ -12,7 +12,8 @@ use core_engine::{CoreEngine, EngineError};
 use percent_encoding::{utf8_percent_encode, CONTROLS};
 use serde::{Deserialize, Serialize};
 use shared_types::{
-    CreateTicketRequest, Page, ServiceItem, ServiceTicket, TicketStatus, UpdateTicketStatusRequest,
+    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
+    UpdateTicketStatusRequest, UpsertResourceRequest,
 };
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -57,6 +58,13 @@ pub struct ServiceParams {
 pub struct TicketParams {
     pub service_id: Option<String>,
     pub status: Option<String>,
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResourceParams {
+    pub kind: Option<String>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
 }
@@ -178,6 +186,14 @@ pub fn create_router(state: AppState) -> Router {
             "/api/tickets/{ticket_id}",
             get(get_ticket).patch(update_ticket),
         )
+        .route(
+            "/api/resources",
+            get(list_resources).post(upsert_resource),
+        )
+        .route(
+            "/api/resources/{resource_id}",
+            get(get_resource).delete(delete_resource),
+        )
         .fallback(route_not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(TraceLayer::new_for_http())
@@ -293,12 +309,60 @@ async fn update_ticket(
     Ok(Json(ticket))
 }
 
+async fn list_resources(
+    State(state): State<AppState>,
+    query: Result<Query<ResourceParams>, QueryRejection>,
+) -> Result<Json<Page<GenericResource>>, ApiError> {
+    let Query(params) = query.map_err(query_rejection)?;
+    let page = run_blocking(state, move |engine| {
+        engine.list_resources(params.kind.as_deref(), params.limit, params.offset)
+    })
+    .await?;
+    Ok(Json(page))
+}
+
+async fn upsert_resource(
+    State(state): State<AppState>,
+    payload: Result<Json<UpsertResourceRequest>, JsonRejection>,
+) -> Result<(StatusCode, HeaderMap, Json<GenericResource>), ApiError> {
+    let Json(request) = payload.map_err(json_rejection)?;
+    let request_to_store = request.clone();
+    let resource =
+        run_blocking(state, move |engine| engine.upsert_resource(&request_to_store)).await?;
+
+    let mut headers = HeaderMap::new();
+    let location = format!(
+        "/api/resources/{}",
+        utf8_percent_encode(&resource.id, LOCATION_SEGMENT)
+    );
+    if let Ok(value) = HeaderValue::from_str(&location) {
+        headers.insert(header::LOCATION, value);
+    }
+
+    Ok((StatusCode::OK, headers, Json(resource)))
+}
+
+async fn get_resource(
+    State(state): State<AppState>,
+    Path(resource_id): Path<String>,
+) -> Result<Json<GenericResource>, ApiError> {
+    let resource = run_blocking(state, move |engine| engine.get_resource(&resource_id)).await?;
+    Ok(Json(resource))
+}
+
+async fn delete_resource(
+    State(state): State<AppState>,
+    Path(resource_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    run_blocking(state, move |engine| engine.delete_resource(&resource_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 fn parse_ticket_status(value: Option<&str>) -> Result<Option<TicketStatus>, ApiError> {
     value
         .map(|raw| TicketStatus::from_str(raw).map_err(|_| ApiError::invalid_ticket_status(raw)))
         .transpose()
 }
-
 fn query_rejection(rejection: QueryRejection) -> ApiError {
     ApiError::bad_request("invalid_query", rejection.body_text())
 }
@@ -342,7 +406,7 @@ fn cors_layer() -> CorsLayer {
 
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
-        .allow_methods([Method::GET, Method::POST, Method::PATCH])
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
         .allow_headers([header::CONTENT_TYPE])
 }
 

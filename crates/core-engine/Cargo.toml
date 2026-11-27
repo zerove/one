@@ -7,5 +7,6 @@ rust-version.workspace = true
 [dependencies]
 thiserror = { workspace = true }
 uuid = { workspace = true }
+serde_json = { workspace = true }
 shared-types = { path = "../shared-types" }
 storage-db = { path = "../storage-db" }

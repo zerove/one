@@ -1,6 +1,9 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use shared_types::{CreateTicketRequest, Page, ServiceItem, ServiceTicket, TicketStatus};
+use shared_types::{
+    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
+    UpsertResourceRequest,
+};
 use std::fmt;
 use std::future::Future;
 use std::time::Duration;
@@ -300,6 +303,76 @@ impl HttpApiClient {
             )))
             .json(&UpdateTicketStatusRequest { status });
         self.send(request).await
+    }
+
+    pub async fn list_resources(
+        &self,
+        kind: Option<&str>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Page<GenericResource>, ApiError> {
+        let mut request = self
+            .http
+            .get(self.config.endpoint("api/resources"))
+            .query(&[("limit", limit.to_string()), ("offset", offset.to_string())]);
+        if let Some(kind) = kind {
+            request = request.query(&[("kind", kind.to_string())]);
+        }
+        self.send(request).await
+    }
+
+    pub async fn upsert_resource(
+        &self,
+        request: &UpsertResourceRequest,
+    ) -> Result<GenericResource, ApiError> {
+        self.send(
+            self.http
+                .post(self.config.endpoint("api/resources"))
+                .json(request),
+        )
+        .await
+    }
+
+    pub async fn get_resource(&self, resource_id: &str) -> Result<GenericResource, ApiError> {
+        self.send(self.http.get(self.config.endpoint(format!(
+            "api/resources/{}",
+            percent_encoding::utf8_percent_encode(
+                resource_id,
+                percent_encoding::NON_ALPHANUMERIC
+            )
+        ))))
+        .await
+    }
+
+    pub async fn delete_resource(&self, resource_id: &str) -> Result<(), ApiError> {
+        let response = self
+            .http
+            .delete(self.config.endpoint(format!(
+                "api/resources/{}",
+                percent_encoding::utf8_percent_encode(
+                    resource_id,
+                    percent_encoding::NON_ALPHANUMERIC
+                )
+            )))
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| ApiError::Transport(error.to_string()))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            let detail = serde_json::from_str::<ErrorEnvelope>(&body)
+                .ok()
+                .map(|envelope| envelope.error);
+            return Err(ApiError::Status {
+                status: status.as_u16(),
+                code: detail.as_ref().map(|detail| detail.code.clone()),
+                message: detail
+                    .map(|detail| detail.message)
+                    .unwrap_or(body),
+            });
+        }
+        Ok(())
     }
 }
 

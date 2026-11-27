@@ -19,3 +19,21 @@ pub fn TicketStatusBadge(status: TicketStatus) -> Element {
         span { class: "badge badge-{modifier}", "{label}" }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_status_badge_mapping() {
+        assert_eq!(ServiceStatus::Healthy.as_str(), "healthy");
+        assert_eq!(ServiceStatus::Degraded.as_str(), "degraded");
+        assert_eq!(ServiceStatus::Down.as_str(), "down");
+        assert_eq!(ServiceStatus::Unknown.as_str(), "unknown");
+
+        assert_eq!(TicketStatus::Open.as_str(), "open");
+        assert_eq!(TicketStatus::InProgress.as_str(), "in_progress");
+        assert_eq!(TicketStatus::Resolved.as_str(), "resolved");
+        assert_eq!(TicketStatus::Closed.as_str(), "closed");
+    }
+}
