@@ -336,10 +336,7 @@ impl HttpApiClient {
     pub async fn get_resource(&self, resource_id: &str) -> Result<GenericResource, ApiError> {
         self.send(self.http.get(self.config.endpoint(format!(
             "api/resources/{}",
-            percent_encoding::utf8_percent_encode(
-                resource_id,
-                percent_encoding::NON_ALPHANUMERIC
-            )
+            percent_encoding::utf8_percent_encode(resource_id, percent_encoding::NON_ALPHANUMERIC)
         ))))
         .await
     }
@@ -367,9 +364,7 @@ impl HttpApiClient {
             return Err(ApiError::Status {
                 status: status.as_u16(),
                 code: detail.as_ref().map(|detail| detail.code.clone()),
-                message: detail
-                    .map(|detail| detail.message)
-                    .unwrap_or(body),
+                message: detail.map(|detail| detail.message).unwrap_or(body),
             });
         }
         Ok(())

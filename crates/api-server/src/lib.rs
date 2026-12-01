@@ -186,10 +186,7 @@ pub fn create_router(state: AppState) -> Router {
             "/api/tickets/{ticket_id}",
             get(get_ticket).patch(update_ticket),
         )
-        .route(
-            "/api/resources",
-            get(list_resources).post(upsert_resource),
-        )
+        .route("/api/resources", get(list_resources).post(upsert_resource))
         .route(
             "/api/resources/{resource_id}",
             get(get_resource).delete(delete_resource),
@@ -327,8 +324,10 @@ async fn upsert_resource(
 ) -> Result<(StatusCode, HeaderMap, Json<GenericResource>), ApiError> {
     let Json(request) = payload.map_err(json_rejection)?;
     let request_to_store = request.clone();
-    let resource =
-        run_blocking(state, move |engine| engine.upsert_resource(&request_to_store)).await?;
+    let resource = run_blocking(state, move |engine| {
+        engine.upsert_resource(&request_to_store)
+    })
+    .await?;
 
     let mut headers = HeaderMap::new();
     let location = format!(
