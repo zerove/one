@@ -42,9 +42,38 @@ pub enum PlatformError {
 
 pub trait Platform: Clone + 'static {
     fn kind(&self) -> PlatformKind;
-    fn load(&self, key: &str) -> Option<String>;
-    fn save(&self, key: &str, value: &str);
+    fn get_item(&self, key: &str) -> Option<String>;
+    fn set_item(&self, key: &str, value: &str);
+    fn remove_item(&self, key: &str);
     fn open_url(&self, url: &str) -> Result<(), PlatformError>;
+
+    /// Backwards compatible alias for [`Platform::get_item`].
+    fn load(&self, key: &str) -> Option<String> {
+        self.get_item(key)
+    }
+
+    /// Backwards compatible alias for [`Platform::set_item`].
+    fn save(&self, key: &str, value: &str) {
+        self.set_item(key, value);
+    }
+}
+
+/// Storage key holding the persisted session token.
+pub const SESSION_STORAGE_KEY: &str = "app.session";
+
+/// Persist a session token through the platform key-value store.
+pub fn remember_session(handle: &PlatformHandle, token: &str) {
+    handle.set_item(SESSION_STORAGE_KEY, token);
+}
+
+/// Read back the persisted session token, if any.
+pub fn recall_session(handle: &PlatformHandle) -> Option<String> {
+    handle.get_item(SESSION_STORAGE_KEY)
+}
+
+/// Drop the persisted session token.
+pub fn forget_session(handle: &PlatformHandle) {
+    handle.remove_item(SESSION_STORAGE_KEY);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -105,7 +134,7 @@ impl Platform for NativePlatform {
         self.kind
     }
 
-    fn load(&self, key: &str) -> Option<String> {
+    fn get_item(&self, key: &str) -> Option<String> {
         self.store
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -113,11 +142,19 @@ impl Platform for NativePlatform {
             .cloned()
     }
 
-    fn save(&self, key: &str, value: &str) {
+    fn set_item(&self, key: &str, value: &str) {
         self.store
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .insert(key.into(), value.into());
+        self.persist();
+    }
+
+    fn remove_item(&self, key: &str) {
+        self.store
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .remove(key);
         self.persist();
     }
 
@@ -164,17 +201,26 @@ impl Platform for WebPlatform {
         PlatformKind::Web
     }
 
-    fn load(&self, key: &str) -> Option<String> {
+    fn get_item(&self, key: &str) -> Option<String> {
         let storage = web_sys::window()?.local_storage().ok().flatten()?;
         storage.get_item(key).ok().flatten()
     }
 
-    fn save(&self, key: &str, value: &str) {
+    fn set_item(&self, key: &str, value: &str) {
         if let Some(storage) = web_sys::window()
             .and_then(|window| window.local_storage().ok())
             .flatten()
         {
             let _ = storage.set_item(key, value);
+        }
+    }
+
+    fn remove_item(&self, key: &str) {
+        if let Some(storage) = web_sys::window()
+            .and_then(|window| window.local_storage().ok())
+            .flatten()
+        {
+            let _ = storage.remove_item(key);
         }
     }
 
@@ -210,21 +256,30 @@ impl Platform for PlatformHandle {
         }
     }
 
-    fn load(&self, key: &str) -> Option<String> {
+    fn get_item(&self, key: &str) -> Option<String> {
         match &self.inner {
             #[cfg(target_arch = "wasm32")]
-            HandleInner::Web(platform) => platform.load(key),
+            HandleInner::Web(platform) => platform.get_item(key),
             #[cfg(not(target_arch = "wasm32"))]
-            HandleInner::Native(platform) => platform.load(key),
+            HandleInner::Native(platform) => platform.get_item(key),
         }
     }
 
-    fn save(&self, key: &str, value: &str) {
+    fn set_item(&self, key: &str, value: &str) {
         match &self.inner {
             #[cfg(target_arch = "wasm32")]
-            HandleInner::Web(platform) => platform.save(key, value),
+            HandleInner::Web(platform) => platform.set_item(key, value),
             #[cfg(not(target_arch = "wasm32"))]
-            HandleInner::Native(platform) => platform.save(key, value),
+            HandleInner::Native(platform) => platform.set_item(key, value),
+        }
+    }
+
+    fn remove_item(&self, key: &str) {
+        match &self.inner {
+            #[cfg(target_arch = "wasm32")]
+            HandleInner::Web(platform) => platform.remove_item(key),
+            #[cfg(not(target_arch = "wasm32"))]
+            HandleInner::Native(platform) => platform.remove_item(key),
         }
     }
 
@@ -260,6 +315,14 @@ impl PlatformHandle {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn mobile() -> Self {
         Self::native(PlatformKind::Mobile)
+    }
+
+    /// Handle backed by an in-process map that never touches disk.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn in_memory(kind: PlatformKind) -> Self {
+        Self {
+            inner: HandleInner::Native(NativePlatform::in_memory(kind)),
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -339,6 +402,32 @@ mod tests {
         assert_eq!(platform.load("a").as_deref(), Some("1"));
         assert_eq!(platform.load("b").as_deref(), Some("2"));
         assert_eq!(platform.load("missing"), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_platform_removes_items() {
+        let platform = NativePlatform::in_memory(PlatformKind::Desktop);
+        platform.set_item("a", "1");
+        assert_eq!(platform.get_item("a").as_deref(), Some("1"));
+        platform.remove_item("a");
+        assert_eq!(platform.get_item("a"), None);
+        platform.remove_item("never-there");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn session_helpers_round_trip() {
+        let handle = PlatformHandle::in_memory(PlatformKind::Desktop);
+        assert_eq!(recall_session(&handle), None);
+        remember_session(&handle, "token-123");
+        assert_eq!(recall_session(&handle).as_deref(), Some("token-123"));
+        assert_eq!(
+            handle.get_item(SESSION_STORAGE_KEY).as_deref(),
+            Some("token-123")
+        );
+        forget_session(&handle);
+        assert_eq!(recall_session(&handle), None);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
