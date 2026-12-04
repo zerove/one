@@ -4,11 +4,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+JUSTRUST="${JUSTRUST:-justrust}"
+
 echo "==> 构建后端 server"
-justrust build -p server --release
+"$JUSTRUST" build -p server --release
 
 echo "==> 构建桌面端 desktop-app"
-justrust build -p desktop-app --release
+"$JUSTRUST" build -p desktop-app --release
 
 echo "==> 构建 Web 端 web-client (WASM)"
 if ! command -v dx >/dev/null 2>&1; then

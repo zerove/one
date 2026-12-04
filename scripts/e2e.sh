@@ -4,8 +4,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+JUSTRUST="${JUSTRUST:-justrust}"
+
 echo "==> 构建 server (release)"
-justrust build -p server --release
+"$JUSTRUST" build -p server --release
 
 echo "==> 构建 web client (release)"
 (cd apps/web-client && dx build --release --platform web)
