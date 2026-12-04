@@ -69,7 +69,52 @@ PATCH /api/tickets/{ticket_id}
 
 重复提交当前状态是幂等的；非法流转返回 `409`；不存在返回 `404`。
 
+## 认证与用户管理
+
+### 鉴权配置
+
+- `AUTH_ENABLED`：未设置或非 `0` 时鉴权开启；`AUTH_ENABLED=0` 时全部放行（保留 `beforeAll` 匿名写入等既有行为）。
+- `AUTH_ENABLED` 非 `0` 时：除 `/health` 与 `POST /api/auth/login` 外，其余请求需 `Authorization: Bearer <token>`，缺失/无效 `401 unauthorized`。
+- 写操作（POST/PATCH/DELETE）需角色 `can_write()`（`operator`/`admin`），否则 `403 forbidden`；`POST /api/auth/logout` 仅需已认证，豁免写权限。
+- `/api/users` 的 GET/POST/DELETE 需 `can_manage_users()`（`admin`）。
+- `AUTH_ENABLED=0` 时 `GET /api/auth/me` 无/无效 token 返回匿名用户（占位）；`AUTH_ENABLED` 非 `0` 仍要求有效 Bearer。
+- `POST /api/auth/login` 不随 `AUTH_ENABLED=0` 关闭，仍校验真实账号。
+- CORS 允许 `CONTENT_TYPE` 与 `AUTHORIZATION`。
+
+### 认证路由
+
+```http
+POST /api/auth/login     -> 200 LoginResponse；失败 401 unauthorized
+POST /api/auth/logout    -> 204（已认证；豁免写权限）
+GET  /api/auth/me        -> 200 User
+```
+
+`LoginResponse`：`{ token, user, expires_at }`；`User`：`{ id, username, role, created_at }`；`role` = `viewer|operator|admin`。token TTL = `SESSION_TTL_SECONDS`（8h）。
+
+### 用户管理（需 admin）
+
+```http
+GET    /api/users?limit=20&offset=0  -> Page<User>
+POST   /api/users                     -> 201 User；body CreateUserRequest
+DELETE /api/users/{user_id}          -> 204；禁止删除最后一个 admin
+```
+
+### 服务端 seed（`crates/server`）
+
+- `SEED_ADMIN_USERNAME` + `SEED_ADMIN_PASSWORD`：启动时 `seed_admin`（幂等；仅两者非空时尝试）；失败只记录不阻断启动。
+- `scripts/e2e.sh`：`AUTH_ENABLED=0` + `SEED_ADMIN_USERNAME=admin` + `SEED_ADMIN_PASSWORD=admin-password`。
+
+### 前端 service-mesh
+
+- `Route::Login`（`/login`）；`LoginForm` 使用 `app-shell::LoginScreen`（`FormShell`）+ `Field` + `Notice`。
+- 未登录 `RequireAuth` 重定向 `/login`；恢复完成前显示 `加载中…`（`RestoreReady`），避免 `AUTH_ENABLED=0` 匿名恢复竞态。
+- token 经 `platform::remember_session` / `recall_session` / `forget_session`，key = `app.session`；启动 `me()` 恢复（有 token 则带 Bearer；无 token 仍尝试，支持 `AUTH_ENABLED=0`）。
+- `HttpApiClient::with_token` 自动注入 `Authorization: Bearer`；`ApiError::is_unauthorized()` 401 自动登出回 `/login`。
+- 导航栏显示当前用户 + `RoleBadge` + 登出；保留原 Service/Ticket 文案与 E2E 断言。
+- `demo` feature：内置 `admin` / `admin-demo-pass` 跳过网络；`AUTH_ENABLED=0` + `demo` 下看板免登录。
+
 ## 错误
+
 
 所有错误统一为：
 

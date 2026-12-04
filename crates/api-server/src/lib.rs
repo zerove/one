@@ -1,19 +1,20 @@
 use axum::{
     extract::{
         rejection::{JsonRejection, QueryRejection},
-        Path, Query, State,
+        Path, Query, Request, State,
     },
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{delete, get, post},
     Json, Router,
 };
 use core_engine::{CoreEngine, EngineError};
 use percent_encoding::{utf8_percent_encode, CONTROLS};
 use serde::{Deserialize, Serialize};
 use shared_types::{
-    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
-    UpdateTicketStatusRequest, UpsertResourceRequest,
+    CreateTicketRequest, CreateUserRequest, GenericResource, LoginRequest, Page, ServiceItem,
+    ServiceTicket, TicketStatus, UpdateTicketStatusRequest, UpsertResourceRequest, User,
 };
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -34,15 +35,41 @@ const LOCATION_SEGMENT: &percent_encoding::AsciiSet = &CONTROLS
     .add(b'?')
     .add(b'#');
 
+/// 鉴权配置。
+#[derive(Clone, Debug)]
+pub struct AuthConfig {
+    /// 是否启用鉴权。`enabled == true` 时除 `/health` 与 `POST /api/auth/login`
+    /// 外所有路由要求 `Authorization: Bearer <token>`；`enabled == false` 全部放行。
+    pub enabled: bool,
+}
+
+impl Default for AuthConfig {
+    /// 默认 `enabled = env AUTH_ENABLED != "0"`。
+    fn default() -> Self {
+        let enabled = std::env::var("AUTH_ENABLED")
+            .map(|value| value != "0")
+            .unwrap_or(true);
+        Self { enabled }
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     engine: Arc<Mutex<CoreEngine>>,
+    auth: AuthConfig,
 }
 
 impl AppState {
+    /// 等价 `enabled = true`。
     pub fn new(engine: CoreEngine) -> Self {
+        Self::with_auth(engine, AuthConfig { enabled: true })
+    }
+
+    /// 指定鉴权配置。
+    pub fn with_auth(engine: CoreEngine, auth: AuthConfig) -> Self {
         Self {
             engine: Arc::new(Mutex::new(engine)),
+            auth,
         }
     }
 }
@@ -81,6 +108,10 @@ pub enum ApiError {
     Engine(#[from] EngineError),
     #[error("internal task error: {0}")]
     Task(String),
+    #[error("unauthorized: {0}")]
+    Unauthorized(String),
+    #[error("forbidden: {0}")]
+    Forbidden(String),
 }
 
 impl ApiError {
@@ -115,6 +146,14 @@ impl ApiError {
             code: "method_not_allowed",
             message: "method not allowed".into(),
         }
+    }
+
+    fn unauthorized(message: impl Into<String>) -> Self {
+        Self::Unauthorized(message.into())
+    }
+
+    fn forbidden(message: impl Into<String>) -> Self {
+        Self::Forbidden(message.into())
     }
 }
 
@@ -157,6 +196,13 @@ impl IntoResponse for ApiError {
             ApiError::Engine(EngineError::Conflict(message)) => {
                 (StatusCode::CONFLICT, "conflict", message)
             }
+            ApiError::Engine(EngineError::Unauthorized(message))
+            | ApiError::Unauthorized(message) => {
+                (StatusCode::UNAUTHORIZED, "unauthorized", message)
+            }
+            ApiError::Engine(EngineError::Forbidden(message)) | ApiError::Forbidden(message) => {
+                (StatusCode::FORBIDDEN, "forbidden", message)
+            }
             other => {
                 tracing::error!(error = %other, "request failed");
                 (
@@ -191,8 +237,19 @@ pub fn create_router(state: AppState) -> Router {
             "/api/resources/{resource_id}",
             get(get_resource).delete(delete_resource),
         )
+        // 认证
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/logout", post(logout))
+        .route("/api/auth/me", get(me))
+        // 用户管理（需 can_manage_users）
+        .route("/api/users", get(list_users).post(create_user))
+        .route("/api/users/{user_id}", delete(delete_user))
         .fallback(route_not_found)
         .method_not_allowed_fallback(method_not_allowed)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
         .layer(TraceLayer::new_for_http())
         .layer(cors_layer())
         .with_state(state)
@@ -396,6 +453,178 @@ where
     .map_err(|error| ApiError::Task(error.to_string()))?
 }
 
+// ---- 认证中间件 ----
+
+async fn auth_middleware(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    // `enabled == false` 时全部放行。
+    if !state.auth.enabled {
+        return next.run(request).await;
+    }
+
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+
+    // 免鉴权：`/health`、`POST /api/auth/login`。
+    if method == Method::GET && path == "/health" {
+        return next.run(request).await;
+    }
+    if method == Method::POST && path == "/api/auth/login" {
+        return next.run(request).await;
+    }
+
+    // 其余全部要求 `Authorization: Bearer <token>`，缺失/无效 -> 401 `unauthorized`。
+    let token = match bearer_token(&request) {
+        Some(token) => token,
+        None => return ApiError::unauthorized("missing or invalid bearer token").into_response(),
+    };
+
+    let user = {
+        let token = token.clone();
+        match run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await {
+            Ok(user) => user,
+            Err(_) => return ApiError::unauthorized("invalid or expired token").into_response(),
+        }
+    };
+
+    // `/api/users` 的 GET/POST/DELETE 要求 `can_manage_users()`。
+    if is_users_path(&path) && !user.role.can_manage_users() {
+        return ApiError::forbidden("requires admin").into_response();
+    }
+
+    // 写操作（POST/PATCH/DELETE）要求 `can_write()`，否则 403 `forbidden`。
+    // `/api/auth/logout` 仅要求已认证，不要求写权限（登出不修改业务资源）。
+    if is_write_method(&method) && !is_auth_logout_path(&method, &path) && !user.role.can_write() {
+        return ApiError::forbidden("requires write permission").into_response();
+    }
+
+    next.run(request).await
+}
+
+/// 从 `Authorization: Bearer <token>` 头提取 token。
+fn bearer_token(request: &Request) -> Option<String> {
+    let value = request
+        .headers()
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return None;
+    }
+    let token = token.trim();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_string())
+    }
+}
+
+fn is_write_method(method: &Method) -> bool {
+    matches!(*method, Method::POST | Method::PATCH | Method::DELETE)
+}
+
+fn is_users_path(path: &str) -> bool {
+    path == "/api/users" || path.starts_with("/api/users/")
+}
+
+fn is_auth_logout_path(method: &Method, path: &str) -> bool {
+    *method == Method::POST && path == "/api/auth/logout"
+}
+
+// ---- 认证 / 用户管理 handlers ----
+
+async fn login(
+    State(state): State<AppState>,
+    payload: Result<Json<LoginRequest>, JsonRejection>,
+) -> Result<Json<shared_types::LoginResponse>, ApiError> {
+    let Json(request) = payload.map_err(json_rejection)?;
+    let response = run_blocking(state, move |engine| engine.login(&request)).await?;
+    Ok(Json(response))
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    if let Some(token) = bearer_token_header(&headers) {
+        run_blocking(state, move |engine| engine.logout(&token)).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<User>, ApiError> {
+    // 有 token 且有效 -> 已认证用户。
+    if let Some(token) = bearer_token_header(&headers) {
+        if let Ok(user) =
+            run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await
+        {
+            return Ok(Json(user));
+        }
+    }
+    // 无/无效 token：`enabled==false` 全部放行 -> 匿名用户；`enabled==true` -> 401。
+    if state.auth.enabled {
+        Err(ApiError::unauthorized("missing or invalid bearer token"))
+    } else {
+        Ok(Json(anonymous_user()))
+    }
+}
+
+/// 鉴权关闭时返回的占位匿名用户。
+fn anonymous_user() -> User {
+    User {
+        id: String::new(),
+        username: String::new(),
+        role: shared_types::Role::default(),
+        created_at: String::new(),
+    }
+}
+
+async fn list_users(
+    State(state): State<AppState>,
+    query: Result<Query<UserParams>, QueryRejection>,
+) -> Result<Json<Page<User>>, ApiError> {
+    let Query(params) = query.map_err(query_rejection)?;
+    let page = run_blocking(state, move |engine| {
+        engine.list_users(params.limit, params.offset)
+    })
+    .await?;
+    Ok(Json(page))
+}
+
+async fn create_user(
+    State(state): State<AppState>,
+    payload: Result<Json<CreateUserRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<User>), ApiError> {
+    let Json(request) = payload.map_err(json_rejection)?;
+    let user = run_blocking(state, move |engine| engine.create_user(&request)).await?;
+    Ok((StatusCode::CREATED, Json(user)))
+}
+
+async fn delete_user(
+    State(state): State<AppState>,
+    Path(user_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    run_blocking(state, move |engine| engine.delete_user(&user_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UserParams {
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+}
+
+fn bearer_token_header(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return None;
+    }
+    let token = token.trim();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_string())
+    }
+}
+
 fn cors_layer() -> CorsLayer {
     let configured = std::env::var("CORS_ORIGINS").unwrap_or_else(|_| DEFAULT_CORS_ORIGINS.into());
     let origins: Vec<HeaderValue> = configured
@@ -406,7 +635,7 @@ fn cors_layer() -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
-        .allow_headers([header::CONTENT_TYPE])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
 }
 
 #[cfg(test)]
@@ -431,7 +660,18 @@ mod tests {
     }
 
     fn test_app() -> Router {
-        create_router(AppState::new(CoreEngine::new(":memory:").unwrap()))
+        // 现有服务/工单/资源测试在鉴权关闭下验证语义，独立鉴权测试单独覆盖。
+        create_router(AppState::with_auth(
+            CoreEngine::new(":memory:").unwrap(),
+            AuthConfig { enabled: false },
+        ))
+    }
+
+    /// 鉴权开启 + 已植入 admin 的 app，返回 (app, engine) 以便取 token。
+    fn auth_app() -> Router {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine.seed_admin("root", "password123").unwrap();
+        create_router(AppState::with_auth(engine, AuthConfig { enabled: true }))
     }
 
     async fn send_json(
@@ -734,5 +974,229 @@ mod tests {
         };
         let response = send_json(&app, Method::POST, "/api/tickets", &request).await;
         assert_error(response, StatusCode::BAD_REQUEST, "validation_error").await;
+    }
+
+    // ---- 鉴权测试（契约第 4 条）----
+
+    async fn login_token(app: &Router, username: &str, password: &str) -> String {
+        let response = send_json(
+            app,
+            Method::POST,
+            "/api/auth/login",
+            &serde_json::json!({ "username": username, "password": password }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = decode(response).await;
+        body["token"].as_str().unwrap().to_string()
+    }
+
+    async fn send_auth(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        token: Option<&str>,
+        value: &impl Serialize,
+    ) -> Response {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        app.clone()
+            .oneshot(
+                builder
+                    .body(Body::from(serde_json::to_vec(value).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn protected_route_without_token_is_401() {
+        let app = auth_app();
+        let response = send(&app, Method::GET, "/api/services").await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+
+    #[tokio::test]
+    async fn invalid_token_is_401() {
+        let app = auth_app();
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/services",
+            Some("bogus-token"),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+
+    #[tokio::test]
+    async fn health_and_login_are_exempt() {
+        let app = auth_app();
+        let response = send(&app, Method::GET, "/health").await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/auth/login",
+            &serde_json::json!({ "username": "root", "password": "password123" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn login_me_logout_flow() {
+        let app = auth_app();
+        let token = login_token(&app, "root", "password123").await;
+
+        // me
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/auth/me",
+            Some(&token),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = decode(response).await;
+        assert_eq!(body["username"], "root");
+        assert_eq!(body["role"], "admin");
+
+        // logout -> 204
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/auth/logout",
+            Some(&token),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+        // logout 后 token 失效
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/auth/me",
+            Some(&token),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn bad_login_is_401() {
+        let app = auth_app();
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/auth/login",
+            &serde_json::json!({ "username": "root", "password": "wrong-password" }),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+
+    #[tokio::test]
+    async fn viewer_write_is_forbidden() {
+        let app = auth_app();
+        let admin = login_token(&app, "root", "password123").await;
+
+        // admin 建 viewer
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/users",
+            Some(&admin),
+            &serde_json::json!({ "username": "vince", "password": "password123", "role": "viewer" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+
+        let viewer = login_token(&app, "vince", "password123").await;
+
+        // viewer 读 OK
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/services",
+            Some(&viewer),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // viewer 写 -> 403
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/services",
+            Some(&viewer),
+            &sample("svc-1"),
+        )
+        .await;
+        assert_error(response, StatusCode::FORBIDDEN, "forbidden").await;
+    }
+
+    #[tokio::test]
+    async fn user_management_requires_admin() {
+        let app = auth_app();
+        let admin = login_token(&app, "root", "password123").await;
+
+        // admin 建 viewer
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/users",
+            Some(&admin),
+            &serde_json::json!({ "username": "vince", "password": "password123", "role": "viewer" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+
+        let viewer = login_token(&app, "vince", "password123").await;
+
+        // viewer GET /api/users -> 403
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/users",
+            Some(&viewer),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::FORBIDDEN, "forbidden").await;
+
+        // admin GET /api/users -> 200 Page<User>
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/users",
+            Some(&admin),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let page: Page<shared_types::User> = decode(response).await;
+        assert_eq!(page.total, 2);
+    }
+
+    #[tokio::test]
+    async fn disabled_auth_allows_everything() {
+        let app = test_app(); // enabled = false
+                              // 无 token 也可写
+        register_sample(&app, &sample("svc-1")).await;
+        let response = send(&app, Method::GET, "/api/services").await;
+        assert_eq!(response.status(), StatusCode::OK);
     }
 }

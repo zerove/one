@@ -32,7 +32,9 @@ impl ViewMode {
 
 #[component]
 pub fn ServicesPage() -> Element {
-    let client = dioxus::hooks::use_context::<HttpApiClient>();
+    let client = dioxus::hooks::use_context::<Signal<HttpApiClient>>()
+        .read()
+        .clone();
     let client_refresh = client.clone();
     let client_previous = client.clone();
     let client_next = client.clone();
@@ -160,6 +162,14 @@ async fn refresh_services(
     let demo_transport_error = false;
 
     if next.state.is_failed() {
+        // 401 自动登出并回到登录页。
+        if next
+            .error
+            .as_ref()
+            .is_some_and(|error| error.is_unauthorized())
+        {
+            crate::auth::force_logout_on_unauthorized();
+        }
         if demo_transport_error {
             #[cfg(feature = "demo")]
             {

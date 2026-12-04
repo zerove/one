@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
 
 #[cfg(not(target_arch = "wasm32"))]

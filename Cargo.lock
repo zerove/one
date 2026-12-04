@@ -99,6 +99,7 @@ version = "0.1.0"
 dependencies = [
  "api-client",
  "shared-types",
+ "tokio",
 ]
 
 [[package]]
@@ -739,6 +740,7 @@ name = "core-engine"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sha2",
  "shared-types",
  "storage-db",
  "thiserror 2.0.21",

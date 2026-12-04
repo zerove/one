@@ -1,4 +1,4 @@
-use api_server::{create_router, AppState};
+use api_server::{create_router, AppState, AuthConfig};
 use core_engine::CoreEngine;
 use std::error::Error;
 use tokio::net::TcpListener;
@@ -17,8 +17,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let database_path = env_or_default("DATABASE_PATH", "services.db");
     let bind_address = env_or_default("BIND_ADDR", "127.0.0.1:3000");
 
-    let engine = CoreEngine::new(&database_path)?;
-    let app = create_router(AppState::new(engine));
+    let mut engine = CoreEngine::new(&database_path)?;
+
+    // 可选植入 admin：同时设置 SEED_ADMIN_USERNAME + SEED_ADMIN_PASSWORD 时幂等执行。
+    if let (Ok(username), Ok(password)) = (
+        std::env::var("SEED_ADMIN_USERNAME"),
+        std::env::var("SEED_ADMIN_PASSWORD"),
+    ) {
+        if !username.trim().is_empty() && !password.is_empty() {
+            let created = engine.seed_admin(&username, &password)?;
+            tracing::info!(created, "seed admin processed");
+        }
+    }
+
+    // 鉴权：AUTH_ENABLED=0 关闭，否则开启（默认开启）。
+    let auth = AuthConfig::default();
+    tracing::info!(auth_enabled = auth.enabled, "auth configuration");
+    let app = create_router(AppState::with_auth(engine, auth));
     let listener = TcpListener::bind(&bind_address).await?;
 
     tracing::info!(

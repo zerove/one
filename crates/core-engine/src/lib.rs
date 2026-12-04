@@ -1,10 +1,16 @@
 use shared_types::{
-    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
-    UpsertResourceRequest, DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT,
+    CreateTicketRequest, CreateUserRequest, GenericResource, LoginRequest, LoginResponse, Page,
+    Role, ServiceItem, ServiceTicket, TicketStatus, UpsertResourceRequest, User,
+    DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, MAX_PASSWORD_CHARS, MAX_USERNAME_CHARS, MIN_PASSWORD_CHARS,
+    MIN_USERNAME_CHARS, SESSION_TTL_SECONDS,
 };
 use std::collections::HashSet;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 use storage_db::{Database, StorageError};
+
+mod auth;
+pub use auth::{hash_password, verify_password};
 
 const MAX_ID_CHARS: usize = 64;
 const MAX_NAME_CHARS: usize = 120;
@@ -25,6 +31,10 @@ pub enum EngineError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("unauthorized: {0}")]
+    Unauthorized(String),
+    #[error("forbidden: {0}")]
+    Forbidden(String),
 }
 
 pub struct CoreEngine {
@@ -153,6 +163,212 @@ impl CoreEngine {
             Err(EngineError::NotFound(format!("resource not found: {id}")))
         }
     }
+
+    // ---- 认证与用户管理（契约第 3 条）----
+
+    /// 登录：用户不存在或密码错误统一返回 `Unauthorized`，不泄露具体原因。
+    /// 成功时签发 token（uuid v4），`expires_at = now + SESSION_TTL_SECONDS`。
+    pub fn login(&mut self, request: &LoginRequest) -> Result<LoginResponse, EngineError> {
+        let username = request.username.trim();
+        let found = self.db.get_user_by_username(username)?;
+        let invalid = || EngineError::Unauthorized("invalid username or password".into());
+
+        let (user, password_hash) = match found {
+            Some(pair) => pair,
+            None => return Err(invalid()),
+        };
+        if !verify_password(&request.password, &password_hash) {
+            return Err(invalid());
+        }
+
+        let token = uuid::Uuid::new_v4().to_string();
+        let expires_at = expires_at_from_now();
+        self.db.insert_token(&token, &user.id, &expires_at)?;
+        Ok(LoginResponse {
+            token,
+            user,
+            expires_at,
+        })
+    }
+
+    /// 登出：删除 token。token 不存在也视为成功。
+    pub fn logout(&mut self, token: &str) -> Result<(), EngineError> {
+        self.db.delete_token(token)?;
+        Ok(())
+    }
+
+    /// 校验 token：不存在或已过期返回 `Unauthorized`，过期时顺手删除。
+    /// 时间戳为统一 UTC ISO8601 字符串，按字典序比较即可判断过期。
+    pub fn authenticate(&self, token: &str) -> Result<User, EngineError> {
+        let invalid = || EngineError::Unauthorized("invalid or expired token".into());
+        let (user, expires_at) = match self.db.get_token_user(token)? {
+            Some(pair) => pair,
+            None => return Err(invalid()),
+        };
+        if expires_at <= now_iso8601() {
+            // 过期：清理并返回未授权。
+            self.db.delete_token_shared(token)?;
+            return Err(invalid());
+        }
+        Ok(user)
+    }
+
+    /// 创建用户。username 校验（trim 非空、3..=64、`[A-Za-z0-9_.-]`），
+    /// 密码 8..=128，重复用户名（大小写不敏感）返回 `Conflict("username already exists")`。
+    pub fn create_user(&mut self, request: &CreateUserRequest) -> Result<User, EngineError> {
+        let username = validate_username(&request.username)?;
+        validate_password(&request.password)?;
+
+        if self.db.get_user_by_username(&username)?.is_some() {
+            return Err(EngineError::Conflict("username already exists".into()));
+        }
+
+        let user = User {
+            id: uuid::Uuid::new_v4().to_string(),
+            username,
+            role: request.role,
+            created_at: now_iso8601(),
+        };
+        let password_hash = hash_password(&request.password);
+        self.db.upsert_user(&user, &password_hash)?;
+        Ok(user)
+    }
+
+    /// 分页列出用户，复用 `pagination()`。
+    pub fn list_users(
+        &self,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<Page<User>, EngineError> {
+        let (limit, offset) = pagination(limit, offset)?;
+        Ok(self.db.list_users(limit, offset)?)
+    }
+
+    /// 删除用户。不存在返回 `NotFound`；禁止删除最后一个 admin → `Conflict`。
+    pub fn delete_user(&mut self, id: &str) -> Result<(), EngineError> {
+        let user = self
+            .db
+            .get_user(id)?
+            .ok_or_else(|| EngineError::NotFound(format!("user not found: {id}")))?;
+
+        if user.role == Role::Admin && self.db.count_admins()? <= 1 {
+            return Err(EngineError::Conflict("cannot delete the last admin".into()));
+        }
+
+        self.db.delete_user(id)?;
+        Ok(())
+    }
+
+    /// 植入管理员。幂等：用户名已存在则不改动，返回 `Ok(false)`；新建返回 `Ok(true)`。
+    pub fn seed_admin(&mut self, username: &str, password: &str) -> Result<bool, EngineError> {
+        let username = validate_username(username)?;
+        validate_password(password)?;
+
+        if self.db.get_user_by_username(&username)?.is_some() {
+            return Ok(false);
+        }
+
+        let user = User {
+            id: uuid::Uuid::new_v4().to_string(),
+            username,
+            role: Role::Admin,
+            created_at: now_iso8601(),
+        };
+        let password_hash = hash_password(password);
+        self.db.upsert_user(&user, &password_hash)?;
+        Ok(true)
+    }
+}
+
+/// 用户名校验：trim 非空、3..=64 字符、字符集 `[A-Za-z0-9_.-]`，返回 trim 后的用户名。
+fn validate_username(username: &str) -> Result<String, EngineError> {
+    let trimmed = username.trim();
+    let len = trimmed.chars().count();
+    if len < MIN_USERNAME_CHARS {
+        return Err(EngineError::Validation(format!(
+            "username must be at least {MIN_USERNAME_CHARS} characters"
+        )));
+    }
+    if len > MAX_USERNAME_CHARS {
+        return Err(EngineError::Validation(format!(
+            "username must be at most {MAX_USERNAME_CHARS} characters"
+        )));
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
+    {
+        return Err(EngineError::Validation(
+            "username may only contain [A-Za-z0-9_.-]".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// 密码长度校验：8..=128 字符。
+fn validate_password(password: &str) -> Result<(), EngineError> {
+    let len = password.chars().count();
+    if len < MIN_PASSWORD_CHARS {
+        return Err(EngineError::Validation(format!(
+            "password must be at least {MIN_PASSWORD_CHARS} characters"
+        )));
+    }
+    if len > MAX_PASSWORD_CHARS {
+        return Err(EngineError::Validation(format!(
+            "password must be at most {MAX_PASSWORD_CHARS} characters"
+        )));
+    }
+    Ok(())
+}
+
+// ---- 时间戳：统一 UTC ISO8601 `%Y-%m-%dT%H:%M:%fZ`，字符串比较即可判过期 ----
+
+/// 当前时间的 ISO8601 UTC 字符串。
+fn now_iso8601() -> String {
+    let (secs, millis) = now_unix();
+    iso8601_from_unix(secs, millis)
+}
+
+/// `now + SESSION_TTL_SECONDS` 的 ISO8601 UTC 字符串。
+fn expires_at_from_now() -> String {
+    let (secs, millis) = now_unix();
+    iso8601_from_unix(secs + SESSION_TTL_SECONDS, millis)
+}
+
+fn now_unix() -> (i64, u32) {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(duration) => (duration.as_secs() as i64, duration.subsec_millis()),
+        Err(error) => {
+            let duration = error.duration();
+            (-(duration.as_secs() as i64), duration.subsec_millis())
+        }
+    }
+}
+
+/// unix 秒 + 毫秒 -> `YYYY-MM-DDTHH:MM:SS.mmmZ`（UTC）。
+fn iso8601_from_unix(secs: i64, millis: u32) -> String {
+    const DAY: i64 = 86_400;
+    let days = secs.div_euclid(DAY);
+    let tod = secs.rem_euclid(DAY);
+    let (year, month, day) = civil_from_days(days);
+    let hour = tod / 3600;
+    let minute = (tod % 3600) / 60;
+    let second = tod % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+}
+
+/// Howard Hinnant `civil_from_days`：自 1970-01-01 起的天数 -> (年, 月, 日)。
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365; // [0, 399]
+    let year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
+    (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
 fn pagination(limit: Option<u32>, offset: Option<u32>) -> Result<(u32, u32), EngineError> {
@@ -526,5 +742,302 @@ mod tests {
             engine.upsert_resource(&request),
             Err(EngineError::Validation(_))
         ));
+    }
+
+    // ---- 认证测试 ----
+
+    fn admin_request(username: &str, password: &str) -> CreateUserRequest {
+        CreateUserRequest {
+            username: username.into(),
+            password: password.into(),
+            role: Role::Admin,
+        }
+    }
+
+    #[test]
+    fn password_hash_roundtrip() {
+        let encoded = hash_password("super-secret-password");
+        assert!(encoded.starts_with("pbkdf2-sha256$120000$"));
+        assert!(verify_password("super-secret-password", &encoded));
+        assert!(!verify_password("super-secret-passworD", &encoded));
+        assert!(!verify_password("nope", &encoded));
+    }
+
+    #[test]
+    fn login_success_returns_token_and_user() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine
+            .create_user(&admin_request("alice", "password123"))
+            .unwrap();
+
+        let response = engine
+            .login(&LoginRequest {
+                username: "alice".into(),
+                password: "password123".into(),
+            })
+            .unwrap();
+
+        assert!(!response.token.is_empty());
+        assert_eq!(response.user.username, "alice");
+        assert_eq!(response.user.role, Role::Admin);
+        // expires_at ~ now + 8h，ISO8601 字符串，可字典序比较。
+        assert!(response.expires_at.ends_with('Z'));
+        // 签发的 token 可通过 authenticate 校验。
+        assert_eq!(
+            engine.authenticate(&response.token).unwrap().username,
+            "alice"
+        );
+    }
+
+    #[test]
+    fn login_failure_does_not_leak_reason() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine
+            .create_user(&admin_request("alice", "password123"))
+            .unwrap();
+
+        let wrong_password = engine.login(&LoginRequest {
+            username: "alice".into(),
+            password: "wrong-password".into(),
+        });
+        let missing_user = engine.login(&LoginRequest {
+            username: "nobody".into(),
+            password: "password123".into(),
+        });
+
+        for err in [wrong_password, missing_user] {
+            match err {
+                Err(EngineError::Unauthorized(message)) => {
+                    assert_eq!(message, "invalid username or password");
+                }
+                other => panic!("expected Unauthorized, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn authenticate_rejects_unknown_and_expired_tokens() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine
+            .create_user(&admin_request("alice", "password123"))
+            .unwrap();
+
+        // 不存在
+        assert!(matches!(
+            engine.authenticate("nope"),
+            Err(EngineError::Unauthorized(_))
+        ));
+
+        // 已过期：插入过去的过期时间
+        let user = engine.db.get_user_by_username("alice").unwrap().unwrap().0;
+        engine
+            .db
+            .insert_token("expired", &user.id, "2000-01-01T00:00:00.000Z")
+            .unwrap();
+        assert!(matches!(
+            engine.authenticate("expired"),
+            Err(EngineError::Unauthorized(_))
+        ));
+        // 顺手删除
+        assert!(engine.db.get_token_user("expired").unwrap().is_none());
+    }
+
+    #[test]
+    fn logout_deletes_token() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine
+            .create_user(&admin_request("alice", "password123"))
+            .unwrap();
+        let response = engine
+            .login(&LoginRequest {
+                username: "alice".into(),
+                password: "password123".into(),
+            })
+            .unwrap();
+
+        assert!(engine.authenticate(&response.token).is_ok());
+        engine.logout(&response.token).unwrap();
+        assert!(matches!(
+            engine.authenticate(&response.token),
+            Err(EngineError::Unauthorized(_))
+        ));
+        // 重复登出也成功
+        engine.logout(&response.token).unwrap();
+    }
+
+    #[test]
+    fn duplicate_username_is_conflict_case_insensitive() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine
+            .create_user(&admin_request("alice", "password123"))
+            .unwrap();
+
+        let duplicate = engine.create_user(&CreateUserRequest {
+            username: "ALICE".into(),
+            password: "another-password".into(),
+            role: Role::Viewer,
+        });
+        match duplicate {
+            Err(EngineError::Conflict(message)) => assert_eq!(message, "username already exists"),
+            other => panic!("expected Conflict, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn username_and_password_validation() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+
+        // 用户名太短
+        assert!(matches!(
+            engine.create_user(&admin_request("ab", "password123")),
+            Err(EngineError::Validation(_))
+        ));
+        // 非法字符集
+        assert!(matches!(
+            engine.create_user(&admin_request("ali ce", "password123")),
+            Err(EngineError::Validation(_))
+        ));
+        assert!(matches!(
+            engine.create_user(&admin_request("alice@x", "password123")),
+            Err(EngineError::Validation(_))
+        ));
+        // 密码太短
+        assert!(matches!(
+            engine.create_user(&admin_request("alice", "short")),
+            Err(EngineError::Validation(_))
+        ));
+        // 合法字符集 + trim
+        let user = engine
+            .create_user(&CreateUserRequest {
+                username: "  a.b-c_d  ".into(),
+                password: "password123".into(),
+                role: Role::Viewer,
+            })
+            .unwrap();
+        assert_eq!(user.username, "a.b-c_d");
+    }
+
+    #[test]
+    fn cannot_delete_last_admin() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        let admin = engine
+            .create_user(&admin_request("root", "password123"))
+            .unwrap();
+
+        match engine.delete_user(&admin.id) {
+            Err(EngineError::Conflict(message)) => {
+                assert_eq!(message, "cannot delete the last admin")
+            }
+            other => panic!("expected Conflict, got {other:?}"),
+        }
+
+        // 增加第二个 admin 后可删除原 admin
+        let second = engine
+            .create_user(&admin_request("root2", "password123"))
+            .unwrap();
+        engine.delete_user(&admin.id).unwrap();
+        // 现在 root2 是最后一个 admin，不可删
+        assert!(matches!(
+            engine.delete_user(&second.id),
+            Err(EngineError::Conflict(_))
+        ));
+    }
+
+    #[test]
+    fn deleting_viewer_is_allowed_and_missing_is_not_found() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine
+            .create_user(&admin_request("root", "password123"))
+            .unwrap();
+        let viewer = engine
+            .create_user(&CreateUserRequest {
+                username: "viewer".into(),
+                password: "password123".into(),
+                role: Role::Viewer,
+            })
+            .unwrap();
+
+        engine.delete_user(&viewer.id).unwrap();
+        assert!(matches!(
+            engine.delete_user("missing"),
+            Err(EngineError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn seed_admin_is_idempotent() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+
+        assert!(engine.seed_admin("admin", "admin-password").unwrap());
+        // 第二次不新建，且不覆盖
+        assert!(!engine.seed_admin("admin", "different-password").unwrap());
+        assert!(!engine.seed_admin("ADMIN", "different-password").unwrap());
+
+        let listed = engine.list_users(None, None).unwrap();
+        assert_eq!(listed.total, 1);
+        assert_eq!(listed.items[0].role, Role::Admin);
+
+        // 原密码仍有效，第二次传入的密码不生效
+        assert!(engine
+            .login(&LoginRequest {
+                username: "admin".into(),
+                password: "admin-password".into(),
+            })
+            .is_ok());
+        assert!(engine
+            .login(&LoginRequest {
+                username: "admin".into(),
+                password: "different-password".into(),
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn list_users_paginates() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine.seed_admin("root", "password123").unwrap();
+        for i in 0..3 {
+            engine
+                .create_user(&CreateUserRequest {
+                    username: format!("user{i}"),
+                    password: "password123".into(),
+                    role: Role::Viewer,
+                })
+                .unwrap();
+        }
+        let page = engine.list_users(Some(2), Some(0)).unwrap();
+        assert_eq!(page.total, 4);
+        assert_eq!(page.items.len(), 2);
+        assert!(matches!(
+            engine.list_users(Some(0), None),
+            Err(EngineError::Validation(_))
+        ));
+    }
+
+    // ---- ISO8601 时间戳 ----
+
+    #[test]
+    fn iso8601_epoch_and_format() {
+        assert_eq!(iso8601_from_unix(0, 0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso8601_from_unix(86_400, 0), "1970-01-02T00:00:00.000Z");
+        assert_eq!(
+            iso8601_from_unix(1_000_000_000, 0),
+            "2001-09-09T01:46:40.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(1_700_000_000, 0),
+            "2023-11-14T22:13:20.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(1_700_000_000, 42),
+            "2023-11-14T22:13:20.042Z"
+        );
+    }
+
+    #[test]
+    fn iso8601_string_ordering_matches_chronology() {
+        let earlier = iso8601_from_unix(1_700_000_000, 0);
+        let later = iso8601_from_unix(1_700_000_000 + SESSION_TTL_SECONDS, 0);
+        assert!(earlier < later);
     }
 }

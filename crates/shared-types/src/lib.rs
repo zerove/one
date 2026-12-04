@@ -16,9 +16,7 @@ pub use page::Page;
 pub use resource::{GenericResource, UpsertResourceRequest};
 pub use service::ServiceItem;
 pub use status::ServiceStatus;
-pub use ticket::{
-    CreateTicketRequest, ServiceTicket, TicketStatus, UpdateTicketStatusRequest,
-};
+pub use ticket::{CreateTicketRequest, ServiceTicket, TicketStatus, UpdateTicketStatusRequest};
 
 /// 列表接口默认分页大小。
 pub const DEFAULT_PAGE_LIMIT: u32 = 50;

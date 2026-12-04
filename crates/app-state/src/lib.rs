@@ -1,5 +1,9 @@
+use api_client::HttpApiClient;
 use api_client::{ApiError, PageClient};
-use shared_types::{Page, ServiceItem, ServiceTicket, DEFAULT_PAGE_LIMIT};
+use shared_types::{
+    LoginResponse, Page, Role, ServiceItem, ServiceTicket, User, DEFAULT_PAGE_LIMIT,
+};
+use std::future::Future;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LoadState {
@@ -134,6 +138,128 @@ pub async fn load_tickets<C: PageClient>(
     }
 }
 
+// ---- 认证会话（契约第 6 条）----
+
+/// 会话状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionState {
+    /// 未登录。
+    #[default]
+    SignedOut,
+    /// 正在登录。
+    SigningIn,
+    /// 已登录。
+    SignedIn,
+    /// 登录失败。
+    Failed,
+}
+
+/// 一次登录会话。`SignedOut` 时 `user` 为占位空用户、`token` 为空。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub user: User,
+    pub token: String,
+    pub state: SessionState,
+    pub error: Option<ApiError>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::signed_out()
+    }
+}
+
+impl Session {
+    /// 未登录初始态。
+    pub fn signed_out() -> Self {
+        Self {
+            user: empty_user(),
+            token: String::new(),
+            state: SessionState::SignedOut,
+            error: None,
+        }
+    }
+
+    /// 开始登录：进入 `SigningIn`，清空错误。
+    pub fn begin(&mut self) {
+        self.state = SessionState::SigningIn;
+        self.error = None;
+    }
+
+    /// 登录成功：写入 token 与用户，进入 `SignedIn`，清空错误。
+    pub fn sign_in(&mut self, response: LoginResponse) {
+        self.token = response.token;
+        self.user = response.user;
+        self.state = SessionState::SignedIn;
+        self.error = None;
+    }
+
+    /// 登出：清空 token 与用户，回到 `SignedOut`，清空错误。
+    pub fn sign_out(&mut self) {
+        self.token.clear();
+        self.user = empty_user();
+        self.state = SessionState::SignedOut;
+        self.error = None;
+    }
+
+    /// 失败：进入 `Failed`，记录错误。
+    pub fn fail(&mut self, error: ApiError) {
+        self.state = SessionState::Failed;
+        self.error = Some(error);
+    }
+
+    /// 是否已登录。
+    pub fn is_signed_in(&self) -> bool {
+        self.state == SessionState::SignedIn
+    }
+}
+
+fn empty_user() -> User {
+    User {
+        id: String::new(),
+        username: String::new(),
+        role: Role::default(),
+        created_at: String::new(),
+    }
+}
+
+/// 可登录的客户端。`app-state` 自己不实现网络，交给 `api-client`。
+pub trait LoginClient: Clone + 'static {
+    fn login(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> impl Future<Output = Result<LoginResponse, ApiError>>;
+}
+
+impl LoginClient for HttpApiClient {
+    fn login(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> impl Future<Output = Result<LoginResponse, ApiError>> {
+        let request = shared_types::LoginRequest {
+            username: username.to_string(),
+            password: password.to_string(),
+        };
+        async move { HttpApiClient::login(self, &request).await }
+    }
+}
+
+/// 用客户端登录，返回一个 `Session`：成功 `SignedIn`，失败 `Failed`。
+pub async fn sign_in<C>(client: &C, username: &str, password: &str) -> Session
+where
+    C: LoginClient,
+{
+    let mut session = Session::signed_out();
+    session.begin();
+    match client.login(username, password).await {
+        Ok(response) => session.sign_in(response),
+        Err(error) => session.fail(error),
+    }
+    session
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,5 +319,99 @@ mod tests {
         state.fail(ApiError::Transport("offline".into()));
         assert!(state.state.is_failed());
         assert_eq!(state.warning.as_deref(), Some("connection failed: offline"));
+    }
+
+    // ---- 认证会话测试 ----
+
+    fn sample_login() -> LoginResponse {
+        LoginResponse {
+            token: "tok-123".into(),
+            user: User {
+                id: "u-1".into(),
+                username: "alice".into(),
+                role: Role::Operator,
+                created_at: "2026-01-01T00:00:00.000Z".into(),
+            },
+            expires_at: "2026-01-01T08:00:00.000Z".into(),
+        }
+    }
+
+    #[derive(Clone)]
+    struct FakeLoginClient {
+        ok: bool,
+    }
+
+    impl LoginClient for FakeLoginClient {
+        fn login(
+            &self,
+            _username: &str,
+            _password: &str,
+        ) -> impl Future<Output = Result<LoginResponse, ApiError>> {
+            let ok = self.ok;
+            async move {
+                if ok {
+                    Ok(sample_login())
+                } else {
+                    Err(ApiError::Transport("offline".into()))
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn session_state_transitions() {
+        let mut session = Session::signed_out();
+        assert_eq!(session.state, SessionState::SignedOut);
+        assert!(!session.is_signed_in());
+
+        // SignedOut -> SigningIn
+        session.begin();
+        assert_eq!(session.state, SessionState::SigningIn);
+        assert!(!session.is_signed_in());
+
+        // SigningIn -> SignedIn
+        session.sign_in(sample_login());
+        assert_eq!(session.state, SessionState::SignedIn);
+        assert!(session.is_signed_in());
+        assert_eq!(session.token, "tok-123");
+        assert_eq!(session.user.username, "alice");
+        assert_eq!(session.user.role, Role::Operator);
+
+        // -> Failed
+        session.fail(ApiError::Transport("boom".into()));
+        assert_eq!(session.state, SessionState::Failed);
+        assert!(!session.is_signed_in());
+        assert!(session.error.is_some());
+
+        // Failed -> SignedIn
+        session.sign_in(sample_login());
+        assert!(session.is_signed_in());
+        assert!(session.error.is_none());
+
+        // SignedIn -> SignedOut
+        session.sign_out();
+        assert_eq!(session.state, SessionState::SignedOut);
+        assert!(!session.is_signed_in());
+        assert!(session.token.is_empty());
+        assert!(session.user.username.is_empty());
+        assert!(session.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn sign_in_with_fake_client_success() {
+        let session = sign_in(&FakeLoginClient { ok: true }, "alice", "password123").await;
+        assert_eq!(session.state, SessionState::SignedIn);
+        assert!(session.is_signed_in());
+        assert_eq!(session.token, "tok-123");
+        assert!(session.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn sign_in_with_fake_client_failure() {
+        let session = sign_in(&FakeLoginClient { ok: false }, "alice", "bad").await;
+        assert_eq!(session.state, SessionState::Failed);
+        assert!(!session.is_signed_in());
+        assert!(session.error.is_some());
+        assert!(session.token.is_empty());
     }
 }

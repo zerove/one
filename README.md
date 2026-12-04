@@ -20,11 +20,11 @@ platform   -> wasm32 / native
 
 ```text
 apps/*/src/main.rs          由平台注入 PlatformHandle，启动 service_mesh::App
-examples/service-mesh       业务示例：Router、服务页、工单页、Mock 数据
+examples/service-mesh       业务示例：Router、登录、服务页、工单页、Mock 数据
 crates/api-client           纯 Rust HTTP 客户端，支持 Web/native 运行时配置
-crates/app-state            分页状态机，负责统一的 Loaded/Failed 语义
-crates/app-shell            Dioxus 通用布局、导航、通知和 Table/Pager
-crates/platform             平台能力抽象：Web localStorage / Desktop 文件存储 / Mobile 打开链接
+crates/app-state            分页状态机 + 认证会话（Session/LoginClient），负责统一的 Loaded/Failed 语义
+crates/app-shell            Dioxus 通用布局、导航、通知、FormShell/LoginScreen 和 Table/Pager
+crates/platform             平台能力抽象：Web localStorage / Desktop 文件存储 / Mobile 打开链接；会话 token 存储 app.session
 crates/api-server           Axum API，错误统一为 {"error":{"code","message"}}
 crates/core-engine          业务校验与状态流转
 crates/storage-db           SQLite 持久化、迁移
@@ -40,6 +40,7 @@ crates/storage-db           SQLite 持久化、迁移
 
 ```bash
 # 1. 编译并启动后端（默认 127.0.0.1:3000）
+#    认证默认开启；可用 AUTH_ENABLED=0 关闭，或 SEED_ADMIN_USERNAME/SEED_ADMIN_PASSWORD 植入 admin
 cargo run -p server
 
 # 2. 启动 Web 端（新终端）
@@ -95,7 +96,7 @@ cargo run -p desktop-app --features demo
 ./scripts/e2e.sh
 ```
 
-E2E 会启动 release 后端（`127.0.0.1:3000`）和静态 Web 服务（`127.0.0.1:9099`）。
+E2E 会启动 release 后端（`127.0.0.1:3000`）和静态 Web 服务（`127.0.0.1:9099`，SPA `/login` fallback）；`scripts/e2e.sh` 导出 `AUTH_ENABLED=0` + `SEED_ADMIN_USERNAME=admin` + `SEED_ADMIN_PASSWORD=admin-password`。
 
 ## 运行时 API 配置
 
@@ -121,6 +122,19 @@ API_BASE_URL=http://127.0.0.1:3000 cargo run -p desktop-app
 
 - [`docs/service-mesh.md`](docs/service-mesh.md)
 
+### 认证与授权
+
+- 服务端环境变量 `AUTH_ENABLED`：**未设置或非 `0` 时鉴权开启**；`AUTH_ENABLED=0` 时全部放行（E2E 用此保留匿名写入）。
+- `POST /api/auth/login` -> `200 LoginResponse`；失败 `401 unauthorized`；**不随 `AUTH_ENABLED=0` 关闭**。
+- `POST /api/auth/logout` -> `204`（已认证；豁免 `can_write`）；`GET /api/auth/me` -> `200 User`。
+- `AUTH_ENABLED=0` 时 `GET /api/auth/me` 无/无效 token 返回匿名用户；非 `0` 时要求有效 `Authorization: Bearer <token>`。
+- 鉴权开启时：`/health` + `POST /api/auth/login` 免鉴权；其余需 Bearer；写操作需 `can_write`；`/api/users` 需 admin `can_manage_users`。
+- 用户管理（admin）：`GET /api/users` / `POST /api/users`（`201`）/ `DELETE /api/users/{id}`（`204`，禁止删除最后一个 admin）。
+- 种子管理员：`SEED_ADMIN_USERNAME` + `SEED_ADMIN_PASSWORD`，启动 `seed_admin`（幂等；仅两者非空时尝试）。
+- 前端 `examples/service-mesh`：`Route::Login` + `LoginForm`；token 存 `platform` `app.session`；启动 `me()` 恢复；`401` 自动登出；`demo` 用 `admin/admin-demo-pass` 跳过网络。
+- 角色 `viewer`/`operator`/`admin`；密码 `pbkdf2-sha256$120000$salt_hex$hash_hex`；token TTL `SESSION_TTL_SECONDS`（8h）。
+- 详见 [`docs/service-mesh.md`](docs/service-mesh.md#认证与用户管理)。
+
 所有错误统一为：
 
 ```json
@@ -142,8 +156,10 @@ API_BASE_URL=http://127.0.0.1:3000 cargo run -p desktop-app
 | `validation_error` | 400 | 业务字段校验失败 |
 | `invalid_ticket_status` | 400 | 未知的工单状态 |
 | `not_found` | 404 | 资源或路由不存在 |
+| `unauthorized` | 401 | 缺失/无效 Bearer token；登录失败 |
+| `forbidden` | 403 | 已认证但角色不足 |
 | `method_not_allowed` | 405 | 路由存在但不支持该 HTTP 方法 |
-| `conflict` | 409 | 非法的工单状态流转 |
+| `conflict` | 409 | 非法的工单状态流转；重复用户名；删除最后一个 admin |
 | `internal_error` | 500 | 未预期的服务端错误 |
 
 ## 验证
@@ -166,7 +182,7 @@ API_BASE_URL=http://127.0.0.1:3000 cargo run -p desktop-app
 
 ## 当前限制
 
-- 暂无认证与授权，API 目前完全开放。
+- 认证默认开启；`AUTH_ENABLED=0` 时放行。`SEED_ADMIN_*` 可植入 admin。E2E 使用 `AUTH_ENABLED=0`。
 - E2E 目前覆盖 Web，桌面/移动入口由 `cargo check` 保证。
 
 ## 如何移除示例并开始自定义开发

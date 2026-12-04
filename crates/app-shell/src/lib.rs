@@ -82,6 +82,59 @@ th, td { text-align: left; padding: 10px 8px; vertical-align: top; }
 th { color: #6f7899; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid #2b3556; }
 td { border-bottom: 1px solid #1d2546; font-size: 14px; }
 td.payload { max-width: 320px; word-break: break-word; }
+.card {
+    background: linear-gradient(180deg, #151d37 0%, #111830 100%);
+    border: 1px solid #242f52; border-radius: 16px; padding: 20px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.card-head h2 { margin: 0; font-size: 18px; line-height: 1.3; }
+.card-body { margin-top: 14px; color: #c7cde4; font-size: 14px; line-height: 1.6; }
+.spinner {
+    display: inline-flex; align-items: center; gap: 10px;
+    color: #8b93b0; font-size: 13px; padding: 12px 0;
+}
+.spinner-dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid #2b3556; border-top-color: #dbe2ff;
+    animation: spin 0.9s linear infinite;
+}
+.spinner-label { color: #9aa3c2; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.badge-role-viewer { background: #242b40; color: #a5adc9; border: 1px solid #3a4467; }
+.badge-role-operator { background: #1d2a4a; color: #93c5fd; border: 1px solid #274b8a; }
+.badge-role-admin { background: #2a2118; color: #fbbf24; border: 1px solid #7a5a1d; }
+.login-shell {
+    max-width: 420px; margin: 0 auto; padding: 48px 24px 64px;
+}
+.login-card {
+    background: linear-gradient(180deg, #151d37 0%, #111830 100%);
+    border: 1px solid #242f52; border-radius: 16px; padding: 28px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.login-title { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.02em; }
+.login-subtitle { margin: 0 0 22px; color: #8b93b0; font-size: 14px; line-height: 1.6; }
+.login-form { display: grid; gap: 14px; }
+.login-actions { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.login-error { color: #fca5a5; font-size: 13px; }
+.user-row {
+    display: flex; align-items: center; gap: 10px; font-size: 13px; color: #9aa3c2;
+}
+.user-row .user-name { color: #e6e9f5; font-weight: 600; }
+.user-row button {
+    border: 1px solid #2b3556; background: #141b33; color: #dbe2ff;
+    border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer;
+}
+.user-row button:hover { background: #1c2547; }
+.field { display: grid; gap: 6px; }
+.field-label { color: #6f7899; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+.field-input {
+    background: #141b33; border: 1px solid #2b3556; border-radius: 8px;
+    color: #e6e9f5; padding: 10px 12px; font-size: 14px; font-family: inherit;
+}
+.field-input:focus { outline: 2px solid #274b8a; outline-offset: 1px; }
+.notice-info { background: #1d2a4a; border: 1px solid #274b8a; color: #93c5fd; }
+.notice-message { font-weight: 600; }
 @media (max-width: 640px) {
     .app-header { flex-direction: column; align-items: stretch; }
     .app-shell { padding: 24px 16px 48px; }
@@ -143,8 +196,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn form_shell_css_classes_exist() {
+        // FormShell 依赖的 class 必须在 BASE_CSS 中定义，避免样式漏加。
+        for class in [
+            ".card",
+            ".spinner",
+            ".badge-role-viewer",
+            ".badge-role-operator",
+            ".badge-role-admin",
+            ".login-shell",
+            ".login-card",
+            ".login-title",
+            ".login-subtitle",
+            ".login-form",
+            ".login-actions",
+            ".login-error",
+            ".user-row",
+            ".field",
+            ".field-input",
+        ] {
+            assert!(BASE_CSS.contains(class), "缺少样式 {class}");
+        }
+    }
+
+    #[test]
     fn notice_kind_maps_to_classes() {
         assert_eq!(NoticeKind::Warning.as_str(), "notice-warning");
         assert_eq!(NoticeKind::Error.as_str(), "notice-error");
     }
+}
+
+/// 无业务语义的表单布局包装：登录页等表单类页面复用它以获得统一的暗色外观。
+#[component]
+pub fn FormShell(title: String, subtitle: String, children: Element) -> Element {
+    rsx! {
+        style { {BASE_CSS} }
+        main { class: "login-shell",
+            section { class: "login-card",
+                h1 { class: "login-title", "{title}" }
+                p { class: "login-subtitle", "{subtitle}" }
+                {children}
+            }
+        }
+    }
+}
+
+/// 登录页布局包装（契约第 8 条 `LoginScreen`）：无业务逻辑，复用 `FormShell`。
+#[component]
+pub fn LoginScreen(title: String, subtitle: String, children: Element) -> Element {
+    rsx! { FormShell { title, subtitle, {children} } }
 }

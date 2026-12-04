@@ -1,8 +1,8 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use shared_types::{
-    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
-    UpsertResourceRequest,
+    CreateTicketRequest, CreateUserRequest, GenericResource, LoginRequest, LoginResponse, Page,
+    ServiceItem, ServiceTicket, TicketStatus, UpsertResourceRequest, User,
 };
 use std::fmt;
 use std::future::Future;
@@ -99,6 +99,11 @@ impl ApiError {
     pub fn is_transport(&self) -> bool {
         matches!(self, Self::Transport(_))
     }
+
+    /// 是否为 401 未授权响应。
+    pub fn is_unauthorized(&self) -> bool {
+        matches!(self, Self::Status { status, .. } if *status == 401)
+    }
 }
 
 impl fmt::Display for ApiError {
@@ -139,6 +144,7 @@ pub struct SaveOutcome<T> {
 pub struct HttpApiClient {
     http: reqwest::Client,
     config: ApiConfig,
+    token: Option<String>,
 }
 
 impl Default for HttpApiClient {
@@ -152,6 +158,7 @@ impl HttpApiClient {
         Self {
             http: reqwest::Client::new(),
             config,
+            token: None,
         }
     }
 
@@ -161,6 +168,33 @@ impl HttpApiClient {
 
     pub fn config(&self) -> &ApiConfig {
         &self.config
+    }
+
+    /// 返回一个携带给定令牌的客户端副本。
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        let token = token.into();
+        let token = token.trim();
+        self.token = if token.is_empty() {
+            None
+        } else {
+            Some(token.to_string())
+        };
+        self
+    }
+
+    /// 当前令牌，未登录时为 `None`。
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    /// 为请求按需注入 `Authorization: Bearer <token>`。
+    fn authorize(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match self.token.as_deref() {
+            Some(token) => {
+                request.header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
+            }
+            None => request,
+        }
     }
 
     async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, ApiError> {
@@ -188,7 +222,8 @@ impl HttpApiClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<T, ApiError> {
-        let response = request
+        let response = self
+            .authorize(request)
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
@@ -200,7 +235,8 @@ impl HttpApiClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<(reqwest::StatusCode, T), ApiError> {
-        let response = request
+        let response = self
+            .authorize(request)
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
@@ -208,6 +244,94 @@ impl HttpApiClient {
         let status = response.status();
         let value = Self::decode(response).await?;
         Ok((status, value))
+    }
+
+    /// 登录并返回令牌与用户信息。
+    pub async fn login(&self, request: &LoginRequest) -> Result<LoginResponse, ApiError> {
+        self.send(
+            self.http
+                .post(self.config.endpoint("api/auth/login"))
+                .json(request),
+        )
+        .await
+    }
+
+    /// 登出当前令牌。
+    pub async fn logout(&self) -> Result<(), ApiError> {
+        let response = self
+            .authorize(self.http.post(self.config.endpoint("api/auth/logout")))
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| ApiError::Transport(error.to_string()))?;
+        Self::decode_empty(response).await
+    }
+
+    /// 查询当前登录用户。
+    pub async fn me(&self) -> Result<User, ApiError> {
+        self.send(self.http.get(self.config.endpoint("api/auth/me")))
+            .await
+    }
+
+    /// 列出用户（需管理员权限）。
+    pub async fn list_users(&self, limit: u32, offset: u32) -> Result<Page<User>, ApiError> {
+        self.send(
+            self.http
+                .get(self.config.endpoint("api/users"))
+                .query(&[("limit", limit.to_string()), ("offset", offset.to_string())]),
+        )
+        .await
+    }
+
+    /// 创建用户（需管理员权限）。
+    pub async fn create_user(&self, request: &CreateUserRequest) -> Result<User, ApiError> {
+        let (status, value) = self
+            .send_with_status(
+                self.http
+                    .post(self.config.endpoint("api/users"))
+                    .json(request),
+            )
+            .await?;
+        // 契约要求 POST /api/users -> 201；非 201 视为错误（不仅 debug_assert）。
+        if status != reqwest::StatusCode::CREATED {
+            return Err(ApiError::Status {
+                status: status.as_u16(),
+                code: None,
+                message: format!("expected 201 Created, got {status}"),
+            });
+        }
+        Ok(value)
+    }
+
+    /// 删除用户（需管理员权限）。
+    pub async fn delete_user(&self, user_id: &str) -> Result<(), ApiError> {
+        let response = self
+            .authorize(self.http.delete(self.config.endpoint(format!(
+                "api/users/{}",
+                percent_encoding::utf8_percent_encode(user_id, percent_encoding::NON_ALPHANUMERIC)
+            ))))
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| ApiError::Transport(error.to_string()))?;
+        Self::decode_empty(response).await
+    }
+
+    /// 解码无响应体（204）的结果，非成功状态映射为 `ApiError`。
+    async fn decode_empty(response: reqwest::Response) -> Result<(), ApiError> {
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let body = response.text().await.unwrap_or_default();
+        let detail = serde_json::from_str::<ErrorEnvelope>(&body)
+            .ok()
+            .map(|envelope| envelope.error);
+        Err(ApiError::Status {
+            status: status.as_u16(),
+            code: detail.as_ref().map(|detail| detail.code.clone()),
+            message: detail.map(|detail| detail.message).unwrap_or(body),
+        })
     }
 
     pub async fn list_services(
@@ -343,31 +467,18 @@ impl HttpApiClient {
 
     pub async fn delete_resource(&self, resource_id: &str) -> Result<(), ApiError> {
         let response = self
-            .http
-            .delete(self.config.endpoint(format!(
+            .authorize(self.http.delete(self.config.endpoint(format!(
                 "api/resources/{}",
                 percent_encoding::utf8_percent_encode(
                     resource_id,
                     percent_encoding::NON_ALPHANUMERIC
                 )
-            )))
+            ))))
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
             .map_err(|error| ApiError::Transport(error.to_string()))?;
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            let detail = serde_json::from_str::<ErrorEnvelope>(&body)
-                .ok()
-                .map(|envelope| envelope.error);
-            return Err(ApiError::Status {
-                status: status.as_u16(),
-                code: detail.as_ref().map(|detail| detail.code.clone()),
-                message: detail.map(|detail| detail.message).unwrap_or(body),
-            });
-        }
-        Ok(())
+        Self::decode_empty(response).await
     }
 }
 
@@ -436,6 +547,58 @@ mod tests {
             ApiError::Transport("offline".into()).to_string(),
             "connection failed: offline"
         );
+    }
+
+    #[test]
+    fn with_token_trims_and_exposes_token() {
+        let client = HttpApiClient::new(ApiConfig::new("http://example.com"));
+        assert_eq!(client.token(), None);
+        let client = client.with_token("  ");
+        assert_eq!(client.token(), None);
+        let client = client.with_token(" abc ");
+        assert_eq!(client.token(), Some("abc"));
+    }
+
+    #[test]
+    fn authorize_injects_bearer_header() {
+        let client = HttpApiClient::new(ApiConfig::new("http://example.com"));
+        let request = client
+            .authorize(client.http.get(client.config.endpoint("api/auth/me")))
+            .build()
+            .unwrap();
+        assert!(!request
+            .headers()
+            .contains_key(reqwest::header::AUTHORIZATION));
+
+        let client = client.with_token("tok-1");
+        let request = client
+            .authorize(client.http.get(client.config.endpoint("api/auth/me")))
+            .build()
+            .unwrap();
+        assert_eq!(
+            request
+                .headers()
+                .get(reqwest::header::AUTHORIZATION)
+                .unwrap(),
+            "Bearer tok-1"
+        );
+    }
+
+    #[test]
+    fn is_unauthorized_only_for_401() {
+        let unauthorized = ApiError::Status {
+            status: 401,
+            code: Some("unauthorized".into()),
+            message: "unauthorized".into(),
+        };
+        assert!(unauthorized.is_unauthorized());
+        assert!(!ApiError::Transport("offline".into()).is_unauthorized());
+        assert!(!ApiError::Status {
+            status: 403,
+            code: Some("forbidden".into()),
+            message: "forbidden".into(),
+        }
+        .is_unauthorized());
     }
 
     #[derive(Debug)]

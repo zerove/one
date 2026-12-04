@@ -19,10 +19,10 @@ crates/api-server -> core-engine -> storage-db -> shared-types
 ## Boundaries
 
 - `shared-types`: contract only. No UI or runtime dependencies.
-- `api-client`: pure Rust HTTP client. Used by `app-state` and Service Mesh pages.
-- `app-state`: pagination state machine. It owns `LoadState` and page math, and returns plain `ListState<T>` values.
-- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain.
-- `platform`: platform capability abstraction used by apps via `PlatformHandle`.
+- `api-client`: pure Rust HTTP client. Used by `app-state` and Service Mesh pages. Bearer `token`, `is_unauthorized`, auth + user endpoints.
+- `app-state`: pagination state machine + auth session. Owns `LoadState`, page math, `ListState<T>`, `Session`/`SessionState`, `LoginClient`, `sign_in`, and returns plain values.
+- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain. Provides `FormShell`, `LoginScreen`, etc.
+- `platform`: platform capability abstraction used by apps via `PlatformHandle`. `get_item`/`set_item`/`remove_item` + session helpers (`SESSION_STORAGE_KEY`, `remember_session`/`recall_session`/`forget_session`).
 - `examples/service-mesh`: business pages and example rules. It is the removable domain slice.
 
 ## How to add a page
