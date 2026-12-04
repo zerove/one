@@ -41,14 +41,14 @@ crates/storage-db           SQLite 持久化、迁移
 ```bash
 # 1. 编译并启动后端（默认 127.0.0.1:3000）
 #    认证默认开启；可用 AUTH_ENABLED=0 关闭，或 SEED_ADMIN_USERNAME/SEED_ADMIN_PASSWORD 植入 admin
-cargo run -p server
+justrust run -p server
 
 # 2. 启动 Web 端（新终端）
 cd apps/web-client
 dx serve --platform web
 
 # 3. 启动桌面端（新终端）
-cargo run -p desktop-app
+justrust run -p desktop-app
 ```
 
 ### 环境要求
@@ -84,7 +84,7 @@ cd apps/web-client
 dx serve --platform web --features demo
 
 # 桌面端
-cargo run -p desktop-app --features demo
+justrust run -p desktop-app --features demo
 ```
 
 只有连接失败、超时这类传输错误才会回退到 Mock 数据；HTTP 错误和 JSON 解析错误仍会显示为错误。
@@ -111,7 +111,7 @@ window.__APP_CONFIG__ = { apiBaseUrl: "http://127.0.0.1:3000" };
 Native 应用使用：
 
 ```bash
-API_BASE_URL=http://127.0.0.1:3000 cargo run -p desktop-app
+API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 ```
 
 桌面/移动的存储能力默认为进程级文件存储（macOS/Linux）或 localStorage（Web）；移动端当前主要用于入口/验证。
@@ -176,14 +176,14 @@ API_BASE_URL=http://127.0.0.1:3000 cargo run -p desktop-app
 | 平台 | 编译/测试 | 状态 |
 |---|---|---|
 | Web | `dx build --release --platform web`, CI, E2E | 完整支持 |
-| Linux Desktop | `cargo build -p desktop-app --release`, CI | 完整支持 |
-| Windows/macOS Desktop | `cargo check -p desktop-app --all-targets`, CI | 手动桌面入口，未在本地验证 |
-| Android/iOS | `cargo check -p mobile-app`（宿主） | 只有入口，未验证真机构建 |
+| Linux Desktop | `justrust build -p desktop-app --release`, CI | 完整支持 |
+| Windows/macOS Desktop | `justrust check -p desktop-app --all-targets`, CI | 手动桌面入口，未在本地验证 |
+| Android/iOS | `justrust check -p mobile-app`（宿主） | 只有入口，未验证真机构建 |
 
 ## 当前限制
 
 - 认证默认开启；`AUTH_ENABLED=0` 时放行。`SEED_ADMIN_*` 可植入 admin。E2E 使用 `AUTH_ENABLED=0`。
-- E2E 目前覆盖 Web，桌面/移动入口由 `cargo check` 保证。
+- E2E 目前覆盖 Web，桌面/移动入口由 `justrust check` 保证。
 
 ## 如何移除示例并开始自定义开发
 
