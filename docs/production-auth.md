@@ -6,6 +6,7 @@
 
 - [ ] `AUTH_ENABLED=1`（或**非 `0`**）。默认已开启；**生产不启用 `AUTH_ENABLED=0`**。
 - [ ] `AUTH_ENABLED=0` 仅限本地/E2E；不把 E2E env 带入生产；不对外暴露匿名放行实例。
+- [ ] 本地可用 `AUTH_ENABLED=1` + 临时 `DATABASE_PATH` + 本地 seed admin 做 smoke；不做真实生产验收。
 - [ ] `SEED_ADMIN_USERNAME` + `SEED_ADMIN_PASSWORD` 仅首次植入；用户名 trim 非空、密码非空；使用强密码；长度符合 `MIN/MAX_USERNAME/PASSWORD`。
 - [ ] `seed_admin` 幂等；不重复创建；不覆盖已有密码；创建后轮换/收紧部署 env；不记录密码。
 - [ ] 生产管理员用 `POST /api/users` 或 seed 创建；角色 `admin`；**不删除最后一个 admin**；`DELETE /api/users/{id}` 需 admin。

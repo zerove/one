@@ -11,7 +11,8 @@ examples/service-mesh
 api-client -> shared-types
 app-state -> api-client
 app-shell -> dioxus
-platform -> wasm32/native
+app-shell actual Cargo.toml: dioxus only
+platform -> wasm32/native + serde_json + thiserror
 
 crates/api-server -> core-engine -> storage-db -> shared-types
 ```
@@ -21,8 +22,8 @@ crates/api-server -> core-engine -> storage-db -> shared-types
 - `shared-types`: contract only. No UI or runtime dependencies.
 - `api-client`: pure Rust HTTP client. Used by `app-state` and Service Mesh pages. Bearer `token`, `is_unauthorized`, auth + user endpoints.
 - `app-state`: pagination state machine + auth session. Owns `LoadState`, page math, `ListState<T>`, `Session`/`SessionState`, `LoginClient`, `sign_in`, and returns plain values.
-- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain. Provides `FormShell`, `LoginScreen`, etc.
-- `platform`: platform capability abstraction used by apps via `PlatformHandle`. `get_item`/`set_item`/`remove_item` + session helpers (`SESSION_STORAGE_KEY`, `remember_session`/`recall_session`/`forget_session`).
+- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain. Provides `Shell`/`AppNav`/`Notice`/`Empty`/`Table`/`Pager`, `FormShell`, `LoginScreen`, CSS. Actual Cargo.toml only `dioxus`; `RoleBadge` is `ui-components`, `app-shell::Notice` is separate; no `shared-types`/`ui-components` dependency.
+- `platform`: platform capability abstraction used by apps via `PlatformHandle`. Actual `serde_json` + `thiserror` + wasm; no `shared-types`. `get_item`/`set_item`/`remove_item` + session helpers (`SESSION_STORAGE_KEY`, `remember_session`/`recall_session`/`forget_session`).
 - `examples/service-mesh`: business pages and example rules. It is the removable domain slice.
 
 ## How to add a page
