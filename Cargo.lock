@@ -91,6 +91,8 @@ name = "app-shell"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "shared-types",
+ "ui-components",
 ]
 
 [[package]]
@@ -3988,6 +3990,7 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "serde_json",
+ "shared-types",
  "tempfile",
  "thiserror 2.0.21",
  "wasm-bindgen",

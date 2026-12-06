@@ -14,8 +14,8 @@ service-mesh
 
 api-client -> shared-types
 app-state  -> api-client
-app-shell  -> dioxus
-platform   -> wasm32 / native + serde_json + thiserror
+app-shell  -> dioxus + ui-components + shared-types
+platform   -> wasm32 / native + serde_json + thiserror + shared-types
 ```
 
 ```text
@@ -23,7 +23,7 @@ apps/*/src/main.rs          由平台注入 PlatformHandle，启动 service_mesh
 examples/service-mesh       业务示例：Router、登录、服务页、工单页、Mock 数据
 crates/api-client           纯 Rust HTTP 客户端，支持 Web/native 运行时配置
 crates/app-state            分页状态机 + 认证会话（Session/LoginClient），负责统一的 Loaded/Failed 语义
-crates/app-shell            Dioxus 通用布局、导航、通知、FormShell/LoginScreen 和 Table/Pager（仅 dioxus；RoleBadge 在 ui-components）
+crates/app-shell            Dioxus 通用布局、导航、通知、FormShell/LoginScreen 和 Table/Pager（`ui-components` + `shared-types`；`RoleBadge` 在 `ui-components`）
 crates/platform             平台能力抽象：Web localStorage / Desktop 文件存储 / Mobile 打开链接；会话 token 存储 app.session
 crates/api-server           Axum API，错误统一为 {"error":{"code","message"}}
 crates/core-engine          业务校验与状态流转
@@ -32,7 +32,7 @@ crates/storage-db           SQLite 持久化、迁移
 
 分层边界：
 
-- `api-client`、`app-state`、`shared-types` 是无 UI 的基础层；`app-shell` 只负责通用布局，实际仅 `dioxus`；`RoleBadge` 在 `ui-components`；`app-shell::Notice` 独立于 `ui-components::Notice`。
+- `api-client`、`app-state`、`shared-types` 是无 UI 的基础层；`app-shell` 只负责通用布局；实际 `dioxus` + `ui-components` + `shared-types`；`RoleBadge` 在 `ui-components`；`app-shell::Notice` 独立于 `ui-components::Notice`。
 - Service Mesh 业务都在 `examples/service-mesh`，删除它后底座依然完整。
 - 平台能力通过 `platform::PlatformHandle` 注入到应用，示例 UI 只消费接口。
 
