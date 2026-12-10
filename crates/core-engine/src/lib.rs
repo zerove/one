@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use storage_db::{Database, StorageError};
 
 mod auth;
-pub use auth::{hash_password, verify_password};
+pub use auth::{hash_password, hash_password_with_iterations, verify_password};
 
 const MAX_ID_CHARS: usize = 64;
 const MAX_NAME_CHARS: usize = 120;
@@ -288,6 +288,18 @@ impl CoreEngine {
         let password_hash = hash_password(password);
         self.db.upsert_user(&user, &password_hash)?;
         Ok(true)
+    }
+
+    /// 测试辅助（`testing` feature）：直接植入预生成哈希的用户，跳过校验与 120k 迭代哈希。
+    /// 仅供下游 crate 的测试夹具使用；生产构建不包含此方法。哈希须同 `verify_password` 编码格式。
+    #[cfg(feature = "testing")]
+    pub fn seed_user_for_test(
+        &mut self,
+        user: &User,
+        password_hash: &str,
+    ) -> Result<(), EngineError> {
+        self.db.upsert_user(user, password_hash)?;
+        Ok(())
     }
 }
 
@@ -765,6 +777,24 @@ mod tests {
         }
     }
 
+    /// 测试专用快速植入：直接写库 + 低迭代哈希（verify 按编码串迭代数校验，登录可正常通过）。
+    /// 仅用于“已有用户”前置条件；校验逻辑本身的用例仍走 `create_user`/`seed_admin` 公共路径。
+    fn seed_user_fast(engine: &mut CoreEngine, username: &str, password: &str, role: Role) -> User {
+        let user = User {
+            id: uuid::Uuid::new_v4().to_string(),
+            username: username.into(),
+            role,
+            created_at: now_iso8601(),
+        };
+        let password_hash = hash_password_with_iterations(password, 1_000);
+        engine.db.upsert_user(&user, &password_hash).unwrap();
+        user
+    }
+
+    fn seed_admin_fast(engine: &mut CoreEngine, username: &str, password: &str) -> User {
+        seed_user_fast(engine, username, password, Role::Admin)
+    }
+
     #[test]
     fn password_hash_roundtrip() {
         let encoded = hash_password("super-secret-password");
@@ -777,9 +807,7 @@ mod tests {
     #[test]
     fn login_success_returns_token_and_user() {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        engine
-            .create_user(&admin_request("alice", "password123"))
-            .unwrap();
+        seed_admin_fast(&mut engine, "alice", "password123");
 
         let response = engine
             .login(&LoginRequest {
@@ -803,9 +831,7 @@ mod tests {
     #[test]
     fn login_failure_does_not_leak_reason() {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        engine
-            .create_user(&admin_request("alice", "password123"))
-            .unwrap();
+        seed_admin_fast(&mut engine, "alice", "password123");
 
         let wrong_password = engine.login(&LoginRequest {
             username: "alice".into(),
@@ -829,9 +855,7 @@ mod tests {
     #[test]
     fn authenticate_rejects_unknown_and_expired_tokens() {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        engine
-            .create_user(&admin_request("alice", "password123"))
-            .unwrap();
+        seed_admin_fast(&mut engine, "alice", "password123");
 
         // 不存在
         assert!(matches!(
@@ -856,9 +880,7 @@ mod tests {
     #[test]
     fn logout_deletes_token() {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        engine
-            .create_user(&admin_request("alice", "password123"))
-            .unwrap();
+        seed_admin_fast(&mut engine, "alice", "password123");
         let response = engine
             .login(&LoginRequest {
                 username: "alice".into(),
@@ -931,9 +953,7 @@ mod tests {
     #[test]
     fn cannot_delete_last_admin() {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        let admin = engine
-            .create_user(&admin_request("root", "password123"))
-            .unwrap();
+        let admin = seed_admin_fast(&mut engine, "root", "password123");
 
         match engine.delete_user(&admin.id) {
             Err(EngineError::Conflict(message)) => {
@@ -943,9 +963,7 @@ mod tests {
         }
 
         // 增加第二个 admin 后可删除原 admin
-        let second = engine
-            .create_user(&admin_request("root2", "password123"))
-            .unwrap();
+        let second = seed_admin_fast(&mut engine, "root2", "password123");
         engine.delete_user(&admin.id).unwrap();
         // 现在 root2 是最后一个 admin，不可删
         assert!(matches!(
@@ -957,16 +975,8 @@ mod tests {
     #[test]
     fn deleting_viewer_is_allowed_and_missing_is_not_found() {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        engine
-            .create_user(&admin_request("root", "password123"))
-            .unwrap();
-        let viewer = engine
-            .create_user(&CreateUserRequest {
-                username: "viewer".into(),
-                password: "password123".into(),
-                role: Role::Viewer,
-            })
-            .unwrap();
+        seed_admin_fast(&mut engine, "root", "password123");
+        let viewer = seed_user_fast(&mut engine, "viewer", "password123", Role::Viewer);
 
         engine.delete_user(&viewer.id).unwrap();
         assert!(matches!(
@@ -1006,15 +1016,9 @@ mod tests {
     #[test]
     fn list_users_paginates() {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        engine.seed_admin("root", "password123").unwrap();
+        seed_admin_fast(&mut engine, "root", "password123");
         for i in 0..3 {
-            engine
-                .create_user(&CreateUserRequest {
-                    username: format!("user{i}"),
-                    password: "password123".into(),
-                    role: Role::Viewer,
-                })
-                .unwrap();
+            seed_user_fast(&mut engine, &format!("user{i}"), "password123", Role::Viewer);
         }
         let page = engine.list_users(Some(2), Some(0)).unwrap();
         assert_eq!(page.total, 4);

@@ -658,6 +658,7 @@ fn cors_layer() -> CorsLayer {
 mod tests {
     use super::*;
     use axum::body::{to_bytes, Body};
+    use core_engine::hash_password_with_iterations;
     use axum::http::Request;
     use serde::de::DeserializeOwned;
     use shared_types::ServiceStatus;
@@ -684,10 +685,30 @@ mod tests {
     }
 
     /// 鉴权开启 + 已植入 admin 的 app，返回 (app, engine) 以便取 token。
+    /// admin 密码用低迭代哈希直接写库：每个登录请求按编码串迭代数校验（见 core-engine auth 模块）。
     fn auth_app() -> Router {
         let mut engine = CoreEngine::new(":memory:").unwrap();
-        engine.seed_admin("root", "password123").unwrap();
+        seed_test_user(&mut engine, "root", shared_types::Role::Admin);
         create_router(AppState::with_auth(engine, AuthConfig { enabled: true }))
+    }
+
+    /// 同 auth_app，额外预植 viewer（vince），省去经 HTTP 建用户的 120k 哈希。
+    fn auth_app_with_viewer() -> Router {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        seed_test_user(&mut engine, "root", shared_types::Role::Admin);
+        seed_test_user(&mut engine, "vince", shared_types::Role::Viewer);
+        create_router(AppState::with_auth(engine, AuthConfig { enabled: true }))
+    }
+
+    fn seed_test_user(engine: &mut CoreEngine, username: &str, role: shared_types::Role) {
+        let user = User {
+            id: uuid::Uuid::new_v4().to_string(),
+            username: username.into(),
+            role,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+        };
+        let password_hash = hash_password_with_iterations("password123", 1_000);
+        engine.seed_user_for_test(&user, &password_hash).unwrap();
     }
 
     async fn send_json(
@@ -1125,20 +1146,8 @@ mod tests {
 
     #[tokio::test]
     async fn viewer_write_is_forbidden() {
-        let app = auth_app();
-        let admin = login_token(&app, "root", "password123").await;
-
-        // admin 建 viewer
-        let response = send_auth(
-            &app,
-            Method::POST,
-            "/api/users",
-            Some(&admin),
-            &serde_json::json!({ "username": "vince", "password": "password123", "role": "viewer" }),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::CREATED);
-
+        let app = auth_app_with_viewer();
+        // 预植 viewer（auth_app_with_viewer）；经 HTTP 建用户路径由 user_management_requires_admin 覆盖
         let viewer = login_token(&app, "vince", "password123").await;
 
         // viewer 读 OK

@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+# 仅供下游测试植入低成本用户；生产构建不启用。
+testing = []
+
 [dependencies]
 thiserror = { workspace = true }
 uuid = { workspace = true }

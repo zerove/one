@@ -23,14 +23,22 @@ const HMAC_BLOCK_LEN: usize = 64;
 
 /// 对密码做 PBKDF2-HMAC-SHA256 哈希，返回 `pbkdf2-sha256$iter$salt_hex$hash_hex`。
 pub fn hash_password(password: &str) -> String {
+    hash_password_with_iterations(password, PBKDF2_ITERATIONS)
+}
+
+/// 按指定迭代次数哈希。生产代码只用 [`hash_password`]（120_000）；
+/// 本函数仅供测试造低成本哈希：`verify_password` 按编码串中的迭代数计算，
+/// 低迭代哈希可正常校验，绝不得用于生产路径。
+pub fn hash_password_with_iterations(password: &str, iterations: u32) -> String {
+    debug_assert!(iterations > 0, "PBKDF2 iterations must be positive");
     let salt = uuid::Uuid::new_v4();
     let salt = salt.as_bytes();
     let mut hash = [0u8; HASH_LEN];
-    pbkdf2_hmac_sha256(password.as_bytes(), salt, PBKDF2_ITERATIONS, &mut hash);
+    pbkdf2_hmac_sha256(password.as_bytes(), salt, iterations, &mut hash);
     format!(
         "{}${}${}${}",
         PASSWORD_HASH_SCHEME,
-        PBKDF2_ITERATIONS,
+        iterations,
         to_hex(salt),
         to_hex(&hash)
     )
