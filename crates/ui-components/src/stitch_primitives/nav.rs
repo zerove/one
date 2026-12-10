@@ -1,6 +1,7 @@
 //! Stitch 原语 — 导航与布局辅助域（自 stitch_primitives 拆分，状态由调用方持有）。
 
 use dioxus::prelude::*;
+use super::shared_str;
 use super::form::Kbd;
 use std::collections::BTreeSet;
 
@@ -148,9 +149,9 @@ pub fn Sidebar(
             h3 { class: "m-0 font-headline text-title-md", "{title}" }
             ul { class: "sidebar-menu",
                 {items.iter().map(|item| {
-                    let value = item.clone();
+                    let value = shared_str(item);
                     let selected = active == *item;
-                    rsx! { li { button { class: if selected { "menu-item active" } else { "menu-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.clone()), "{item}" } } }
+                    rsx! { li { button { class: if selected { "menu-item active" } else { "menu-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{item}" } } }
                 })}
             }
         }
@@ -171,9 +172,9 @@ pub fn Navbar(
             span { class: "wb-brand", span { class: "wb-logo", "{brand}" } }
             div { class: "navbar-items",
                 {items.iter().map(|item| {
-                    let value = item.clone();
+                    let value = shared_str(item);
                     let selected = active == *item;
-                    rsx! { button { class: if selected { "navbar-link active" } else { "navbar-link" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.clone()), "{item}" } }
+                    rsx! { button { class: if selected { "navbar-link active" } else { "navbar-link" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{item}" } }
                 })}
             }
             if let Some(actions) = actions { div { class: "navbar-actions", {actions} } }
@@ -187,9 +188,9 @@ pub fn BottomNav(items: Vec<String>, active: String, onchange: EventHandler<Stri
     rsx! {
         nav { class: "stitch-bottom-nav", aria_label: "底部导航", "data-component-id": "bottom-nav-default", "data-component-type": "bottom-nav", "data-component-variant": "default",
             {items.iter().map(|item| {
-                let value = item.clone();
+                let value = shared_str(item);
                 let selected = active == *item;
-                rsx! { button { class: if selected { "bottom-nav-item active" } else { "bottom-nav-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.clone()), "{item}" } }
+                rsx! { button { class: if selected { "bottom-nav-item active" } else { "bottom-nav-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{item}" } }
             })}
         }
     }
@@ -270,9 +271,9 @@ pub fn QuickFilterPills(
     rsx! {
         div { class: "stitch-quick-filter-pills", role: "group", aria_label: "快速筛选", "data-component-id": "quick-filter-pills-default", "data-component-type": "quick-filter-pills", "data-component-variant": "default",
             {items.iter().map(|item| {
-                let value = item.clone();
+                let value = shared_str(item);
                 let selected = active == *item;
-                rsx! { button { class: if selected { "quick-filter-pill active" } else { "quick-filter-pill" }, r#type: "button", aria_pressed: selected.to_string(), onclick: move |_| onchange.call(value.clone()), "{item}" } }
+                rsx! { button { class: if selected { "quick-filter-pill active" } else { "quick-filter-pill" }, r#type: "button", aria_pressed: selected.to_string(), onclick: move |_| onchange.call(value.to_string()), "{item}" } }
             })}
         }
     }
@@ -348,7 +349,7 @@ pub fn Carousel(
     let current_index = active.min(len - 1);
     let previous_index = wrapping_index(current_index, len, -1);
     let next_index = wrapping_index(current_index, len, 1);
-    let current = items[current_index].clone();
+    let current = items[current_index].as_str();
     rsx! {
         section { class: "stitch-carousel", role: "region", aria_label, aria_roledescription: "carousel", "data-component-id": "carousel-default", "data-component-type": "carousel", "data-component-variant": "default",
             button { class: "carousel-control", r#type: "button", aria_label: "上一项", onclick: move |_| onchange.call(previous_index), "‹" }
@@ -399,8 +400,8 @@ pub fn FloatingToolbar(
     rsx! {
         div { class: "stitch-floating-toolbar", role: "toolbar", aria_label: title, "data-component-id": "floating-toolbar-default", "data-component-type": "floating-toolbar", "data-component-variant": "default",
             {items.iter().map(|item| {
-                let value = item.clone();
-                rsx! { button { r#type: "button", aria_label: item.as_str(), title: item.as_str(), onclick: move |_| onchoose.call(value.clone()), "{item}" } }
+                let value = shared_str(item);
+                rsx! { button { r#type: "button", aria_label: item.as_str(), title: item.as_str(), onclick: move |_| onchoose.call(value.to_string()), "{item}" } }
             })}
         }
     }
@@ -423,8 +424,8 @@ pub fn SplitButton(
             if open {
                 ul { class: "stitch-dropdown-menu", role: "menu",
                     {menu_items.iter().map(|item| {
-                        let value = item.clone();
-                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" } } }
+                        let value = shared_str(item);
+                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
                     })}
                 }
             }
@@ -509,13 +510,13 @@ pub fn CodeBlock(
     filename: String,
     oncopy: EventHandler<String>,
 ) -> Element {
-    let code_to_copy = code.clone();
+    let code_to_copy = shared_str(&code);
     rsx! {
         section { class: "stitch-code-block code-block-shell",
             header { class: "stitch-code-head",
                 span { class: "mono", "{filename}" }
                 span { class: "badge", "{language}" }
-                button { class: "btn-ghost", r#type: "button", aria_label: "复制代码", onclick: move |_| oncopy.call(code_to_copy.clone()), "复制" }
+                button { class: "btn-ghost", r#type: "button", aria_label: "复制代码", onclick: move |_| oncopy.call(code_to_copy.to_string()), "复制" }
             }
             pre { class: "code-block", code { "{code}" } }
         }

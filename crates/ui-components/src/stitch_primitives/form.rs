@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use super::data::Badge;
+use super::shared_str;
 
 /// 基础按钮。
 ///
@@ -46,9 +47,9 @@ pub fn Button(
         }
     });
     let aria_label = if variant == "icon" {
-        label.clone()
+        label.as_str()
     } else {
-        String::new()
+        ""
     };
     rsx! {
         button {
@@ -137,19 +138,19 @@ pub fn Input(
     let description_id = id.as_ref().map(|id| format!("{id}-description"));
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let describedby = if has_error {
-        error_id.clone()
+        error_id.as_deref()
     } else if has_description {
-        description_id.clone()
+        description_id.as_deref()
     } else {
         None
     };
-    rsx! { label { class: rendered_class, r#for: id.clone(), "data-component-id": component_id, "data-component-type": "input-field", "data-component-variant": if has_error { "error" } else if disabled { "disabled" } else if readonly { "readonly" } else { "text" },
+    rsx! { label { class: rendered_class, r#for: id.as_deref(), "data-component-id": component_id, "data-component-type": "input-field", "data-component-variant": if has_error { "error" } else if disabled { "disabled" } else if readonly { "readonly" } else { "text" },
         span { class: "field-label", "{label}" if required { span { class: "text-light-error", aria_hidden: "true", " *" } } }
         div { class: "input-field-control",
             if let Some(icon) = icon { span { class: "material-symbols-outlined input-field-icon", aria_hidden: "true", "{icon}" } }
             input { class: "field-input", id, r#type: input_type.unwrap_or_else(|| "text".to_string()), value: "{value}", placeholder, disabled, readonly, required, aria_invalid: has_error.to_string(), aria_describedby: describedby, oninput: move |evt| oninput.call(evt.value()) }
         }
-        if let Some(error) = error.filter(|text| !text.is_empty()) { p { class: "form-field-message field-error text-light-error", id: error_id.clone(), role: "alert", "{error}" } } else if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", id: description_id.clone(), "{description}" } }
+        if let Some(error) = error.filter(|text| !text.is_empty()) { p { class: "form-field-message field-error text-light-error", id: error_id.as_deref(), role: "alert", "{error}" } } else if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" } }
     } }
 }
 
@@ -192,16 +193,16 @@ pub fn Select(
     let description_id = id.as_ref().map(|id| format!("{id}-description"));
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let describedby = if has_error {
-        error_id.clone()
+        error_id.as_deref()
     } else if has_description {
-        description_id.clone()
+        description_id.as_deref()
     } else {
         None
     };
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.clone(),
+            r#for: id.as_deref(),
             "data-component-id": component_id,
             "data-component-type": "select",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "native" },
@@ -221,9 +222,9 @@ pub fn Select(
                 })}
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.clone(), role: "status", "{error}" }
+                p { class: "field-error", id: error_id.as_deref(), role: "status", "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id.clone(), "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
             }
         }
     }
@@ -248,7 +249,7 @@ pub fn Checkbox(
         }
     }
     rsx! {
-        label { class: rendered_class, r#for: id.clone(), "data-component-id": if checked { "checkbox-checked" } else { "checkbox-standard" }, "data-component-type": "checkbox", "data-component-variant": if checked { "checked" } else { "standard" },
+        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": if checked { "checkbox-checked" } else { "checkbox-standard" }, "data-component-type": "checkbox", "data-component-variant": if checked { "checked" } else { "standard" },
             input { r#type: "checkbox", id, checked, disabled: disabled.unwrap_or(false), required: required.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { "{label}" }
         }
@@ -274,7 +275,7 @@ pub fn Radio(
         }
     }
     rsx! {
-        label { class: rendered_class, r#for: id.clone(), "data-component-id": "radio-standard", "data-component-type": "radio",
+        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": "radio-standard", "data-component-type": "radio",
             input { r#type: "radio", id, checked, name, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { "{label}" }
         }
@@ -308,7 +309,7 @@ pub fn Toggle(
         "toggle-standard"
     };
     rsx! {
-        label { class: rendered_class, r#for: id.clone(), "data-component-id": component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
+        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
             input { r#type: "checkbox", id, checked, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "toggle-text", span { class: "toggle-label", "{label}" } if let Some(description) = description { span { class: "toggle-description kpi-note", "{description}" } } }
         }
@@ -361,18 +362,18 @@ pub fn Slider(
     let list_id = id.as_ref().map(|id| format!("{id}-ticks"));
     let ticks = ticks.unwrap_or_default();
     let has_ticks = !ticks.is_empty();
-    let list = if has_ticks { list_id.clone() } else { None };
+    let list = if has_ticks { list_id.as_deref() } else { None };
     let describedby = if has_error {
-        error_id.clone()
+        error_id.as_deref()
     } else if description.as_ref().is_some_and(|text| !text.is_empty()) {
-        description_id.clone()
+        description_id.as_deref()
     } else {
         None
     };
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.clone(),
+            r#for: id.as_deref(),
             "data-component-id": component_id,
             "data-component-type": "slider",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else if has_ticks { "discrete" } else { "continuous" },
@@ -396,14 +397,14 @@ pub fn Slider(
                 oninput: move |evt| oninput.call(evt.value()),
             }
             if has_ticks {
-                if let Some(list_id) = list_id {
+                if let Some(list_id) = list_id.as_deref() {
                     datalist { id: list_id, {ticks.iter().map(|tick| rsx! { option { value: "{tick}" } })} }
                 }
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id, "{error}" }
+                p { class: "field-error", id: error_id.as_deref(), "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id, "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
             }
         }
     }
@@ -442,16 +443,16 @@ pub fn DatePicker(
     let description_id = id.as_ref().map(|id| format!("{id}-description"));
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let describedby = if has_error {
-        error_id.clone()
+        error_id.as_deref()
     } else if has_description {
-        description_id.clone()
+        description_id.as_deref()
     } else {
         None
     };
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.clone(),
+            r#for: id.as_deref(),
             "data-component-id": if has_error { "date-picker-error" } else if disabled.unwrap_or(false) { "date-picker-disabled" } else { "date-picker-default" },
             "data-component-type": "date-picker",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "default" },
@@ -470,9 +471,9 @@ pub fn DatePicker(
                 onchange: move |evt| onchange.call(evt.value()),
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id, "{error}" }
+                p { class: "field-error", id: error_id.as_deref(), "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id, "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
             }
         }
     }
@@ -533,16 +534,16 @@ pub fn Textarea(
     let counter_max = max_length.unwrap_or(200);
     let mut describedby_parts = Vec::new();
     if has_error {
-        if let Some(error_id) = error_id.clone() {
+        if let Some(error_id) = error_id.as_deref() {
             describedby_parts.push(error_id);
         }
     } else if has_description {
-        if let Some(description_id) = description_id.clone() {
+        if let Some(description_id) = description_id.as_deref() {
             describedby_parts.push(description_id);
         }
     }
     if show_counter {
-        if let Some(counter_id) = counter_id.clone() {
+        if let Some(counter_id) = counter_id.as_deref() {
             describedby_parts.push(counter_id);
         }
     }
@@ -554,13 +555,13 @@ pub fn Textarea(
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.clone(),
+            r#for: id.as_deref(),
             "data-component-id": component_id,
             "data-component-type": "textarea",
             "data-component-variant": rendered_variant,
             div { class: "textarea-header",
                 span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
-                if show_counter { span { class: "textarea-counter field-description", id: counter_id.clone(), "{char_count} / {counter_max}" } }
+                if show_counter { span { class: "textarea-counter field-description", id: counter_id.as_deref(), "{char_count} / {counter_max}" } }
             }
             textarea {
                 class: "field-input",
@@ -577,9 +578,9 @@ pub fn Textarea(
                 oninput: move |evt| oninput.call(evt.value()),
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.clone(), role: "status", "{error}" }
+                p { class: "field-error", id: error_id.as_deref(), role: "status", "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id.clone(), "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
             }
         }
     }
@@ -706,11 +707,11 @@ pub fn Combobox(
                         li { class: "kpi-note", "无匹配选项" }
                     } else {
                         {visible_options.iter().map(|option| {
-                            let option_value = option.clone();
+                            let option_value = shared_str(option);
                             let selected = option.to_lowercase() == query;
                             rsx! {
                                 li {
-                                    button { r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { onchange.call(option_value.clone()); ontoggle.call(false); }, "{option}" }
+                                    button { r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { onchange.call(option_value.to_string()); ontoggle.call(false); }, "{option}" }
                                 }
                             }
                         })}
@@ -747,14 +748,14 @@ pub fn OtpInput(
     rsx! {
         div { class: "stitch-otp-input", "data-component-id": "otp-input-default", "data-component-type": "otp-input", "data-component-variant": "default",
             {slots.iter().enumerate().map(|(index, slot_value)| {
-                let current = value.clone();
-                let slot_value = slot_value.clone();
+                let current = shared_str(&value);
+                let slot_value = shared_str(slot_value);
                 rsx! {
                     input {
                         key: "{index}",
                         class: "otp-slot",
                         r#type: "text",
-                        value: slot_value,
+                        value: "{slot_value}",
                         disabled,
                         aria_label: format!("验证码第 {} 位", index + 1),
                         inputmode: "numeric",
@@ -863,15 +864,15 @@ pub fn TagInput(
 ) -> Element {
     let placeholder = placeholder.unwrap_or_else(|| "输入标签按回车...".to_string());
     let can_add = !value.trim().is_empty();
-    let keydown_value = value.clone();
-    let click_value = value.clone();
+    let keydown_value = shared_str(&value);
+    let click_value = keydown_value.clone();
     rsx! {
         div { class: "stitch-tag-input", "data-component-id": "tag-input-default", "data-component-type": "tag-input", "data-component-variant": "default",
             div { class: "tag-list", id: "stitch-tags",
                 {tags.iter().map(|tag| {
-                    let tag = tag.clone();
+                    let tag = shared_str(tag);
                     let remove_tag = tag.clone();
-                    rsx! { span { class: "stitch-tag", key: "{tag}", Badge { label: tag.clone() } button { r#type: "button", aria_label: format!("移除标签 {tag}"), onclick: move |_| onremove.call(remove_tag.clone()), "×" } } }
+                    rsx! { span { class: "stitch-tag", key: "{tag}", Badge { label: tag.to_string() } button { r#type: "button", aria_label: format!("移除标签 {tag}"), onclick: move |_| onremove.call(remove_tag.to_string()), "×" } } }
                 })}
             }
             div { class: "tag-input-row",
@@ -932,15 +933,15 @@ pub fn Calendar(
     let month_label = format!("{year:04}-{month_number:02}");
     let leading_blanks = weekday(year, month_number, 1);
     let days = days_in_month(year, month_number);
-    let previous_month = shift_month(&month_label, -1);
-    let next_month = shift_month(&month_label, 1);
+    let previous_month = shared_str(&shift_month(&month_label, -1));
+    let next_month = shared_str(&shift_month(&month_label, 1));
     let weekdays = ["日", "一", "二", "三", "四", "五", "六"];
     rsx! {
         section { class: "stitch-calendar", aria_label: "日历", "data-component-id": "calendar-default", "data-component-type": "calendar", "data-component-variant": "default",
             header { class: "calendar-head",
-                button { r#type: "button", aria_label: "上一个月", onclick: move |_| { if let Some(onmonthchange) = onmonthchange { onmonthchange.call(previous_month.clone()); } }, "‹" }
+                button { r#type: "button", aria_label: "上一个月", onclick: move |_| { if let Some(onmonthchange) = onmonthchange { onmonthchange.call(previous_month.to_string()); } }, "‹" }
                 strong { "{month_label}" }
-                button { r#type: "button", aria_label: "下一个月", onclick: move |_| { if let Some(onmonthchange) = onmonthchange { onmonthchange.call(next_month.clone()); } }, "›" }
+                button { r#type: "button", aria_label: "下一个月", onclick: move |_| { if let Some(onmonthchange) = onmonthchange { onmonthchange.call(next_month.to_string()); } }, "›" }
             }
             div { class: "calendar-grid calendar-weekdays", aria_hidden: "true", {weekdays.iter().map(|day| rsx! { span { "{day}" } })} }
             div { class: "calendar-grid",
@@ -948,7 +949,8 @@ pub fn Calendar(
                 {(1..=days).map(|day| {
                     let day_value = format!("{year:04}-{month_number:02}-{day:02}");
                     let selected = value == day_value;
-                    rsx! { button { class: if selected { "calendar-day selected" } else { "calendar-day" }, key: "{day}", r#type: "button", aria_pressed: selected.to_string(), aria_label: day_value.as_str(), onclick: move |_| onchange.call(day_value.clone()), "{day}" } }
+                    let event_day = shared_str(&day_value);
+                    rsx! { button { class: if selected { "calendar-day selected" } else { "calendar-day" }, key: "{day}", r#type: "button", aria_pressed: selected.to_string(), aria_label: day_value.as_str(), onclick: move |_| onchange.call(event_day.to_string()), "{day}" } }
                 })}
             }
         }
@@ -1014,12 +1016,12 @@ pub fn DateRangePicker(
     let start_max = if end.is_empty() {
         None
     } else {
-        Some(end.clone())
+        Some(end.as_str())
     };
     let end_min = if start.is_empty() {
         None
     } else {
-        Some(start.clone())
+        Some(start.as_str())
     };
     rsx! {
         div { class: "stitch-date-range-picker", "data-component-id": "date-range-picker-default", "data-component-type": "date-range-picker", "data-component-variant": "default",
@@ -1099,7 +1101,7 @@ pub fn CronPicker(
         "0 0 * * *",
         "0 0 1 * *",
     ];
-    rsx! { section { class: "stitch-cron-picker", "data-component-id": "cron-picker-default", "data-component-type": "cron-picker", "data-component-variant": "default", span { class: "field-label", "{aria_label}" } input { class: "field-input mono", value: "{value}", aria_label, placeholder: "* * * * *", oninput: move |evt| onchange.call(evt.value()) } div { class: "cron-presets", {presets.iter().map(|preset| { let value = (*preset).to_string(); rsx! { button { class: if value == *preset { "active" } else { "" }, r#type: "button", onclick: move |_| onchange.call(value.clone()), "{preset}" } } })} } } }
+    rsx! { section { class: "stitch-cron-picker", "data-component-id": "cron-picker-default", "data-component-type": "cron-picker", "data-component-variant": "default", span { class: "field-label", "{aria_label}" } input { class: "field-input mono", value: "{value}", aria_label, placeholder: "* * * * *", oninput: move |evt| onchange.call(evt.value()) } div { class: "cron-presets", {presets.iter().map(|preset| { let value = shared_str(preset); rsx! { button { class: if value.as_ref() == *preset { "active" } else { "" }, r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{preset}" } } })} } } }
 }
 
 /// EnvEditor 组件。
@@ -1108,13 +1110,17 @@ pub fn EnvEditor(
     items: Vec<(String, String)>,
     onchange: EventHandler<Vec<(String, String)>>,
 ) -> Element {
+    // 每行三个 handler 都需要整表快照：共享一份 `Rc<[(String,String)]>`，
+    // 点击时才 `to_vec()` 物化（每行由 3 份深拷贝降为 1 份引用计数）。
+    let shared_items: std::rc::Rc<[(String, String)]> = items.clone().into();
+    let add_items = shared_items.clone();
     rsx! { section { class: "stitch-env-editor", aria_label: "环境变量", "data-component-id": "env-editor-default", "data-component-type": "env-editor", "data-component-variant": "default",
-        {items.iter().enumerate().map(|(index, (key, value))| { let items_for_key = items.clone(); let items_for_value = items.clone(); let items_for_remove = items.clone(); rsx! { div { class: "env-editor-row", key: "{index}",
-            input { class: "field-input mono", value: key, placeholder: "KEY", aria_label: "环境变量名", oninput: move |evt| { let mut next = items_for_key.clone(); next[index].0 = evt.value(); onchange.call(next); } }
-            input { class: "field-input mono", value: value, placeholder: "value", aria_label: "环境变量值", oninput: move |evt| { let mut next = items_for_value.clone(); next[index].1 = evt.value(); onchange.call(next); } }
-            button { r#type: "button", aria_label: "删除环境变量", onclick: move |_| { let mut next = items_for_remove.clone(); if index < next.len() { next.remove(index); } onchange.call(next); }, "×" }
+        {items.iter().enumerate().map(|(index, (key, value))| { let items_for_key = shared_items.clone(); let items_for_value = shared_items.clone(); let items_for_remove = shared_items.clone(); rsx! { div { class: "env-editor-row", key: "{index}",
+            input { class: "field-input mono", value: key, placeholder: "KEY", aria_label: "环境变量名", oninput: move |evt| { let mut next = items_for_key.to_vec(); next[index].0 = evt.value(); onchange.call(next); } }
+            input { class: "field-input mono", value: value, placeholder: "value", aria_label: "环境变量值", oninput: move |evt| { let mut next = items_for_value.to_vec(); next[index].1 = evt.value(); onchange.call(next); } }
+            button { r#type: "button", aria_label: "删除环境变量", onclick: move |_| { let mut next = items_for_remove.to_vec(); if index < next.len() { next.remove(index); } onchange.call(next); }, "×" }
         } } })}
-        button { class: "btn-outline", r#type: "button", onclick: { let items = items.clone(); move |_| { let mut next = items.clone(); next.push((String::new(), String::new())); onchange.call(next); } }, "添加变量" }
+        button { class: "btn-outline", r#type: "button", onclick: move |_| { let mut next = add_items.to_vec(); next.push((String::new(), String::new())); onchange.call(next); }, "添加变量" }
     } }
 }
 
@@ -1132,9 +1138,10 @@ pub fn RichTextEditor(
     placeholder: Option<String>,
 ) -> Element {
     let placeholder = placeholder.unwrap_or_else(|| "输入富文本…".to_string());
-    let value_for_bold = value.clone();
-    let value_for_italic = value.clone();
-    let value_for_list = value.clone();
+    let shared = shared_str(&value);
+    let value_for_bold = shared.clone();
+    let value_for_italic = shared.clone();
+    let value_for_list = shared;
     rsx! { section { class: "stitch-rich-text-editor", "data-component-id": "rich-text-editor-default", "data-component-type": "rich-text-editor", "data-component-variant": "default", div { class: "rich-text-toolbar", role: "toolbar", aria_label: "格式化",
         button { r#type: "button", aria_label: "加粗", onclick: move |_| { let next = if value_for_bold.is_empty() { "**粗体**".to_string() } else { format!("{value_for_bold}**粗体**") }; onchange.call(next); }, "B" }
         button { r#type: "button", aria_label: "斜体", onclick: move |_| { let next = if value_for_italic.is_empty() { "_斜体_".to_string() } else { format!("{value_for_italic}_斜体_") }; onchange.call(next); }, "I" }
@@ -1153,10 +1160,10 @@ pub fn PromptInput(
 ) -> Element {
     let placeholder = placeholder.unwrap_or_else(|| "输入指令…".to_string());
     let can_submit = !value.trim().is_empty() && !pending;
-    let submit_value = value.clone();
+    let submit_value = shared_str(&value);
     rsx! {
         form { class: "stitch-prompt-input", aria_label: "提示输入", "data-component-id": "prompt-input-default", "data-component-type": "prompt-input", "data-component-variant": "default",
-            onsubmit: move |evt| { evt.prevent_default(); if can_submit { onsubmit.call(submit_value.clone()); } },
+            onsubmit: move |evt| { evt.prevent_default(); if can_submit { onsubmit.call(submit_value.to_string()); } },
             textarea { class: "field-input", value: "{value}", placeholder, disabled: pending, aria_label: "提示", oninput: move |evt| oninput.call(evt.value()) }
             button { class: "btn-primary", r#type: "submit", disabled: !can_submit, aria_busy: pending.to_string(), if pending { "运行中…" } else { "发送" } }
         }
@@ -1249,9 +1256,9 @@ pub fn FileUpload(
     let description_id = id.as_ref().map(|id| format!("{id}-description"));
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let describedby = if has_error {
-        error_id.clone()
+        error_id.as_deref()
     } else if has_description {
-        description_id.clone()
+        description_id.as_deref()
     } else {
         None
     };
@@ -1277,7 +1284,7 @@ pub fn FileUpload(
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.clone(),
+            r#for: id.as_deref(),
             "data-component-id": component_id,
             "data-component-type": "file-upload",
             "data-component-variant": component_variant,
@@ -1302,9 +1309,9 @@ pub fn FileUpload(
                 }
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id, "{error}" }
+                p { class: "field-error", id: error_id.as_deref(), "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id, "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
             }
         }
     }
@@ -1322,8 +1329,8 @@ pub fn CascadeSelect(
     let secondary_options = options
         .iter()
         .find(|(name, _)| *name == value_primary)
-        .map(|(_, children)| children.clone())
-        .unwrap_or_default();
+        .map(|(_, children)| children.as_slice())
+        .unwrap_or(&[]);
     rsx! { section { class: "stitch-cascade-select", "data-component-id": "cascade-select-default", "data-component-type": "cascade-select", "data-component-variant": "default",
         label { class: "field", span { class: "field-label", "一级" } select { class: "field-input", value: "{value_primary}", onchange: move |evt| { onchange_primary.call(evt.value()); onchange_secondary.call(String::new()); }, {options.iter().map(|(name, _)| rsx! { option { value: name, "{name}" } })} } }
         label { class: "field", span { class: "field-label", "二级" } select { class: "field-input", value: "{value_secondary}", onchange: move |evt| onchange_secondary.call(evt.value()), option { value: "", "请选择" } {secondary_options.iter().map(|name| rsx! { option { value: name, "{name}" } })} } }
@@ -1339,7 +1346,7 @@ pub fn AddressPicker(
     label: Option<String>,
 ) -> Element {
     let label = label.unwrap_or_else(|| "地址".to_string());
-    rsx! { section { class: "stitch-address-picker", "data-component-id": "address-picker-default", "data-component-type": "address-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "field-input", value: "{value}", placeholder: "详细地址", oninput: move |evt| onchange.call(evt.value()) } if !regions.is_empty() { div { class: "address-picker-regions", {regions.iter().map(|region| { let value = region.clone(); rsx! { button { r#type: "button", onclick: move |_| onchange.call(value.clone()), "{region}" } } })} } } } }
+    rsx! { section { class: "stitch-address-picker", "data-component-id": "address-picker-default", "data-component-type": "address-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "field-input", value: "{value}", placeholder: "详细地址", oninput: move |evt| onchange.call(evt.value()) } if !regions.is_empty() { div { class: "address-picker-regions", {regions.iter().map(|region| { let value = shared_str(region); rsx! { button { r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{region}" } } })} } } } }
 }
 
 /// Mention 组件。
@@ -1362,7 +1369,7 @@ pub fn Mention(
         .take(8)
         .cloned()
         .collect::<Vec<_>>();
-    rsx! { div { class: "stitch-mention", "data-component-id": "mention-default", "data-component-type": "mention", "data-component-variant": "default", input { class: "field-input", value: "{value}", placeholder: "输入 @ 提及…", oninput: move |evt| { let value = evt.value(); let mentioned = value.contains('@'); oninput.call(value); ontoggle.call(mentioned); } } if open { ul { class: "stitch-dropdown-menu", role: "listbox", if visible.is_empty() { li { class: "kpi-note", "无匹配" } } else { {visible.iter().map(|item| { let name = item.clone(); rsx! { li { button { r#type: "button", role: "option", onclick: move |_| { onchoose.call(name.clone()); ontoggle.call(false); }, "@{item}" } } } })} } } } } }
+    rsx! { div { class: "stitch-mention", "data-component-id": "mention-default", "data-component-type": "mention", "data-component-variant": "default", input { class: "field-input", value: "{value}", placeholder: "输入 @ 提及…", oninput: move |evt| { let value = evt.value(); let mentioned = value.contains('@'); oninput.call(value); ontoggle.call(mentioned); } } if open { ul { class: "stitch-dropdown-menu", role: "listbox", if visible.is_empty() { li { class: "kpi-note", "无匹配" } } else { {visible.iter().map(|item| { let name = shared_str(item); rsx! { li { button { r#type: "button", role: "option", onclick: move |_| { onchoose.call(name.to_string()); ontoggle.call(false); }, "@{item}" } } } })} } } } } }
 }
 
 /// Avatar 组件。
@@ -1381,8 +1388,8 @@ pub fn AvatarGroup(names: Vec<String>, max: Option<usize>) -> Element {
     rsx! {
         div { class: "stitch-avatar-group", role: "group", aria_label: "参与者", "data-component-id": "avatar-group-default", "data-component-type": "avatar-group", "data-component-variant": "default",
             {shown.iter().map(|name| {
-                let name = (*name).clone();
-                rsx! { Avatar { label: name } }
+                let name = shared_str(name);
+                rsx! { Avatar { label: name.to_string() } }
             })}
             if extra > 0 { span { class: "stitch-avatar avatar-extra", aria_label: format!("另有 {extra} 人"), "+{extra}" } }
         }

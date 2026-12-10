@@ -1,4 +1,6 @@
-mod tests {
+// 内层模块名与外层 `#[cfg(test)] mod tests` 不同名，避免 clippy
+// `module_inception`（模块名与包含模块同名）。
+mod primitive_tests {
     use super::super::data::{MarkdownBlock, heatmap_level, markdown_blocks, metric_ring_percent, sparkline_points, unified_diff_lines};
     use super::super::feedback::{countdown_parts};
     use super::super::form::{apply_bounds, button_variant_class, credit_card_brand, days_in_month, is_leap_year, password_strength_score, replace_otp_character, shift_month, weekday};

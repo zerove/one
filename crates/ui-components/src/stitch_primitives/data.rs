@@ -1,6 +1,7 @@
 //! Stitch 原语 — 数据展示域（自 stitch_primitives 拆分，状态由调用方持有）。
 
 use dioxus::prelude::*;
+use super::shared_str;
 
 /// Table 组件。
 #[component]
@@ -52,7 +53,7 @@ pub fn Table(
             id,
             "data-component-id": component_id,
             "data-component-type": "table",
-            "data-component-variant": rendered_variant.clone(),
+            "data-component-variant": rendered_variant.as_str(),
             if let Some(caption) = caption.filter(|text| !text.is_empty()) { caption { "{caption}" } }
             thead {
                 tr {
@@ -69,7 +70,7 @@ pub fn Table(
                         }
                     }
                     {headers.iter().map(|h| {
-                        let event_header = h.clone();
+                        let event_header = shared_str(h);
                         let is_sorted = sorted_column.as_ref().is_some_and(|column| column == h);
                         let aria_sort = if is_sorted { if rendered_sort_direction == "desc" { "descending" } else { "ascending" } } else { "" };
                         let icon = if !is_sorted || rendered_sort_direction == "desc" { "arrow_downward" } else { "arrow_upward" };
@@ -80,7 +81,7 @@ pub fn Table(
                                     button {
                                         r#type: "button",
                                         class: sorted_class,
-                                        onclick: move |_| { if let Some(onsort) = onsort { onsort.call(event_header.clone()); } },
+                                        onclick: move |_| { if let Some(onsort) = onsort { onsort.call(event_header.to_string()); } },
                                         span { "{h}" }
                                         span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
                                     }
@@ -363,11 +364,11 @@ pub fn TreeView(
 }
 
 pub(crate) fn render_tree_node(node: &TreeNode, active: &str, onchange: EventHandler<String>) -> Element {
-    let value = node.label.clone();
+    let value = shared_str(&node.label);
     let selected = active == node.label;
     let has_children = !node.children.is_empty();
     let active = active.to_string();
-    rsx! { li { button { class: if selected { "tree-node active" } else { "tree-node" }, r#type: "button", aria_expanded: if has_children { selected.to_string() } else { "" }, aria_current: if selected { "true" } else { "" }, onclick: move |_| onchange.call(value.clone()), "{node.label}" } if has_children { ul { {node.children.iter().map(|child| render_tree_node(child, &active, onchange))} } } } }
+    rsx! { li { button { class: if selected { "tree-node active" } else { "tree-node" }, r#type: "button", aria_expanded: if has_children { selected.to_string() } else { "" }, aria_current: if selected { "true" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{node.label}" } if has_children { ul { {node.children.iter().map(|child| render_tree_node(child, &active, onchange))} } } } }
 }
 
 /// Kanban 组件。
@@ -579,7 +580,7 @@ pub fn SyncStatus(label: String, status: Option<String>, detail: Option<String>)
         _ => "check_circle",
     };
     rsx! {
-        div { class: format!("stitch-sync-status sync-{status}"), role: "status", "data-component-id": format!("sync-status-{status}"), "data-component-type": "sync-status", "data-component-variant": status.clone(),
+        div { class: format!("stitch-sync-status sync-{status}"), role: "status", "data-component-id": format!("sync-status-{status}"), "data-component-type": "sync-status", "data-component-variant": status.as_str(),
             span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
             div { span { class: "field-label", "{label}" } if let Some(detail) = detail { p { class: "kpi-note m-0", "{detail}" } } }
         }
@@ -730,12 +731,12 @@ pub fn SegmentedControl(
     rsx! {
         div { class: "stitch-segmented-control", role: "radiogroup", aria_label, "data-component-id": "segmented-control-default", "data-component-type": "segmented-control", "data-component-variant": "default",
             {items.iter().map(|item| {
-                let value = item.clone();
-                let event_item = item.clone();
+                let value = shared_str(item);
+                let event_item = value.clone();
                 let selected = active == *item;
                 let class = if selected { "selected" } else { "" };
                 rsx! {
-                    button { class, r#type: "button", role: "radio", aria_checked: selected.to_string(), onclick: move |_| onchange.call(event_item.clone()), "{value}" }
+                    button { class, r#type: "button", role: "radio", aria_checked: selected.to_string(), onclick: move |_| onchange.call(event_item.to_string()), "{value}" }
                 }
             })}
         }

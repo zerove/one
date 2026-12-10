@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scope": "crates/ui-components",
-  "note": "已存在 findings baseline；ERROR 永不入 baseline。请逐步减少，不要增加。lib.rs common-type-any 1 条为 Dioxus HasMouseData::as_any trait 签名误报（&dyn std::any::Any 逐字照抄 trait 定义），非业务 Any 滥用。 本次 snapshot 仅因 stitch_primitives 按域拆分（form/data/overlay/feedback/nav）导致同一批既有 clone findings 分布到新文件，总量不变（217），不新增掩盖。",
+  "note": "已存在 findings baseline；ERROR 永不入 baseline。请逐步减少，不要增加。lib.rs common-type-any 1 条为 Dioxus HasMouseData::as_any trait 签名误报（&dyn std::any::Any 逐字照抄 trait 定义），非业务 Any 滥用。 本次 snapshot 收紧：stitch 原语事件回调改 Rc<str>/Rc<切片> 共享捕获 + 冗余 clone 改借用，clone findings 自 217 降至 29；剩余 29 条为 Rc 引用计数 clone（共享语义本身）与测试记录器 clone，均为必要花费，不再优化。",
   "counts": [
     {
       "file": "crates/ui-components/src/lib.rs",
@@ -13,61 +13,37 @@
       "file": "crates/ui-components/src/stitch_primitives/data.rs",
       "rule_id": "rs-clone-abuse",
       "severity": "warning",
-      "count": 7
+      "count": 1
     },
     {
       "file": "crates/ui-components/src/stitch_primitives/data.rs",
       "rule_id": "rs-clone-overuse",
       "severity": "info",
+      "count": 1
+    },
+    {
+      "file": "crates/ui-components/src/stitch_primitives/form.rs",
+      "rule_id": "rs-clone-abuse",
+      "severity": "warning",
       "count": 9
     },
     {
-      "file": "crates/ui-components/src/stitch_primitives/feedback.rs",
-      "rule_id": "rs-clone-abuse",
-      "severity": "warning",
-      "count": 12
-    },
-    {
-      "file": "crates/ui-components/src/stitch_primitives/feedback.rs",
-      "rule_id": "rs-clone-overuse",
-      "severity": "info",
-      "count": 22
-    },
-    {
-      "file": "crates/ui-components/src/stitch_primitives/form.rs",
-      "rule_id": "rs-clone-abuse",
-      "severity": "warning",
-      "count": 34
-    },
-    {
       "file": "crates/ui-components/src/stitch_primitives/form.rs",
       "rule_id": "rs-clone-overuse",
       "severity": "info",
-      "count": 66
-    },
-    {
-      "file": "crates/ui-components/src/stitch_primitives/nav.rs",
-      "rule_id": "rs-clone-abuse",
-      "severity": "warning",
-      "count": 15
-    },
-    {
-      "file": "crates/ui-components/src/stitch_primitives/nav.rs",
-      "rule_id": "rs-clone-overuse",
-      "severity": "info",
-      "count": 15
+      "count": 9
     },
     {
       "file": "crates/ui-components/src/stitch_primitives/overlay.rs",
       "rule_id": "rs-clone-abuse",
       "severity": "warning",
-      "count": 15
+      "count": 3
     },
     {
       "file": "crates/ui-components/src/stitch_primitives/overlay.rs",
       "rule_id": "rs-clone-overuse",
       "severity": "info",
-      "count": 19
+      "count": 3
     },
     {
       "file": "crates/ui-components/tests/render_contract.rs",

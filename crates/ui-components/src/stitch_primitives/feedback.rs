@@ -1,6 +1,7 @@
 //! Stitch 原语 — 反馈与状态域（自 stitch_primitives 拆分，状态由调用方持有）。
 
 use dioxus::prelude::*;
+use super::shared_str;
 
 /// Banner 组件。
 #[component]
@@ -19,7 +20,7 @@ pub fn Banner(
         _ => "info",
     };
     rsx! {
-        div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": format!("banner-{status}"), "data-component-type": "banner", "data-component-variant": status.clone(),
+        div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": format!("banner-{status}"), "data-component-type": "banner", "data-component-variant": status.as_str(),
             span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
             div { class: "banner-body",
                 if let Some(title) = title { strong { "{title}" } }
@@ -158,8 +159,8 @@ pub fn PermissionMatrix(
                             {roles.iter().map(|role| {
                                 let key = format!("{role}:{permission}");
                                 let checked = grants.contains(&key);
-                                let event_key = key.clone();
-                                rsx! { td { input { r#type: "checkbox", checked, aria_label: key.clone(), onchange: move |_| ontoggle.call(event_key.clone()) } } }
+                                let event_key = shared_str(&key);
+                                rsx! { td { input { r#type: "checkbox", checked, aria_label: key.as_str(), onchange: move |_| ontoggle.call(event_key.to_string()) } } }
                             })}
                         } }
                     })}
@@ -178,7 +179,7 @@ pub fn VerificationBadge(label: String, status: Option<String>) -> Element {
         "rejected" | "error" => "cancel",
         _ => "verified",
     };
-    rsx! { span { class: format!("stitch-verification-badge verification-{status}"), "data-component-id": "verification-badge-default", "data-component-type": "verification-badge", "data-component-variant": status.clone(), span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" } span { "{label}" } } }
+    rsx! { span { class: format!("stitch-verification-badge verification-{status}"), "data-component-id": "verification-badge-default", "data-component-type": "verification-badge", "data-component-variant": status.as_str(), span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" } span { "{label}" } } }
 }
 
 /// PricingCard 组件。
@@ -244,10 +245,10 @@ pub fn Watermark(children: Element, text: String, class: Option<String>) -> Elem
 pub fn ImagePreview(src: String, alt: String, open: bool, ontoggle: EventHandler<bool>) -> Element {
     rsx! {
         div { class: "stitch-image-preview", "data-component-id": if open { "image-preview-dark" } else { "image-preview-default" }, "data-component-type": "image-preview", "data-component-variant": if open { "open" } else { "default" },
-            button { class: "image-preview-trigger", r#type: "button", aria_label: format!("预览 {alt}"), onclick: move |_| ontoggle.call(true), img { src: src.clone(), alt: alt.clone() } }
-            if open { div { class: "image-preview-overlay", role: "dialog", aria_modal: "true", aria_label: alt.clone(), onclick: move |_| ontoggle.call(false),
+            button { class: "image-preview-trigger", r#type: "button", aria_label: format!("预览 {alt}"), onclick: move |_| ontoggle.call(true), img { src: src.as_str(), alt: alt.as_str() } }
+            if open { div { class: "image-preview-overlay", role: "dialog", aria_modal: "true", aria_label: alt.as_str(), onclick: move |_| ontoggle.call(false),
                 button { class: "btn-ghost image-preview-close", r#type: "button", aria_label: "关闭预览", onclick: move |_| ontoggle.call(false), "×" }
-                img { class: "image-preview-large", src: src.clone(), alt: alt.clone() }
+                img { class: "image-preview-large", src: src.as_str(), alt: alt.as_str() }
             } }
         }
     }
@@ -264,7 +265,7 @@ pub fn DeviceFrameSwitcher(
     let aria_label = aria_label.unwrap_or_else(|| "设备框架".to_string());
     rsx! {
         div { class: "stitch-device-frame-switcher", role: "group", aria_label, "data-component-id": "device-frame-switcher-default", "data-component-type": "device-frame-switcher", "data-component-variant": "default",
-            {frames.iter().map(|frame| { let value = frame.clone(); let selected = active == *frame; rsx! { button { class: if selected { "active" } else { "" }, r#type: "button", aria_pressed: selected.to_string(), onclick: move |_| onchange.call(value.clone()), "{frame}" } } })}
+            {frames.iter().map(|frame| { let value = shared_str(frame); let selected = active == *frame; rsx! { button { class: if selected { "active" } else { "" }, r#type: "button", aria_pressed: selected.to_string(), onclick: move |_| onchange.call(value.to_string()), "{frame}" } } })}
         }
     }
 }
@@ -301,7 +302,7 @@ pub fn QrCode(value: String, size: Option<u32>, aria_label: Option<String>) -> E
         })
         .unwrap_or_default();
     let size_attr = size.to_string();
-    rsx! { div { class: "stitch-qr-code", aria_label, role: "img", width: size_attr.clone(), height: size_attr, "data-component-id": "qr-code-default", "data-component-type": "qr-code", "data-component-variant": "default", if svg.is_empty() { span { class: "kpi-note", "无法生成 QR" } } else { div { class: "qr-code-svg", dangerous_inner_html: svg } } } }
+    rsx! { div { class: "stitch-qr-code", aria_label, role: "img", width: size_attr.as_str(), height: size_attr, "data-component-id": "qr-code-default", "data-component-type": "qr-code", "data-component-variant": "default", if svg.is_empty() { span { class: "kpi-note", "无法生成 QR" } } else { div { class: "qr-code-svg", dangerous_inner_html: svg } } } }
 }
 
 /// PullToRefresh 组件。
@@ -323,7 +324,7 @@ pub fn SwipeAction(
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
 ) -> Element {
-    rsx! { div { class: if open { "stitch-swipe-action open" } else { "stitch-swipe-action" }, "data-component-id": if open { "swipe-action-dark" } else { "swipe-action-default" }, "data-component-type": "swipe-action", "data-component-variant": if open { "open" } else { "default" }, button { class: "swipe-action-content", r#type: "button", onclick: move |_| ontoggle.call(!open), "{content}" } if open { div { class: "swipe-action-actions", {actions.iter().map(|action| { let value = action.clone(); rsx! { button { r#type: "button", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{action}" } } })} } } } }
+    rsx! { div { class: if open { "stitch-swipe-action open" } else { "stitch-swipe-action" }, "data-component-id": if open { "swipe-action-dark" } else { "swipe-action-default" }, "data-component-type": "swipe-action", "data-component-variant": if open { "open" } else { "default" }, button { class: "swipe-action-content", r#type: "button", onclick: move |_| ontoggle.call(!open), "{content}" } if open { div { class: "swipe-action-actions", {actions.iter().map(|action| { let value = shared_str(action); rsx! { button { r#type: "button", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{action}" } } })} } } } }
 }
 
 /// InfiniteScroll 组件。
@@ -369,7 +370,7 @@ pub fn VirtualList(
 pub fn Signature(label: Option<String>, onclear: Option<EventHandler<MouseEvent>>) -> Element {
     let label = label.unwrap_or_else(|| "签名".to_string());
     let mut clear_epoch = use_signal(|| 0_u32);
-    rsx! { section { class: "stitch-signature", aria_label: label.clone(), "data-component-id": "signature-default", "data-component-type": "signature", "data-component-variant": "default",
+    rsx! { section { class: "stitch-signature", aria_label: label.as_str(), "data-component-id": "signature-default", "data-component-type": "signature", "data-component-variant": "default",
         span { class: "field-label", "{label}" }
         for _ in 0..1 {
             canvas { key: "{clear_epoch()}", class: "signature-canvas", id: "stitch-signature", width: "320", height: "120" }
@@ -381,7 +382,7 @@ pub fn Signature(label: Option<String>, onclear: Option<EventHandler<MouseEvent>
     } }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 /// CropRect 数据类型。
 pub struct CropRect {
     pub x: f32,
@@ -416,9 +417,9 @@ pub fn Cropper(
         div { class: "cropper-controls",
             {["x", "y", "width", "height"].iter().map(|field| {
                 let field = (*field).to_string();
-                let value = value.clone();
-                let initial = match field.as_str() { "x" => value.x.to_string(), "y" => value.y.to_string(), "width" => value.width.to_string(), _ => value.height.to_string() };
-                rsx! { label { span { "{field}" } input { r#type: "number", min: "0", max: "100", value: initial, oninput: move |evt| { let Ok(v) = evt.value().parse::<f32>() else { return; }; let mut next = value.clone(); match field.as_str() { "x" => next.x = v, "y" => next.y = v, "width" => next.width = v, _ => next.height = v } onchange.call(next); } } } }
+                let base = value;
+                let initial = match field.as_str() { "x" => base.x.to_string(), "y" => base.y.to_string(), "width" => base.width.to_string(), _ => base.height.to_string() };
+                rsx! { label { span { "{field}" } input { r#type: "number", min: "0", max: "100", value: initial, oninput: move |evt| { let Ok(v) = evt.value().parse::<f32>() else { return; }; let mut next = base; match field.as_str() { "x" => next.x = v, "y" => next.y = v, "width" => next.width = v, _ => next.height = v } onchange.call(next); } } } }
             })}
         }
     } }
@@ -435,7 +436,7 @@ pub fn Transfer(
 ) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "穿梭框".to_string());
     rsx! { section { class: "stitch-transfer", aria_label, "data-component-id": "transfer-default", "data-component-type": "transfer", "data-component-variant": "default",
-        div { class: "transfer-pane", h4 { "可选" } if left.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {left.iter().map(|item| { let value = item.clone(); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到右侧"), onclick: move |_| onmove_right.call(value.clone()), "→" } } } })} } } }
-        div { class: "transfer-pane", h4 { "已选" } if right.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {right.iter().map(|item| { let value = item.clone(); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到左侧"), onclick: move |_| onmove_left.call(value.clone()), "←" } } } })} } } }
+        div { class: "transfer-pane", h4 { "可选" } if left.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {left.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到右侧"), onclick: move |_| onmove_right.call(value.to_string()), "→" } } } })} } } }
+        div { class: "transfer-pane", h4 { "已选" } if right.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {right.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到左侧"), onclick: move |_| onmove_left.call(value.to_string()), "←" } } } })} } } }
     } }
 }

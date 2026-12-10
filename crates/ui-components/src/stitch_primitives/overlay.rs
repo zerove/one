@@ -1,6 +1,7 @@
 //! Stitch 原语 — 浮层与结构件域（自 stitch_primitives 拆分，状态由调用方持有）。
 
 use dioxus::prelude::*;
+use super::shared_str;
 
 /// Dropdown 组件。
 #[component]
@@ -44,10 +45,10 @@ pub fn DropdownMenu(
             if open {
                 ul { class: "stitch-dropdown-menu dropdown-content menu", role: "menu",
                     {items.iter().map(|item| {
-                        let value = item.clone();
+                        let value = shared_str(item);
                         rsx! {
                             li {
-                                button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" }
+                                button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" }
                             }
                         }
                     })}
@@ -77,7 +78,7 @@ pub fn Accordion(
             rendered_class.push_str(&extra);
         }
     }
-    let base_id = id.clone().unwrap_or_else(|| "stitch-accordion".to_string());
+    let base_id = id.as_deref().unwrap_or("stitch-accordion");
     let trigger_id = format!("{base_id}-trigger");
     let body_id = format!("{base_id}-body");
     let rendered_variant = variant.unwrap_or_else(|| "single".to_string());
@@ -93,14 +94,14 @@ pub fn Accordion(
                 id: trigger_id,
                 class: "stitch-accordion-trigger",
                 aria_expanded: open.to_string(),
-                aria_controls: body_id.clone(),
+                aria_controls: body_id.as_str(),
                 disabled: disabled.unwrap_or(false),
                 onclick: move |_| { if !disabled.unwrap_or(false) { ontoggle.call(!open); } },
                 span { "{title}" }
                 span { class: "material-symbols-outlined stitch-accordion-icon", aria_hidden: "true", "expand_more" }
             }
             if open {
-                div { class: "stitch-accordion-body", id: body_id.clone(),
+                div { class: "stitch-accordion-body", id: body_id.as_str(),
                     if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", "{description}" } }
                     {children}
                 }
@@ -131,7 +132,7 @@ pub fn Tabs(
             rendered_class.push_str(&extra);
         }
     }
-    let base_id = id.clone().unwrap_or_else(|| "stitch-tabs".to_string());
+    let base_id = id.as_deref().unwrap_or("stitch-tabs");
     let accessible_label = aria_label.unwrap_or_else(|| "标签页".to_string());
     let rendered_variant = variant.unwrap_or_else(|| "horizontal".to_string());
     let component_id = if rendered_variant == "with-icon" {
@@ -148,10 +149,10 @@ pub fn Tabs(
     let active_panel_id = format!("{base_id}-panel-{active_index}");
     let tab_buttons = rsx! {
         {items.iter().enumerate().map(|(index, item)| {
-            let item = item.clone();
+            let item = shared_str(item);
             let event_item = item.clone();
-            let keydown_items = items.clone();
-            let selected = active == item;
+            let keydown_items: std::rc::Rc<[String]> = items.clone().into();
+            let selected = item.as_ref() == active;
             let base_class = if rendered_variant == "with-icon" { "tab stitch-tab-with-icon" } else { "tab" };
             let class = if selected { format!("{base_class} tab-active") } else { base_class.to_string() };
             let button_id = format!("{base_id}-tab-{index}");
@@ -168,7 +169,7 @@ pub fn Tabs(
                     aria_controls: panel_id,
                     tabindex: if selected { "0" } else { "-1" },
                     disabled: is_disabled,
-                    onclick: move |_| { if !is_disabled { onchange.call(event_item.clone()); } },
+                    onclick: move |_| { if !is_disabled { onchange.call(event_item.to_string()); } },
                     onkeydown: move |evt| {
                         if keydown_disabled { return; }
                         let next_index = match evt.key() {
@@ -356,7 +357,7 @@ pub fn Popover(
     rsx! {
         div { class: "stitch-popover", "data-component-id": if open { "popover-dark" } else { "popover-default" }, "data-component-type": "popover", "data-component-variant": if open { "open" } else { "default" },
             button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{label}" }
-            if open { div { class: "stitch-popover-panel", role: "dialog", aria_label: label.clone(), {children} } }
+            if open { div { class: "stitch-popover-panel", role: "dialog", aria_label: label.as_str(), {children} } }
         }
     }
 }
@@ -378,8 +379,8 @@ pub fn ActionSheet(
             div { class: "stitch-action-sheet-panel", role: "dialog", aria_modal: "true", aria_label: title,
                 header { class: "action-sheet-title", "{title}" }
                 {items.iter().map(|item| {
-                    let value = item.clone();
-                    rsx! { button { class: "action-sheet-item", r#type: "button", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" } }
+                    let value = shared_str(item);
+                    rsx! { button { class: "action-sheet-item", r#type: "button", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } }
                 })}
                 button { class: "action-sheet-cancel", r#type: "button", onclick: move |_| ontoggle.call(false), "取消" }
             }
@@ -419,7 +420,7 @@ pub fn ConfirmDialog(
             class: "stitch-confirm-dialog bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md shadow-sm max-w-md w-full",
             role: "alertdialog",
             aria_modal: "true",
-            aria_label: title.clone(),
+            aria_label: title.as_str(),
             "data-component-id": component_id,
             "data-component-type": "confirm-dialog",
             "data-component-variant": if destructive { "destructive" } else { "default" },
@@ -463,8 +464,8 @@ pub fn ContextMenu(
             if open {
                 ul { class: "stitch-dropdown-menu", role: "menu",
                     {items.iter().map(|item| {
-                        let value = item.clone();
-                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" } } }
+                        let value = shared_str(item);
+                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
                     })}
                 }
             }
@@ -494,7 +495,7 @@ pub fn CommandPalette(
         .collect::<Vec<_>>();
     let item_count = filtered_items.len();
     let current_active = active_index().min(item_count.saturating_sub(1));
-    let keydown_items = filtered_items.clone();
+    let keydown_items: std::rc::Rc<[String]> = filtered_items.clone().into();
     let active_descendant = if item_count == 0 {
         None
     } else {
@@ -525,10 +526,10 @@ pub fn CommandPalette(
             ul { class: "menu-sm", role: "listbox", id: "command-palette-list", aria_label: "诊断快捷指令",
                 if filtered_items.is_empty() { li { class: "kpi-note", "无匹配" } }
                 {filtered_items.iter().enumerate().map(|(index, item)| {
-                    let value = item.clone();
+                    let value = shared_str(item);
                     let selected = index == current_active;
                     let class = if selected { "menu-item active" } else { "menu-item" };
-                    rsx! { li { button { id: format!("command-palette-option-{index}"), class, r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" } } }
+                    rsx! { li { button { id: format!("command-palette-option-{index}"), class, r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
                 })}
             }
             button { class: "btn-ghost", r#type: "button", onclick: move |_| ontoggle.call(false), "ESC" }

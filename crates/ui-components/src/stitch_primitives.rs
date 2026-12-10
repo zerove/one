@@ -22,3 +22,18 @@ pub use feedback::*;
 pub use form::*;
 pub use nav::*;
 pub use overlay::*;
+
+/// 把要喂给事件闭包的字符串转成可共享捕获的形态（`Rc<str>`）。
+///
+/// Dioxus 的事件闭包要求 `'static` 且是 `FnMut`，无法借用渲染期
+/// 的 `&String`，也无法 `move` 出被捕获的值——回调点若直接捕获
+/// `String`，每次渲染都要为每项 clone 一份、每次点击再 clone
+/// 一份。`FnMut` 闭包只能重复借用捕获值，故用 `Rc<str>` 共享：
+/// 渲染期每项一份与 `&str` 同量级的拷贝，点击时才
+/// `to_string()` 分配一次。
+///
+/// `pub(crate)`：仅供本 crate 子模块内部把 props 字符串搬进
+/// 事件闭包，不进入公开 API。
+pub(crate) fn shared_str(value: &str) -> std::rc::Rc<str> {
+    std::rc::Rc::from(value)
+}
