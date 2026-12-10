@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "scope": "crates/ui-components",
+  "note": "已存在 findings baseline；ERROR 永不入 baseline。请逐步减少，不要增加。lib.rs common-type-any 1 条为 Dioxus HasMouseData::as_any trait 签名误报（&dyn std::any::Any 逐字照抄 trait 定义），非业务 Any 滥用。",
+  "counts": [
+    {
+      "file": "crates/ui-components/src/lib.rs",
+      "rule_id": "common-type-any",
+      "severity": "warning",
+      "count": 1
+    },
+    {
+      "file": "crates/ui-components/src/stitch_primitives.rs",
+      "rule_id": "rs-clone-abuse",
+      "severity": "warning",
+      "count": 83
+    },
+    {
+      "file": "crates/ui-components/src/stitch_primitives.rs",
+      "rule_id": "rs-clone-overuse",
+      "severity": "info",
+      "count": 131
+    },
+    {
+      "file": "crates/ui-components/tests/render_contract.rs",
+      "rule_id": "rs-clone-abuse",
+      "severity": "warning",
+      "count": 1
+    },
+    {
+      "file": "crates/ui-components/tests/render_contract.rs",
+      "rule_id": "rs-clone-overuse",
+      "severity": "info",
+      "count": 1
+    }
+  ]
+}

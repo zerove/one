@@ -1,0 +1,42 @@
+name: ADG
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  components:
+    name: ADG baseline (ui-components)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Checkout ADG
+        uses: actions/checkout@v4
+        with:
+          repository: zerove/ai_developer_growth
+          path: .adg-src
+          sparse-checkout: |
+            tools
+            ai-dev-framework
+            pyproject.toml
+
+      - name: Install ADG
+        run: python -m pip install ./.adg-src
+
+      - name: Check no ERROR + no new findings
+        run: bash scripts/adg-check.sh crates/ui-components

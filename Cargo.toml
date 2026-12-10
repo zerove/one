@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/cli",
     "crates/shared-types",
     "crates/api-client",
     "crates/app-state",

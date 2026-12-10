@@ -1,0 +1,12 @@
+[package]
+publish = false
+name = "one-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "one"
+path = "src/main.rs"
+
+[dependencies]
