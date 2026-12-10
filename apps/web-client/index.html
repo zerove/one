@@ -1,10 +1,156 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="one">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
-    <title>Service Mesh Dashboard</title>
+    <meta name="color-scheme" content="light" />
+    <title>one · Dioxus Fullstack Suite</title>
+
+    <!-- Stitch `one (Dioxus) — Design System` runtime + tokens. -->
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      /** @type {import('tailwindcss').Config} */
+      globalThis.tailwind = globalThis.tailwind || {};
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'success': '#15803D',
+              'warning': '#B45309',
+              'light-primary': '#95002A',
+              'light-on-primary': '#FFFFFF',
+              'light-primary-container': '#BE123C',
+              'light-on-primary-container': '#FFD0D2',
+              'light-secondary': '#006399',
+              'light-on-secondary': '#FFFFFF',
+              'light-secondary-container': '#7BC2FF',
+              'light-on-secondary-container': '#004F7B',
+              'light-tertiary': '#00524B',
+              'light-on-tertiary': '#FFFFFF',
+              'light-tertiary-container': '#006C63',
+              'light-on-tertiary-container': '#97EADE',
+              'light-error': '#BA1A1A',
+              'light-on-error': '#FFFFFF',
+              'light-error-container': '#FFDAD6',
+              'light-on-error-container': '#93000A',
+              'light-background': '#FFF8F7',
+              'light-on-background': '#271718',
+              'light-surface': '#FFF8F7',
+              'light-surface-dim': '#F0D3D4',
+              'light-surface-bright': '#FFF8F7',
+              'light-surface-container-lowest': '#FFFFFF',
+              'light-surface-container-low': '#FFF0F0',
+              'light-surface-container': '#FFE9E9',
+              'light-surface-container-high': '#FFE1E2',
+              'light-surface-container-highest': '#F9DCDC',
+              'light-on-surface': '#271718',
+              'light-surface-variant': '#FFDADB',
+              'light-on-surface-variant': '#5B4041',
+              'light-outline': '#8F6F70',
+              'light-outline-variant': '#E3BDBF',
+              'light-inverse-surface': '#3E2C2D',
+              'light-inverse-on-surface': '#FFEDEC',
+              'light-inverse-primary': '#FFB2B7',
+              'dark-primary': '#FFB2B7',
+              'dark-on-primary': '#67001B',
+              'dark-primary-container': '#BE123C',
+              'dark-on-primary-container': '#FFD0D2',
+              'dark-secondary': '#94CCFF',
+              'dark-on-secondary': '#003352',
+              'dark-secondary-container': '#0168A0',
+              'dark-on-secondary-container': '#C9E3FF',
+              'dark-tertiary': '#82D5CA',
+              'dark-on-tertiary': '#003732',
+              'dark-tertiary-container': '#006C63',
+              'dark-on-tertiary-container': '#97EADE',
+              'dark-error': '#FFB4AB',
+              'dark-on-error': '#690005',
+              'dark-error-container': '#93000A',
+              'dark-on-error-container': '#FFDAD6',
+              'dark-background': '#1E0F10',
+              'dark-on-background': '#F9DCDC',
+              'dark-surface': '#1E0F10',
+              'dark-surface-dim': '#1E0F10',
+              'dark-surface-bright': '#473435',
+              'dark-surface-container-lowest': '#180A0B',
+              'dark-surface-container-low': '#271718',
+              'dark-surface-container': '#2B1B1C',
+              'dark-surface-container-high': '#372626',
+              'dark-surface-container-highest': '#423031',
+              'dark-on-surface': '#F9DCDC',
+              'dark-surface-variant': '#5B4041',
+              'dark-on-surface-variant': '#E3BDBF',
+              'dark-outline': '#AA888A',
+              'dark-outline-variant': '#5B4041',
+              'dark-inverse-surface': '#F9DCDC',
+              'dark-inverse-on-surface': '#3E2C2D',
+              'dark-inverse-primary': '#BB0F3A',
+            },
+            borderRadius: { sm: '4px', DEFAULT: '8px', md: '12px', lg: '16px', full: '9999px' },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '32px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Outfit"', 'sans-serif'],
+              headline: ['"Outfit"', 'sans-serif'],
+              title: ['"Geist"', 'sans-serif'],
+              body: ['"Geist"', 'sans-serif'],
+              label: ['"Geist"', 'sans-serif'],
+              code: ['"Geist Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.75px', fontWeight: '700' }],
+              'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+              'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.4px', fontWeight: '600' }],
+              'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+              'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+              'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+              'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+              'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+              'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+              'code-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+              'code-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+            transitionDuration: { 'state-change': '100ms', 'surface-enter': '200ms', 'surface-exit': '140ms' },
+            transitionDelay: { 'state-change': '0ms', 'surface-enter': '0ms', 'surface-exit': '0ms' },
+            transitionTimingFunction: {
+              'state-change': 'ease-out',
+              'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+              'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+            },
+          },
+        },
+      };
+      if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet" />
+    <style>
+      .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [data-theme="one"] {
+        --p: 0.42 0.16 14; --pc: 1 0 0;
+        --s: 0.48 0.13 242; --sc: 1 0 0;
+        --a: 0.41 0.08 178; --ac: 1 0 0;
+        --b1: 1 0 0; --b2: 0.985 0.008 15; --b3: 0.955 0.018 15; --bc: 0.22 0.02 15;
+        --n: 0.23 0.02 15; --nc: 0.98 0.01 15;
+        --rounded-box: 12px; --rounded-btn: 8px; --rounded-badge: 4px;
+      }
+      [data-theme="one-dark"] { color-scheme: dark; }
+      [data-theme="one-ocean"], [data-theme="one-ocean-dark"] { --p: 0.46 0.15 245; }
+      [data-theme="one-forest"], [data-theme="one-forest-dark"] { --p: 0.44 0.13 158; }
+    </style>
+
     <script>
       // Runtime API config for web. The file is part of the deployable bundle,
       // so deployment can copy it, edit it, or inject an equivalent value.

@@ -1,0 +1,241 @@
+//! 组件渲染契约测试：验证契约要求的 class 与结构确实出现在渲染输出中。
+//!
+//! 通过 `dioxus_core::WriteMutations` 收集 `class` 属性（模板静态属性 +
+//! 动态 `set_attribute`），不依赖任何 SSR 渲染器。
+
+use dioxus::core::{
+    AttributeValue, ElementId, Template, TemplateAttribute, TemplateNode, WriteMutations,
+};
+use dioxus::prelude::*;
+use shared_types::{Role, ServiceStatus, TicketStatus};
+use ui_components::{
+    Card, EmptyState, Field, Notice, PasswordStrength, QrCode, RoleBadge, Spinner, StatusBadge,
+    TicketStatusBadge,
+};
+
+#[derive(Default)]
+struct Collector {
+    classes: Vec<String>,
+    listeners: Vec<String>,
+}
+
+fn walk_nodes(nodes: &[TemplateNode], out: &mut Collector) {
+    for node in nodes {
+        if let TemplateNode::Element {
+            attrs, children, ..
+        } = node
+        {
+            for attr in attrs.iter() {
+                if let TemplateAttribute::Static { name, value, .. } = attr {
+                    if *name == "class" {
+                        out.classes.push(value.to_string());
+                    }
+                }
+            }
+            walk_nodes(children, out);
+        }
+    }
+}
+
+impl WriteMutations for Collector {
+    fn append_children(&mut self, _id: ElementId, _m: usize) {}
+    fn assign_node_id(&mut self, _path: &'static [u8], _id: ElementId) {}
+    fn create_placeholder(&mut self, _id: ElementId) {}
+    fn create_text_node(&mut self, _value: &str, _id: ElementId) {}
+    fn load_template(&mut self, template: Template, index: usize, _id: ElementId) {
+        walk_nodes(&template.roots[index..index + 1], self);
+    }
+    fn replace_node_with(&mut self, _id: ElementId, _m: usize) {}
+    fn replace_placeholder_with_nodes(&mut self, _path: &'static [u8], _m: usize) {}
+    fn insert_nodes_after(&mut self, _id: ElementId, _m: usize) {}
+    fn insert_nodes_before(&mut self, _id: ElementId, _m: usize) {}
+    fn set_attribute(
+        &mut self,
+        name: &'static str,
+        _ns: Option<&'static str>,
+        value: &AttributeValue,
+        _id: ElementId,
+    ) {
+        if name == "class" {
+            if let AttributeValue::Text(text) = value {
+                self.classes.push(text.clone());
+            }
+        }
+    }
+    fn set_node_text(&mut self, _value: &str, _id: ElementId) {}
+    fn create_event_listener(&mut self, name: &'static str, _id: ElementId) {
+        self.listeners.push(name.to_string());
+    }
+    fn remove_event_listener(&mut self, _name: &'static str, _id: ElementId) {}
+    fn remove_node(&mut self, _id: ElementId) {}
+    fn push_root(&mut self, _id: ElementId) {}
+}
+
+fn rendered_listeners(app: fn() -> Element) -> Vec<String> {
+    let mut dom = VirtualDom::new(app);
+    let mut collector = Collector::default();
+    dom.rebuild(&mut collector);
+    collector.listeners
+}
+
+fn rendered_classes(app: fn() -> Element) -> Vec<String> {
+    let mut dom = VirtualDom::new(app);
+    let mut collector = Collector::default();
+    dom.rebuild(&mut collector);
+    collector.classes
+}
+
+fn has_class(rendered: &[String], name: &str) -> bool {
+    rendered
+        .iter()
+        .flat_map(|value| value.split_whitespace())
+        .any(|token| token == name)
+}
+
+// ---- 各契约组件的渲染外壳 -------------------------------------------------
+
+fn render_card() -> Element {
+    rsx! { Card { title: "标题".to_string(), p { "内容" } } }
+}
+fn render_empty() -> Element {
+    rsx! { EmptyState { message: "暂无数据".to_string() } }
+}
+fn render_spinner() -> Element {
+    rsx! { Spinner { label: "加载中".to_string() } }
+}
+fn render_role_badge() -> Element {
+    rsx! { RoleBadge { role: Role::Admin } }
+}
+fn render_status_badge() -> Element {
+    rsx! { StatusBadge { status: ServiceStatus::Healthy } }
+}
+fn render_ticket_status_badge() -> Element {
+    rsx! { TicketStatusBadge { status: TicketStatus::Open } }
+}
+fn render_field() -> Element {
+    rsx! { Field { label: "名称".to_string(), value: "a".to_string(), placeholder: "请输入".to_string(), oninput: move |_| {} } }
+}
+fn render_notice_error() -> Element {
+    rsx! { Notice { message: "出错".to_string(), detail: "详情".to_string(), is_error: true } }
+}
+fn render_notice_info() -> Element {
+    rsx! { Notice { message: "提示".to_string(), detail: String::new(), is_error: false } }
+}
+
+// ---- 契约断言 ---------------------------------------------------------------
+
+#[test]
+fn contract_component_class_names() {
+    let card = rendered_classes(render_card);
+    assert!(has_class(&card, "card"), "Card 缺少 class `card`");
+    assert!(has_class(&card, "card-body"), "Card 缺少 `card-body`");
+
+    let empty = rendered_classes(render_empty);
+    assert!(has_class(&empty, "empty"), "EmptyState 缺少 `empty`");
+
+    let spinner = rendered_classes(render_spinner);
+    assert!(has_class(&spinner, "spinner"), "Spinner 缺少 `spinner`");
+    assert!(
+        has_class(&spinner, "spinner-label"),
+        "Spinner 缺少 `spinner-label`"
+    );
+
+    let role = rendered_classes(render_role_badge);
+    assert!(has_class(&role, "badge"), "RoleBadge 缺少 `badge`");
+    assert!(
+        has_class(&role, "badge-role-admin"),
+        "RoleBadge 缺少 `badge-role-admin`"
+    );
+
+    // 既有组件不被改动。
+    let status = rendered_classes(render_status_badge);
+    assert!(has_class(&status, "badge-healthy"), "StatusBadge");
+    let ticket = rendered_classes(render_ticket_status_badge);
+    assert!(has_class(&ticket, "badge-open"), "TicketStatusBadge");
+}
+
+#[test]
+fn field_renders_label_input_and_placeholder_wiring() {
+    let field = rendered_classes(render_field);
+    assert!(has_class(&field, "field"), "Field 缺少 `field`");
+    assert!(has_class(&field, "field-label"), "Field 缺少 `field-label`");
+    assert!(has_class(&field, "field-input"), "Field 缺少 `field-input`");
+}
+
+#[test]
+fn notice_kind_and_detail_rendering() {
+    let error = rendered_classes(render_notice_error);
+    assert!(has_class(&error, "notice"), "Notice 缺少 `notice`");
+    assert!(has_class(&error, "notice-error"), "Notice error kind");
+    assert!(has_class(&error, "notice-message"), "Notice message");
+    assert!(has_class(&error, "notice-detail"), "Notice detail");
+
+    let info = rendered_classes(render_notice_info);
+    assert!(has_class(&info, "notice-info"), "Notice info kind");
+    // detail 为空时不渲染附加说明。
+    assert!(
+        !has_class(&info, "notice-detail"),
+        "Notice 空 detail 不应渲染"
+    );
+}
+
+fn render_password_strength_unicode() -> Element {
+    rsx! { PasswordStrength { value: "密码密码".to_string(), min_length: Some(4) } }
+}
+
+#[test]
+fn password_strength_length_checklist_counts_unicode_characters() {
+    let rendered = rendered_classes(render_password_strength_unicode);
+    let done_count = rendered
+        .iter()
+        .filter(|value| value.as_str() == "done")
+        .count();
+    // 长度达标 + “符号”（非 ASCII 字母数字）两项为 done；大小写与数字不满足。
+    assert_eq!(done_count, 2, "PasswordStrength");
+}
+
+fn render_interactive_card() -> Element {
+    rsx! { Card { title: "交互".to_string(), onclick: EventHandler::new(|_| {}), p { "内容" } } }
+}
+
+#[test]
+fn interactive_card_renders_mouse_and_keyboard_activation() {
+    let listeners = rendered_listeners(render_interactive_card);
+    assert!(
+        listeners.iter().filter(|name| *name == "click").count() == 1,
+        "listeners={}",
+        listeners.join(", ")
+    );
+    assert!(
+        listeners.iter().filter(|name| *name == "keydown").count() == 1,
+        "listeners={}",
+        listeners.join(", ")
+    );
+}
+
+fn render_qrcode() -> Element {
+    rsx! { QrCode { value: "https://example.com".to_string(), size: Some(160) } }
+}
+
+#[test]
+fn qrcode_renders_generated_svg_not_fallback() {
+    let rendered = rendered_classes(render_qrcode);
+    assert!(
+        rendered
+            .iter()
+            .filter(|value| value.contains("stitch-qr-code"))
+            .count()
+            == 1,
+        "QrCode root: {}",
+        rendered.join(" | ")
+    );
+    assert!(
+        rendered
+            .iter()
+            .filter(|value| value.contains("qr-code-svg"))
+            .count()
+            == 1,
+        "QrCode SVG output / no fallback: {}",
+        rendered.join(" | ")
+    );
+}
