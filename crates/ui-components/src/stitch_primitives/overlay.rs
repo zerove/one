@@ -1,0 +1,555 @@
+//! Stitch 原语 — 浮层与结构件域（自 stitch_primitives 拆分，状态由调用方持有）。
+
+use dioxus::prelude::*;
+
+/// Dropdown 组件。
+#[component]
+pub fn Dropdown(
+    label: String,
+    items: Vec<String>,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+) -> Element {
+    rsx! {
+        div { class: "stitch-dropdown",
+            button {
+                class: "stitch-dropdown-trigger",
+                r#type: "button",
+                aria_expanded: open.to_string(),
+                aria_haspopup: "menu",
+                onclick: move |_| ontoggle.call(!open),
+                "{label}"
+            }
+            if open {
+                ul { class: "stitch-dropdown-menu", role: "menu",
+                    {items.iter().map(|item| rsx! { li { role: "menuitem", "{item}" } })}
+                }
+            }
+        }
+    }
+}
+
+/// DropdownMenu 组件。
+#[component]
+pub fn DropdownMenu(
+    label: String,
+    items: Vec<String>,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+    onchoose: EventHandler<String>,
+) -> Element {
+    rsx! {
+        div { class: "stitch-dropdown stitch-dropdown-menu-root",
+            button { class: "btn-outline", r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", onclick: move |_| ontoggle.call(!open), "{label}" }
+            if open {
+                ul { class: "stitch-dropdown-menu dropdown-content menu", role: "menu",
+                    {items.iter().map(|item| {
+                        let value = item.clone();
+                        rsx! {
+                            li {
+                                button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" }
+                            }
+                        }
+                    })}
+                }
+            }
+        }
+    }
+}
+
+/// Accordion 组件。
+#[component]
+pub fn Accordion(
+    title: String,
+    children: Element,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+    id: Option<String>,
+    class: Option<String>,
+    disabled: Option<bool>,
+    description: Option<String>,
+    variant: Option<String>,
+) -> Element {
+    let mut rendered_class = "stitch-accordion".to_string();
+    if let Some(extra) = class {
+        if !extra.is_empty() {
+            rendered_class.push(' ');
+            rendered_class.push_str(&extra);
+        }
+    }
+    let base_id = id.clone().unwrap_or_else(|| "stitch-accordion".to_string());
+    let trigger_id = format!("{base_id}-trigger");
+    let body_id = format!("{base_id}-body");
+    let rendered_variant = variant.unwrap_or_else(|| "single".to_string());
+    rsx! {
+        section {
+            class: rendered_class,
+            id,
+            "data-component-id": if rendered_variant == "group" { "accordion-group" } else { "accordion-single" },
+            "data-component-type": "accordion",
+            "data-component-variant": rendered_variant,
+            button {
+                r#type: "button",
+                id: trigger_id,
+                class: "stitch-accordion-trigger",
+                aria_expanded: open.to_string(),
+                aria_controls: body_id.clone(),
+                disabled: disabled.unwrap_or(false),
+                onclick: move |_| { if !disabled.unwrap_or(false) { ontoggle.call(!open); } },
+                span { "{title}" }
+                span { class: "material-symbols-outlined stitch-accordion-icon", aria_hidden: "true", "expand_more" }
+            }
+            if open {
+                div { class: "stitch-accordion-body", id: body_id.clone(),
+                    if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", "{description}" } }
+                    {children}
+                }
+            }
+        }
+    }
+}
+
+/// Tabs 组件。
+#[component]
+pub fn Tabs(
+    items: Vec<String>,
+    active: String,
+    onchange: EventHandler<String>,
+    id: Option<String>,
+    class: Option<String>,
+    aria_label: Option<String>,
+    disabled: Option<bool>,
+    variant: Option<String>,
+    icons: Option<Vec<String>>,
+    panels: Option<Vec<String>>,
+) -> Element {
+    let item_count = items.len();
+    let mut rendered_class = "stitch-tabs".to_string();
+    if let Some(extra) = class {
+        if !extra.is_empty() {
+            rendered_class.push(' ');
+            rendered_class.push_str(&extra);
+        }
+    }
+    let base_id = id.clone().unwrap_or_else(|| "stitch-tabs".to_string());
+    let accessible_label = aria_label.unwrap_or_else(|| "标签页".to_string());
+    let rendered_variant = variant.unwrap_or_else(|| "horizontal".to_string());
+    let component_id = if rendered_variant == "with-icon" {
+        "tabs-with-icon"
+    } else {
+        "tabs-horizontal"
+    };
+    let is_disabled = disabled.unwrap_or(false);
+    let icons = icons.unwrap_or_default();
+    let panels = panels.unwrap_or_default();
+    let has_panels = !panels.is_empty();
+    let active_index = items.iter().position(|item| item == &active).unwrap_or(0);
+    let active_button_id = format!("{base_id}-tab-{active_index}");
+    let active_panel_id = format!("{base_id}-panel-{active_index}");
+    let tab_buttons = rsx! {
+        {items.iter().enumerate().map(|(index, item)| {
+            let item = item.clone();
+            let event_item = item.clone();
+            let keydown_items = items.clone();
+            let selected = active == item;
+            let base_class = if rendered_variant == "with-icon" { "tab stitch-tab-with-icon" } else { "tab" };
+            let class = if selected { format!("{base_class} tab-active") } else { base_class.to_string() };
+            let button_id = format!("{base_id}-tab-{index}");
+            let panel_id = format!("{base_id}-panel-{index}");
+            let keydown_disabled = is_disabled;
+            let icon = icons.get(index).cloned();
+            rsx! {
+                button {
+                    class,
+                    r#type: "button",
+                    id: button_id,
+                    role: "tab",
+                    aria_selected: selected.to_string(),
+                    aria_controls: panel_id,
+                    tabindex: if selected { "0" } else { "-1" },
+                    disabled: is_disabled,
+                    onclick: move |_| { if !is_disabled { onchange.call(event_item.clone()); } },
+                    onkeydown: move |evt| {
+                        if keydown_disabled { return; }
+                        let next_index = match evt.key() {
+                            dioxus::html::Key::ArrowRight => Some(if item_count == 0 { 0 } else { (index + 1) % item_count }),
+                            dioxus::html::Key::ArrowLeft => Some(if item_count == 0 { 0 } else { (index + item_count - 1) % item_count }),
+                            dioxus::html::Key::Home => Some(0),
+                            dioxus::html::Key::End => Some(item_count.saturating_sub(1)),
+                            _ => None,
+                        };
+                        if let Some(next_index) = next_index { if let Some(value) = keydown_items.get(next_index).cloned() { evt.prevent_default(); onchange.call(value); } }
+                    },
+                    if let Some(icon) = icon { span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" } }
+                    span { class: "stitch-tab-label", "{item}" }
+                }
+            }
+        })}
+    };
+    let active_panel = panels.get(active_index).cloned().unwrap_or_default();
+    if has_panels {
+        rsx! {
+            div { class: rendered_class, id, "data-component-id": component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant,
+                div { class: "stitch-tablist", role: "tablist", aria_label: accessible_label, {tab_buttons} }
+                div { class: "stitch-tab-panel", role: "tabpanel", id: active_panel_id, aria_labelledby: active_button_id, tabindex: "0",
+                    p { class: "field-description kpi-note", "{active_panel}" }
+                }
+            }
+        }
+    } else {
+        rsx! {
+            div { class: rendered_class, id, role: "tablist", aria_label: accessible_label, "data-component-id": component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant, {tab_buttons} }
+        }
+    }
+}
+
+/// Breadcrumb 组件。
+#[component]
+pub fn Breadcrumb(items: Vec<String>) -> Element {
+    let len = items.len();
+    rsx! {
+        nav { class: "stitch-breadcrumb", aria_label: "breadcrumb",
+            {items.iter().enumerate().map(|(i, item)| rsx! {
+                span {
+                    if i + 1 < len { "{item} / " } else { "{item}" }
+                }
+            })}
+        }
+    }
+}
+
+/// Drawer 组件。
+#[component]
+pub fn Drawer(
+    title: String,
+    children: Element,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+) -> Element {
+    rsx! {
+        div { class: "stitch-drawer", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
+            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
+            if open { aside { class: "stitch-drawer-panel", role: "dialog", aria_label: title, {children} } }
+        }
+    }
+}
+
+/// Modal 组件。
+#[component]
+pub fn Modal(
+    title: String,
+    children: Element,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+) -> Element {
+    rsx! {
+        div { class: "stitch-modal-wrap", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
+            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
+            if open {
+                div { class: "stitch-modal", role: "dialog", aria_modal: "true", aria_label: title,
+                    h3 { "{title}" }
+                    {children}
+                }
+            }
+        }
+    }
+}
+
+/// Tooltip 组件。
+#[component]
+pub fn Tooltip(label: String, tip: String) -> Element {
+    rsx! {
+        span { class: "stitch-tooltip", title: "{tip}",
+            "{label}"
+            span { class: "stitch-tooltip-tip", "{tip}" }
+        }
+    }
+}
+
+/// Toast 组件。
+#[component]
+pub fn Toast(
+    message: String,
+    title: Option<String>,
+    variant: Option<String>,
+    actions: Option<Element>,
+    onclose: Option<EventHandler<MouseEvent>>,
+) -> Element {
+    let variant = variant.unwrap_or_else(|| "default".to_string());
+    let variant = match variant.as_str() {
+        "success" => "success",
+        "error" => "error",
+        _ => "default",
+    };
+    let icon = match variant {
+        "success" => "check_circle",
+        "error" => "error",
+        _ => "info",
+    };
+    let component_id = format!("toast-{variant}");
+    rsx! { div { class: format!("stitch-toast toast-{variant}"), role: if variant == "error" { "alert" } else { "status" }, "data-component-id": component_id, "data-component-type": "toast", "data-component-variant": variant,
+        span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
+        div { class: "toast-body", if let Some(title) = title { strong { "{title}" } } p { class: "m-0", "{message}" } }
+        if let Some(actions) = actions { div { class: "toast-actions", {actions} } }
+        if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭通知", onclick: move |evt| onclose.call(evt), "×" } }
+    } }
+}
+
+/// Alert 组件。
+#[component]
+pub fn Alert(
+    message: String,
+    title: Option<String>,
+    variant: Option<String>,
+    actions: Option<Element>,
+    onclose: Option<EventHandler<MouseEvent>>,
+) -> Element {
+    let variant = variant.unwrap_or_else(|| "info".to_string());
+    let variant = match variant.as_str() {
+        "success" => "success",
+        "warning" => "warning",
+        "error" => "error",
+        _ => "info",
+    };
+    let icon = match variant {
+        "success" => "check_circle",
+        "warning" => "warning",
+        "error" => "error",
+        _ => "info",
+    };
+    let component_id = format!("alert-{variant}");
+    let tone_class = match variant {
+        "success" => {
+            "bg-light-surface-container-lowest border-light-tertiary text-light-on-surface"
+        }
+        "warning" => "bg-light-surface-container text-light-on-surface border-warning",
+        "error" => "bg-light-error-container text-light-on-error-container border-light-error",
+        _ => "bg-light-surface-container-low text-light-on-surface border-light-outline-variant",
+    };
+    rsx! { div { class: format!("stitch-alert flex items-center justify-between gap-gutter-md border rounded-md px-gutter-md py-gutter-sm {tone_class}"), role: "alert", "data-component-id": component_id, "data-component-type": "alert", "data-component-variant": variant,
+        div { class: "flex items-center gap-gutter-sm min-w-0", span { class: "material-symbols-outlined text-title-md shrink-0", aria_hidden: "true", "{icon}" } div { class: "min-w-0", if let Some(title) = title { strong { "{title}" } } p { class: "m-0 font-body text-body-md", "{message}" } } }
+        if let Some(actions) = actions { div { class: "flex items-center gap-gutter-xs shrink-0", {actions} } }
+        if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭提示", onclick: move |evt| onclose.call(evt), "×" } }
+    } }
+}
+
+/// Loading 组件。
+#[component]
+pub fn Loading(label: String) -> Element {
+    rsx! { span { class: "stitch-loading", role: "status", "{label}" } }
+}
+
+/// Skeleton 组件。
+#[component]
+pub fn Skeleton() -> Element {
+    rsx! { div { class: "stitch-skeleton", aria_hidden: "true" } }
+}
+
+/// Popover 组件。
+#[component]
+pub fn Popover(
+    label: String,
+    children: Element,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+) -> Element {
+    rsx! {
+        div { class: "stitch-popover", "data-component-id": if open { "popover-dark" } else { "popover-default" }, "data-component-type": "popover", "data-component-variant": if open { "open" } else { "default" },
+            button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{label}" }
+            if open { div { class: "stitch-popover-panel", role: "dialog", aria_label: label.clone(), {children} } }
+        }
+    }
+}
+
+/// ActionSheet 组件。
+#[component]
+pub fn ActionSheet(
+    title: String,
+    items: Vec<String>,
+    open: bool,
+    onchoose: EventHandler<String>,
+    ontoggle: EventHandler<bool>,
+) -> Element {
+    if !open {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "stitch-action-sheet", "data-component-id": "action-sheet-default", "data-component-type": "action-sheet", "data-component-variant": "default",
+            div { class: "stitch-action-sheet-panel", role: "dialog", aria_modal: "true", aria_label: title,
+                header { class: "action-sheet-title", "{title}" }
+                {items.iter().map(|item| {
+                    let value = item.clone();
+                    rsx! { button { class: "action-sheet-item", r#type: "button", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" } }
+                })}
+                button { class: "action-sheet-cancel", r#type: "button", onclick: move |_| ontoggle.call(false), "取消" }
+            }
+        }
+    }
+}
+
+/// ConfirmDialog 组件。
+#[component]
+pub fn ConfirmDialog(
+    title: String,
+    description: String,
+    confirm_label: String,
+    cancel_label: Option<String>,
+    open: bool,
+    destructive: Option<bool>,
+    ontoggle: EventHandler<bool>,
+    onconfirm: EventHandler<MouseEvent>,
+) -> Element {
+    if !open {
+        return rsx! {};
+    }
+    let cancel_label = cancel_label.unwrap_or_else(|| "取消".to_string());
+    let destructive = destructive.unwrap_or(false);
+    let confirm_class = if destructive {
+        "px-gutter-md py-2 rounded-lg bg-light-error text-light-on-error font-label text-label-md"
+    } else {
+        "px-gutter-md py-2 rounded-lg bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+    };
+    let component_id = if destructive {
+        "confirm-dialog-dark"
+    } else {
+        "confirm-dialog-default"
+    };
+    rsx! {
+        div {
+            class: "stitch-confirm-dialog bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md shadow-sm max-w-md w-full",
+            role: "alertdialog",
+            aria_modal: "true",
+            aria_label: title.clone(),
+            "data-component-id": component_id,
+            "data-component-type": "confirm-dialog",
+            "data-component-variant": if destructive { "destructive" } else { "default" },
+            onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { ontoggle.call(false); } },
+            div { class: "flex items-start gap-gutter-sm",
+                div { class: "w-10 h-10 rounded-lg bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0", aria_hidden: "true",
+                    span { class: "material-symbols-outlined text-title-lg", "warning" }
+                }
+                div { class: "flex flex-col gap-1",
+                    h3 { class: "font-headline text-title-md text-light-on-surface", "{title}" }
+                    p { class: "font-body text-body-sm text-light-on-surface-variant", "{description}" }
+                }
+            }
+            div { class: "flex items-center justify-end gap-gutter-xs flex-wrap",
+                button { class: "px-gutter-md py-2 rounded-lg border border-light-outline-variant text-light-on-surface font-label text-label-md", r#type: "button", onclick: move |_| ontoggle.call(false), "{cancel_label}" }
+                button { class: confirm_class, r#type: "button", onclick: move |evt| { onconfirm.call(evt); ontoggle.call(false); }, "{confirm_label}" }
+            }
+        }
+    }
+}
+
+/// ContextMenu 组件。
+#[component]
+pub fn ContextMenu(
+    label: String,
+    items: Vec<String>,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+    onchoose: EventHandler<String>,
+) -> Element {
+    rsx! {
+        div { class: "stitch-context-menu",
+            button {
+                r#type: "button",
+                aria_expanded: open.to_string(),
+                aria_haspopup: "menu",
+                onclick: move |_| ontoggle.call(!open),
+                oncontextmenu: move |evt| { evt.prevent_default(); ontoggle.call(true); },
+                "{label}"
+            }
+            if open {
+                ul { class: "stitch-dropdown-menu", role: "menu",
+                    {items.iter().map(|item| {
+                        let value = item.clone();
+                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" } } }
+                    })}
+                }
+            }
+        }
+    }
+}
+
+/// CommandPalette 组件。
+#[component]
+pub fn CommandPalette(
+    query: String,
+    items: Vec<String>,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+    onquery: EventHandler<String>,
+    onchoose: EventHandler<String>,
+) -> Element {
+    let query_value = query.to_lowercase();
+    let mut active_index = use_signal(|| 0_usize);
+    if !open {
+        return rsx! {};
+    }
+    let filtered_items = items
+        .iter()
+        .filter(|item| query_value.is_empty() || item.to_lowercase().contains(&query_value))
+        .cloned()
+        .collect::<Vec<_>>();
+    let item_count = filtered_items.len();
+    let current_active = active_index().min(item_count.saturating_sub(1));
+    let keydown_items = filtered_items.clone();
+    let active_descendant = if item_count == 0 {
+        None
+    } else {
+        Some(format!("command-palette-option-{current_active}"))
+    };
+    rsx! {
+        div { class: "stitch-modal command-palette", role: "dialog", aria_modal: "true", aria_label: "全局命令面板",
+            onkeydown: move |evt| {
+                match evt.key() {
+                    dioxus::html::Key::Escape => { evt.prevent_default(); ontoggle.call(false); }
+                    dioxus::html::Key::ArrowDown => { evt.prevent_default(); if item_count > 0 { active_index.set((current_active + 1).min(item_count - 1)); } }
+                    dioxus::html::Key::ArrowUp => { evt.prevent_default(); if item_count > 0 { active_index.set(current_active.saturating_sub(1)); } }
+                    dioxus::html::Key::Enter => { if let Some(value) = keydown_items.get(current_active).cloned() { evt.prevent_default(); onchoose.call(value); ontoggle.call(false); } }
+                    _ => {}
+                }
+            },
+            input {
+                class: "field-input",
+                value: "{query}",
+                placeholder: "搜索诊断指令、WASM 分包或 #[server] 端点…",
+                aria_label: "搜索诊断",
+                role: "combobox",
+                aria_expanded: "true",
+                aria_controls: "command-palette-list",
+                aria_activedescendant: active_descendant,
+                oninput: move |evt| { onquery.call(evt.value()); active_index.set(0); },
+            }
+            ul { class: "menu-sm", role: "listbox", id: "command-palette-list", aria_label: "诊断快捷指令",
+                if filtered_items.is_empty() { li { class: "kpi-note", "无匹配" } }
+                {filtered_items.iter().enumerate().map(|(index, item)| {
+                    let value = item.clone();
+                    let selected = index == current_active;
+                    let class = if selected { "menu-item active" } else { "menu-item" };
+                    rsx! { li { button { id: format!("command-palette-option-{index}"), class, r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { onchoose.call(value.clone()); ontoggle.call(false); }, "{item}" } } }
+                })}
+            }
+            button { class: "btn-ghost", r#type: "button", onclick: move |_| ontoggle.call(false), "ESC" }
+        }
+    }
+}
+
+/// Tour 组件。
+#[component]
+pub fn Tour(
+    steps: Vec<String>,
+    current: usize,
+    open: bool,
+    onchange: EventHandler<usize>,
+    ontoggle: EventHandler<bool>,
+    onfinish: Option<EventHandler<MouseEvent>>,
+) -> Element {
+    if !open || steps.is_empty() {
+        return rsx! {};
+    }
+    let current = current.min(steps.len() - 1);
+    let at_end = current + 1 >= steps.len();
+    rsx! { div { class: "stitch-tour", role: "dialog", aria_modal: "true", aria_label: "产品引导", "data-component-id": "tour-default", "data-component-type": "tour", "data-component-variant": "default", span { class: "badge", "{current + 1} / {steps.len()}" } p { class: "tour-message", "{steps[current]}" } div { class: "tour-actions", button { class: "btn-outline", r#type: "button", disabled: current == 0, onclick: move |_| onchange.call(current.saturating_sub(1)), "上一步" } if at_end { button { class: "btn-primary", r#type: "button", onclick: move |evt| { if let Some(onfinish) = onfinish { onfinish.call(evt); } ontoggle.call(false); }, "完成" } } else { button { class: "btn-primary", r#type: "button", onclick: move |_| onchange.call(current + 1), "下一步" } } } } }
+}
