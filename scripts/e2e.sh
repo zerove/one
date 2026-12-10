@@ -26,11 +26,15 @@ export SEED_ADMIN_PASSWORD=admin-password
 echo "==> 运行 E2E（responsive / stitch / auth / dashboard，可并行）"
 E2E_PARALLEL_WORKERS="${E2E_PARALLEL_WORKERS:-4}"
 E2E_REPORTER="${E2E_REPORTER:-line}"
+# 并行 4 worker 时偶发 page.goto ERR_NETWORK_CHANGED（Chromium 网络栈抖动，非断言失败）；
+# retries=1 只重试一次：真回归会连败两次仍红，瞬时抖动自动恢复。视觉段保持串行无重试。
+E2E_RETRIES="${E2E_RETRIES:-1}"
 (
     cd e2e
     npx playwright test \
         auth.spec.ts dashboard.spec.ts responsive.spec.ts stitch-pages.spec.ts \
         --workers="$E2E_PARALLEL_WORKERS" \
+        --retries="$E2E_RETRIES" \
         --reporter="$E2E_REPORTER"
 )
 
