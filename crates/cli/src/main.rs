@@ -1,4 +1,9 @@
 //! `one` 全端工程 CLI 脚手架向导（不新增第三方依赖）。
+//!
+//! 脚手架命令（本地）：`new` / `add` / `dev` / `build`，经 `api` 模块接真实后端
+//! 的命令（login/logout/me/users/services/tickets/resources/sync）。
+
+mod api;
 
 use std::env;
 use std::fs;
@@ -81,6 +86,14 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Vec<String>) -> Result<(), String> {
+    // 后端命令组先行分流（解析 --api-base / --json 全局旗标），本地命令保持原样。
+    match api::parse_route(args)? {
+        api::Route::Backend(backend) => api::run_backend(backend),
+        api::Route::Local(argv) => run_local(argv),
+    }
+}
+
+fn run_local(args: Vec<String>) -> Result<(), String> {
     let Some(command) = args.first().map(String::as_str) else {
         print_help();
         return Ok(());
@@ -111,6 +124,12 @@ fn print_help() {
     println!("  one dev [-- args...]         cargo run");
     println!("  one build [-- args...]       cargo build");
     println!("  one help");
+    println!();
+    println!("后端命令（经 api-client 调用服务网格 API，全局旗标 --api-base <url> / --json）：");
+    println!("  one login <username> [--password <pw>]   登录并保存 token");
+    println!("  one logout / one me                       登出 / 查看当前用户");
+    println!("  one users|services|tickets|resources ...  用户/服务/工单/资源管理");
+    println!("  one sync <instances>                      工作区同步计数");
 }
 
 fn parse_new_options(args: Vec<String>) -> Result<NewOptions, String> {
