@@ -246,6 +246,16 @@ impl HttpApiClient {
         Ok((status, value))
     }
 
+    /// 全栈工作台 `SyncCount`：`POST /api/workspace/sync`，返回服务端已同步实例数。
+    pub async fn sync_count(&self, instances: u32) -> Result<u32, ApiError> {
+        self.send(
+            self.http
+                .post(self.config.endpoint("api/workspace/sync"))
+                .json(&serde_json::json!({ "instances": instances })),
+        )
+        .await
+    }
+
     /// 登录并返回令牌与用户信息。
     pub async fn login(&self, request: &LoginRequest) -> Result<LoginResponse, ApiError> {
         self.send(

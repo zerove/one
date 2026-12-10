@@ -1,3 +1,5 @@
+pub use shared_types::Role;
+
 #[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
 

@@ -225,6 +225,7 @@ struct HealthResponse {
 pub fn create_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/api/workspace/sync", post(sync_count))
         .route("/api/services", get(list_services).post(register_service))
         .route("/api/services/{service_id}", get(get_service))
         .route("/api/tickets", get(list_tickets).post(create_ticket))
@@ -265,6 +266,21 @@ async fn route_not_found() -> ApiError {
 
 async fn method_not_allowed() -> ApiError {
     ApiError::method_not_allowed()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SyncCountRequest {
+    pub instances: u32,
+}
+
+async fn sync_count(
+    State(state): State<AppState>,
+    payload: Result<Json<SyncCountRequest>, JsonRejection>,
+) -> Result<Json<u32>, ApiError> {
+    let Json(request) = payload.map_err(json_rejection)?;
+    let instances = request.instances;
+    let synced = run_blocking(state, move |engine| engine.sync_count(instances)).await?;
+    Ok(Json(synced))
 }
 
 async fn list_services(

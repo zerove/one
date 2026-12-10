@@ -1,9 +1,18 @@
 #![allow(unreachable_code)]
 
 mod auth;
+mod component_docs;
 mod demo;
+mod diagnostics;
+mod order_sync;
+mod playground;
+mod portal;
+mod scaffold;
 mod services;
+mod templates;
 mod tickets;
+mod web_ui;
+mod workbench;
 
 use api_client::HttpApiClient;
 use app_shell::{Empty, Shell};
@@ -16,6 +25,14 @@ use ui_components::RoleBadge;
 use app_state::Session;
 
 pub use auth::{Login, LoginForm};
+pub use component_docs::ComponentDocs;
+pub use diagnostics::BuildDiagnostics;
+pub use order_sync::OrderAndSync;
+pub use playground::Playground;
+pub use portal::WebPortal;
+pub use scaffold::ScaffoldWizard;
+pub use templates::TemplateLibrary;
+pub use workbench::Workbench;
 
 /// 会话恢复完成标记。`RequireAuth` 在恢复前不重定向，避免 `AUTH_ENABLED=0` 匿名恢复竞态。
 #[derive(Clone, Copy)]
@@ -30,6 +47,22 @@ pub enum Route {
     Services {},
     #[route("/tickets")]
     Tickets {},
+    #[route("/scaffold")]
+    Scaffold {},
+    #[route("/portal")]
+    Portal {},
+    #[route("/docs")]
+    Docs {},
+    #[route("/playground")]
+    Playground {},
+    #[route("/orders")]
+    OrderAndSyncRoute {},
+    #[route("/templates")]
+    Templates {},
+    #[route("/diagnostics")]
+    Diagnostics {},
+    #[route("/workbench")]
+    WorkbenchPage {},
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
 }
@@ -89,6 +122,46 @@ fn AppNav() -> Element {
     } else {
         "nav-link"
     };
+    let scaffold_class = if matches!(route, Route::Scaffold {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
+    let orders_class = if matches!(route, Route::OrderAndSyncRoute {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
+    let templates_class = if matches!(route, Route::Templates {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
+    let portal_class = if matches!(route, Route::Portal {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
+    let docs_class = if matches!(route, Route::Docs {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
+    let playground_class = if matches!(route, Route::Playground {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
+    let diagnostics_class = if matches!(route, Route::Diagnostics {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
+    let workbench_class = if matches!(route, Route::WorkbenchPage {}) {
+        "nav-link active"
+    } else {
+        "nav-link"
+    };
 
     let session_snapshot = session.read().clone();
     let username = session_snapshot.user.username.clone();
@@ -105,6 +178,14 @@ fn AppNav() -> Element {
     rsx! {
         Link { class: services_class, to: Route::Services {}, "服务" }
         Link { class: tickets_class, to: Route::Tickets {}, "工单" }
+        Link { class: scaffold_class, to: Route::Scaffold {}, "脚手架" }
+        Link { class: portal_class, to: Route::Portal {}, "门户" }
+        Link { class: docs_class, to: Route::Docs {}, "组件" }
+        Link { class: playground_class, to: Route::Playground {}, "演练场" }
+        Link { class: orders_class, to: Route::OrderAndSyncRoute {}, "订单" }
+        Link { class: templates_class, to: Route::Templates {}, "模板" }
+        Link { class: diagnostics_class, to: Route::Diagnostics {}, "诊断" }
+        Link { class: workbench_class, to: Route::WorkbenchPage {}, "工作台" }
         span { class: "user-row",
             span { class: "user-name", "{username}" }
             RoleBadge { role }
@@ -145,6 +226,106 @@ fn Tickets() -> Element {
                 subtitle,
                 nav: rsx! { AppNav {} },
                 TicketsPage {}
+            }
+        }
+    }
+}
+
+#[component]
+fn Scaffold() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell {
+                title: "全端工程脚手架向导".to_string(),
+                subtitle,
+                nav: rsx! { AppNav {} },
+                ScaffoldWizard {}
+            }
+        }
+    }
+}
+
+#[component]
+fn Portal() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell { title: "one Web 端门户".to_string(), subtitle, nav: rsx! { AppNav {} }, WebPortal {} }
+        }
+    }
+}
+
+#[component]
+fn Docs() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell { title: "one 跨端组件库".to_string(), subtitle, nav: rsx! { AppNav {} }, ComponentDocs {} }
+        }
+    }
+}
+
+#[component]
+fn PlaygroundPage() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell { title: "one Web 在线演练场".to_string(), subtitle, nav: rsx! { AppNav {} }, Playground {} }
+        }
+    }
+}
+
+#[component]
+fn OrderAndSyncRoute() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell { title: "one 全栈业务样板间".to_string(), subtitle, nav: rsx! { AppNav {} }, OrderAndSync {} }
+        }
+    }
+}
+
+#[component]
+fn Templates() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell {
+                title: "one 全栈模板".to_string(),
+                subtitle,
+                nav: rsx! { AppNav {} },
+                TemplateLibrary {}
+            }
+        }
+    }
+}
+
+#[component]
+fn Diagnostics() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell {
+                title: "构建产物与全栈性能诊断".to_string(),
+                subtitle,
+                nav: rsx! { AppNav {} },
+                BuildDiagnostics {}
+            }
+        }
+    }
+}
+
+#[component]
+fn WorkbenchPage() -> Element {
+    let subtitle = rsx! { Subtitle {} };
+    rsx! {
+        RequireAuth {
+            Shell {
+                title: "one 全栈工作台".to_string(),
+                subtitle,
+                nav: rsx! { AppNav {} },
+                Workbench {}
             }
         }
     }
@@ -209,5 +390,6 @@ mod tests {
         assert!(Route::static_routes().contains(&Route::Services {}));
         assert!(Route::static_routes().contains(&Route::Tickets {}));
         assert!(Route::static_routes().contains(&Route::Login {}));
+        assert!(Route::static_routes().contains(&Route::Templates {}));
     }
 }

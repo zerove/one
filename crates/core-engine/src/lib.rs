@@ -140,6 +140,17 @@ impl CoreEngine {
         Ok(self.db.upsert_resource(request)?)
     }
 
+    /// 全栈工作台同步示例：写入 SQLite `generic_resources` 并返回已同步实例数。
+    pub fn sync_count(&mut self, instances: u32) -> Result<u32, EngineError> {
+        let request = UpsertResourceRequest {
+            id: "workspace-sync".into(),
+            kind: "workspace".into(),
+            data: serde_json::json!({ "instances": instances }),
+        };
+        self.db.upsert_resource(&request)?;
+        Ok(instances)
+    }
+
     pub fn get_resource(&self, id: &str) -> Result<GenericResource, EngineError> {
         self.db
             .get_resource(id)?
@@ -1039,5 +1050,15 @@ mod tests {
         let earlier = iso8601_from_unix(1_700_000_000, 0);
         let later = iso8601_from_unix(1_700_000_000 + SESSION_TTL_SECONDS, 0);
         assert!(earlier < later);
+    }
+
+    #[test]
+    fn sync_count_returns_and_persists_instances() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        let synced = engine.sync_count(13).unwrap();
+        assert_eq!(synced, 13);
+        let resource = engine.get_resource("workspace-sync").unwrap();
+        assert_eq!(resource.kind, "workspace");
+        assert_eq!(resource.data["instances"], 13);
     }
 }
