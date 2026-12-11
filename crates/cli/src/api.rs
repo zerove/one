@@ -178,6 +178,9 @@ where
 
 fn map_err(error: ApiError) -> String {
     match &error {
+        ApiError::Timeout(_) => {
+            format!("backend busy ({error}); retry shortly")
+        }
         ApiError::Transport(_) => {
             format!("cannot reach backend ({error}); is `one server` running?")
         }
@@ -202,6 +205,9 @@ fn map_err(error: ApiError) -> String {
 
 fn map_login_err(error: ApiError) -> String {
     match &error {
+        ApiError::Timeout(_) => {
+            format!("backend busy ({error}); retry shortly")
+        }
         ApiError::Transport(_) => {
             format!("cannot reach backend ({error}); is `one server` running?")
         }
@@ -848,6 +854,16 @@ mod tests {
         );
         let argv = args(&["bob", "--password=pw"]);
         assert_eq!(positional(&argv, &["--password"]).as_deref(), Some("bob"));
+    }
+
+    #[test]
+    fn timeout_maps_to_backend_busy() {
+        let timeout = ApiError::Timeout("operation timed out".into());
+        assert!(map_err(timeout.clone()).starts_with("backend busy"));
+        assert!(map_login_err(timeout).starts_with("backend busy"));
+        let transport = ApiError::Transport("offline".into());
+        assert!(map_err(transport.clone()).starts_with("cannot reach backend"));
+        assert!(map_login_err(transport).starts_with("cannot reach backend"));
     }
 
     #[test]
