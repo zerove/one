@@ -31,6 +31,12 @@ for (const viewport of VIEWPORTS) {
         }
         await page.waitForLoadState('networkidle');
         await page.evaluate(() => document.fonts.ready);
+        // Dioxus wasm 水合可能在首帧之后才完成布局/样式切换；等待两帧稳定
+        // 再截图，避免在未水合的中间态采样（CI 快速机上尤其容易命中）。
+        await page.evaluate(() => new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }));
+        await expect(page.locator('.web-subnav').first()).toBeVisible({ timeout: 5_000 });
 
         await expect(page).toHaveScreenshot(`${viewport.name}-${path.slice(1) || 'home'}.png`, {
           fullPage: false,
