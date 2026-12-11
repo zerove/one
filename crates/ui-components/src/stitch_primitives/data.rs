@@ -1,7 +1,7 @@
 //! Stitch 原语 — 数据展示域（自 stitch_primitives 拆分，状态由调用方持有）。
 
-use dioxus::prelude::*;
 use super::shared_str;
+use dioxus::prelude::*;
 
 /// Table 组件。
 #[component]
@@ -363,7 +363,11 @@ pub fn TreeView(
     rsx! { nav { class: "stitch-tree-view", aria_label, "data-component-id": "tree-view-default", "data-component-type": "tree-view", "data-component-variant": "default", ul { class: "tree-root", {items.iter().map(|node| render_tree_node(node, &active, onchange))} } } }
 }
 
-pub(crate) fn render_tree_node(node: &TreeNode, active: &str, onchange: EventHandler<String>) -> Element {
+pub(crate) fn render_tree_node(
+    node: &TreeNode,
+    active: &str,
+    onchange: EventHandler<String>,
+) -> Element {
     let value = shared_str(&node.label);
     let selected = active == node.label;
     let has_children = !node.children.is_empty();

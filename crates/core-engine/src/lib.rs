@@ -1018,7 +1018,12 @@ mod tests {
         let mut engine = CoreEngine::new(":memory:").unwrap();
         seed_admin_fast(&mut engine, "root", "password123");
         for i in 0..3 {
-            seed_user_fast(&mut engine, &format!("user{i}"), "password123", Role::Viewer);
+            seed_user_fast(
+                &mut engine,
+                &format!("user{i}"),
+                "password123",
+                Role::Viewer,
+            );
         }
         let page = engine.list_users(Some(2), Some(0)).unwrap();
         assert_eq!(page.total, 4);

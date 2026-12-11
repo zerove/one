@@ -266,8 +266,7 @@ fn new_project(name: &str, options: NewOptions) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     if has_sqlite_backend(&options) {
-        fs::write(root.join("src/server.rs"), render_server_rs())
-            .map_err(|e| e.to_string())?;
+        fs::write(root.join("src/server.rs"), render_server_rs()).map_err(|e| e.to_string())?;
         // dioxus-server 启动时读取可执行文件旁的 public 目录，缺失会 panic。
         fs::create_dir_all(root.join("public")).map_err(|e| e.to_string())?;
         fs::write(root.join("public/.gitkeep"), "").map_err(|e| e.to_string())?;
@@ -370,7 +369,11 @@ server = ["dioxus/server", "dep:axum", "dep:tokio", "dep:rusqlite"]
 }
 
 fn dioxus_dependency_line(renderer: &str, backend: &str) -> String {
-    let fullstack = if backend.is_empty() { "" } else { ", \"fullstack\"" };
+    let fullstack = if backend.is_empty() {
+        ""
+    } else {
+        ", \"fullstack\""
+    };
     format!(
         "dioxus = {{ version = \"0.7\", default-features = false, features = [\"macro\", \"html\", \"signals\", \"hooks\", \"router\", \"document\", \"launch\", \"{renderer}\"{fullstack}] }}"
     )
@@ -909,13 +912,22 @@ mod tests {
         assert!(cargo.contains("\"fullstack\""), "cargo: {cargo}");
         assert!(cargo.contains("default = [\"server\"]"), "cargo: {cargo}");
         assert!(cargo.contains("dep:rusqlite"), "cargo: {cargo}");
-        assert!(cargo.contains("serde = { version = \"1\""), "cargo: {cargo}");
+        assert!(
+            cargo.contains("serde = { version = \"1\""),
+            "cargo: {cargo}"
+        );
         let main_rs = render_main_rs_for_options(&options);
-        assert!(main_rs.contains("LaunchBuilder::server()"), "main: {main_rs}");
+        assert!(
+            main_rs.contains("LaunchBuilder::server()"),
+            "main: {main_rs}"
+        );
         assert!(main_rs.contains("NotesPanel"), "main: {main_rs}");
         let server_rs = render_server_rs();
         assert!(server_rs.contains("#[server]"), "server: {server_rs}");
-        assert!(server_rs.contains("rusqlite::Connection"), "server: {server_rs}");
+        assert!(
+            server_rs.contains("rusqlite::Connection"),
+            "server: {server_rs}"
+        );
         assert!(server_rs.contains("list_notes"), "server: {server_rs}");
         assert!(server_rs.contains("add_note"), "server: {server_rs}");
     }

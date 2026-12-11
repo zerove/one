@@ -1,8 +1,8 @@
 //! Stitch 原语 — 导航与布局辅助域（自 stitch_primitives 拆分，状态由调用方持有）。
 
-use dioxus::prelude::*;
-use super::shared_str;
 use super::form::Kbd;
+use super::shared_str;
+use dioxus::prelude::*;
 use std::collections::BTreeSet;
 
 /// Pagination 组件。

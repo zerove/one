@@ -1,7 +1,7 @@
 //! Stitch 原语 — 浮层与结构件域（自 stitch_primitives 拆分，状态由调用方持有）。
 
-use dioxus::prelude::*;
 use super::shared_str;
+use dioxus::prelude::*;
 
 /// Dropdown 组件。
 #[component]
