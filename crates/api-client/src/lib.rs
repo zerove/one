@@ -10,6 +10,12 @@ use std::time::Duration;
 
 pub const DEFAULT_API_BASE_URL: &str = "http://127.0.0.1:3000";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// 连接超时上限（原生端 ClientBuilder）：须小于 `AUTH_TIMEOUT`，停服时
+/// 连接失败应快速归类为连接错误，而不是等总超时后像后端忙。
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// 登录/恢复会话专用超时：服务端 PBKDF2 校验在机器高负载下可达数秒，
+/// 用全局 5s 会把成功登录误报为连不上后端，故 login/me 放长到 30s。
+const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiConfig {
@@ -87,6 +93,9 @@ fn js_config() -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApiError {
     Transport(String),
+    /// 请求超时：后端可达但在超时内未响应（如 PBKDF2 高负载校验），
+    /// 与连接拒绝的 `Transport` 区分，调用方提示稍后重试而非后端未启动。
+    Timeout(String),
     Status {
         status: u16,
         code: Option<String>,
@@ -98,6 +107,16 @@ pub enum ApiError {
 impl ApiError {
     pub fn is_transport(&self) -> bool {
         matches!(self, Self::Transport(_))
+    }
+
+    /// 是否为请求超时（后端可达但未在超时内响应）。
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, Self::Timeout(_))
+    }
+
+    /// 是否为传输层失败（连接拒绝/DNS 等，含超时）。
+    pub fn is_connect_failure(&self) -> bool {
+        matches!(self, Self::Transport(_) | Self::Timeout(_))
     }
 
     /// HTTP 状态码（仅 `Status` 变体有）。
@@ -148,10 +167,10 @@ impl ApiError {
         matches!(self.status_code(), Some(500..=599))
     }
 
-    /// 是否适合短暂重试：传输错误或 429/502/503/504。
+    /// 是否适合短暂重试：传输错误、超时或 429/502/503/504。
     pub fn is_retryable(&self) -> bool {
         match self {
-            Self::Transport(_) => true,
+            Self::Transport(_) | Self::Timeout(_) => true,
             Self::Status { status, .. } => matches!(status, 429 | 502 | 503 | 504),
             Self::Decode(_) => false,
         }
@@ -162,6 +181,7 @@ impl fmt::Display for ApiError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Transport(message) => write!(formatter, "connection failed: {message}"),
+            Self::Timeout(message) => write!(formatter, "request timed out: {message}"),
             Self::Status {
                 status,
                 code,
@@ -285,6 +305,9 @@ impl HttpApiClient {
         #[cfg(not(target_arch = "wasm32"))]
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            // 连接单独限时：停服时 connect 会被默认 tcp_user_timeout(30s)
+            // 判为 TimedOut，与请求超时同形；限时后走 is_connect 归 Transport。
+            .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         #[cfg(target_arch = "wasm32")]
@@ -343,16 +366,38 @@ impl HttpApiClient {
             .map_err(|error| ApiError::Decode(error.to_string()))
     }
 
+    /// 由 reqwest 错误区分超时与连接失败：连接类先判（connect
+    /// 超时也置 `is_timeout`），再判纯请求超时单独成 `Timeout` 变体，
+    /// 避免高负载下登录超时被误报为后端未启动、停服被误报为后端忙。
+    fn transport_error(error: reqwest::Error) -> ApiError {
+        if error.is_connect() {
+            ApiError::Transport(error.to_string())
+        } else if error.is_timeout() {
+            ApiError::Timeout(error.to_string())
+        } else {
+            ApiError::Transport(error.to_string())
+        }
+    }
+
     async fn send<T: DeserializeOwned>(
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<T, ApiError> {
+        self.send_with_timeout(request, REQUEST_TIMEOUT).await
+    }
+
+    /// 带显式超时的发送：login/me 用 `AUTH_TIMEOUT`，其余走 `send` 的全局值。
+    async fn send_with_timeout<T: DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        timeout: Duration,
+    ) -> Result<T, ApiError> {
         let response = self
             .authorize(request)
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout)
             .send()
             .await
-            .map_err(|error| ApiError::Transport(error.to_string()))?;
+            .map_err(Self::transport_error)?;
         Self::decode(response).await
     }
 
@@ -365,7 +410,7 @@ impl HttpApiClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|error| ApiError::Transport(error.to_string()))?;
+            .map_err(Self::transport_error)?;
         let status = response.status();
         let value = Self::decode(response).await?;
         Ok((status, value))
@@ -381,12 +426,14 @@ impl HttpApiClient {
         .await
     }
 
-    /// 登录并返回令牌与用户信息。
+    /// 登录并返回令牌与用户信息。用 `AUTH_TIMEOUT`：服务端 PBKDF2 校验
+    /// 在高负载下可达数秒，5s 全局超时会把成功登录误报为连不上。
     pub async fn login(&self, request: &LoginRequest) -> Result<LoginResponse, ApiError> {
-        self.send(
+        self.send_with_timeout(
             self.http
                 .post(self.config.endpoint("api/auth/login"))
                 .json(request),
+            AUTH_TIMEOUT,
         )
         .await
     }
@@ -398,14 +445,18 @@ impl HttpApiClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|error| ApiError::Transport(error.to_string()))?;
+            .map_err(Self::transport_error)?;
         Self::decode_empty(response).await
     }
 
-    /// 查询当前登录用户。
+    /// 查询当前登录用户。会话恢复走 `me()`，同样用 `AUTH_TIMEOUT`
+    /// 避免 token 校验排队时被误判为未登录。
     pub async fn me(&self) -> Result<User, ApiError> {
-        self.send(self.http.get(self.config.endpoint("api/auth/me")))
-            .await
+        self.send_with_timeout(
+            self.http.get(self.config.endpoint("api/auth/me")),
+            AUTH_TIMEOUT,
+        )
+        .await
     }
 
     /// 列出用户（需管理员权限）。
@@ -448,7 +499,7 @@ impl HttpApiClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|error| ApiError::Transport(error.to_string()))?;
+            .map_err(Self::transport_error)?;
         Self::decode_empty(response).await
     }
 
@@ -605,7 +656,7 @@ impl HttpApiClient {
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|error| ApiError::Transport(error.to_string()))?;
+            .map_err(Self::transport_error)?;
         Self::decode_empty(response).await
     }
 }
@@ -885,5 +936,30 @@ mod tests {
         };
         let json = serde_json::to_string(&service).unwrap();
         assert!(json.contains("svc"));
+    }
+
+    #[test]
+    fn timeout_is_distinct_from_transport() {
+        let timeout = ApiError::Timeout("operation timed out".into());
+        assert!(timeout.is_timeout());
+        assert!(timeout.is_connect_failure());
+        assert!(!timeout.is_transport());
+        assert!(timeout.is_retryable());
+        assert_eq!(timeout.status_code(), None);
+        assert_eq!(
+            timeout.to_string(),
+            "request timed out: operation timed out"
+        );
+
+        let transport = ApiError::Transport("offline".into());
+        assert!(!transport.is_timeout());
+        assert!(transport.is_connect_failure());
+        assert!(transport.is_retryable());
+    }
+
+    #[test]
+    fn auth_timeout_exceeds_global_timeout() {
+        assert!(AUTH_TIMEOUT > REQUEST_TIMEOUT);
+        assert_eq!(AUTH_TIMEOUT, Duration::from_secs(30));
     }
 }
