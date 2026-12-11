@@ -184,6 +184,18 @@ fn map_err(error: ApiError) -> String {
         ApiError::Status { .. } if error.is_unauthorized() => {
             format!("unauthorized ({error}); run `one login <username>` first")
         }
+        ApiError::Status { .. } if error.is_forbidden() => {
+            format!("forbidden ({error}); this command needs an administrator account")
+        }
+        ApiError::Status { .. } if error.is_not_found() => {
+            format!("not found ({error}); check the id or run the list command first")
+        }
+        ApiError::Status { .. } if error.is_conflict() => {
+            format!("conflict ({error}); the resource already exists or changed concurrently")
+        }
+        ApiError::Status { .. } if error.is_retryable() => {
+            format!("transient backend error ({error}); retry shortly")
+        }
         _ => error.to_string(),
     }
 }

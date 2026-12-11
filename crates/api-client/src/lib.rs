@@ -100,9 +100,61 @@ impl ApiError {
         matches!(self, Self::Transport(_))
     }
 
+    /// HTTP 状态码（仅 `Status` 变体有）。
+    pub fn status_code(&self) -> Option<u16> {
+        match self {
+            Self::Status { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+
     /// 是否为 401 未授权响应。
     pub fn is_unauthorized(&self) -> bool {
-        matches!(self, Self::Status { status, .. } if *status == 401)
+        self.status_code() == Some(401)
+    }
+
+    /// 是否为 403 已登录但权限不足。
+    pub fn is_forbidden(&self) -> bool {
+        self.status_code() == Some(403)
+    }
+
+    /// 是否为 400 请求不合法（校验失败等）。
+    pub fn is_bad_request(&self) -> bool {
+        self.status_code() == Some(400)
+    }
+
+    /// 是否为 404 资源或路由不存在。
+    pub fn is_not_found(&self) -> bool {
+        self.status_code() == Some(404)
+    }
+
+    /// 是否为 405 方法不允许。
+    pub fn is_method_not_allowed(&self) -> bool {
+        self.status_code() == Some(405)
+    }
+
+    /// 是否为 409 状态冲突（如重复创建）。
+    pub fn is_conflict(&self) -> bool {
+        self.status_code() == Some(409)
+    }
+
+    /// 是否为 3xx 重定向（默认不跟随，视为契约错误交由调用方处理）。
+    pub fn is_redirect(&self) -> bool {
+        matches!(self.status_code(), Some(300..=399))
+    }
+
+    /// 是否为 5xx 服务端错误。
+    pub fn is_server_error(&self) -> bool {
+        matches!(self.status_code(), Some(500..=599))
+    }
+
+    /// 是否适合短暂重试：传输错误或 429/502/503/504。
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            Self::Transport(_) => true,
+            Self::Status { status, .. } => matches!(status, 429 | 502 | 503 | 504),
+            Self::Decode(_) => false,
+        }
     }
 }
 
@@ -134,6 +186,78 @@ struct ErrorDetail {
     message: String,
 }
 
+/// 错误响应体展示上限：非信封 body（如 axum 提取器默认文本）截断，避免刷屏。
+const ERROR_BODY_LIMIT: usize = 200;
+
+/// 由状态码与响应体统一构造 `ApiError::Status`：
+/// 信封 `{error:{code,message}}` 优先；无信封时按状态码回退默认 code，
+/// message 取截断后的 body，body 为空则用状态文本。
+fn status_error(status: u16, body: &str) -> ApiError {
+    let detail = serde_json::from_str::<ErrorEnvelope>(body)
+        .ok()
+        .map(|envelope| envelope.error);
+    let (code, message) = match detail {
+        Some(detail) => (
+            Some(truncate(&detail.code, ERROR_BODY_LIMIT)),
+            truncate(&detail.message, ERROR_BODY_LIMIT),
+        ),
+        None => {
+            let text = body.trim();
+            let message = if text.is_empty() {
+                status_text(status)
+            } else {
+                truncate(text, ERROR_BODY_LIMIT)
+            };
+            (Some(default_code(status).to_string()), message)
+        }
+    };
+    ApiError::Status {
+        status,
+        code,
+        message,
+    }
+}
+
+fn truncate(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(limit).collect();
+    out.push_str("...");
+    out
+}
+
+/// 服务端 `ApiError` 映射的默认 code（与 api-server 的 code 表保持一致）。
+fn default_code(status: u16) -> &'static str {
+    match status {
+        400 => "validation_error",
+        401 => "unauthorized",
+        403 => "forbidden",
+        404 => "not_found",
+        405 => "method_not_allowed",
+        409 => "conflict",
+        500 => "internal_error",
+        _ => "http_error",
+    }
+}
+
+fn status_text(status: u16) -> String {
+    match status {
+        400 => "HTTP 400 Bad Request".to_string(),
+        401 => "HTTP 401 Unauthorized".to_string(),
+        403 => "HTTP 403 Forbidden".to_string(),
+        404 => "HTTP 404 Not Found".to_string(),
+        405 => "HTTP 405 Method Not Allowed".to_string(),
+        409 => "HTTP 409 Conflict".to_string(),
+        429 => "HTTP 429 Too Many Requests".to_string(),
+        500 => "HTTP 500 Internal Server Error".to_string(),
+        502 => "HTTP 502 Bad Gateway".to_string(),
+        503 => "HTTP 503 Service Unavailable".to_string(),
+        504 => "HTTP 504 Gateway Timeout".to_string(),
+        other => format!("HTTP {other}"),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveOutcome<T> {
     pub value: T,
@@ -156,7 +280,11 @@ impl Default for HttpApiClient {
 impl HttpApiClient {
     pub fn new(config: ApiConfig) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            // 不跟随重定向：3xx 交给 decode 变成结构化 Status 错误，避免静默掩盖契约错误。
+            http: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new()),
             config,
             token: None,
         }
@@ -201,16 +329,7 @@ impl HttpApiClient {
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
-            let detail = serde_json::from_str::<ErrorEnvelope>(&body)
-                .ok()
-                .map(|envelope| envelope.error);
-            return Err(ApiError::Status {
-                status: status.as_u16(),
-                code: detail.as_ref().map(|detail| detail.code.clone()),
-                message: detail
-                    .map(|detail| detail.message)
-                    .unwrap_or_else(|| body.clone()),
-            });
+            return Err(status_error(status.as_u16(), &body));
         }
         response
             .json::<T>()
@@ -334,14 +453,7 @@ impl HttpApiClient {
             return Ok(());
         }
         let body = response.text().await.unwrap_or_default();
-        let detail = serde_json::from_str::<ErrorEnvelope>(&body)
-            .ok()
-            .map(|envelope| envelope.error);
-        Err(ApiError::Status {
-            status: status.as_u16(),
-            code: detail.as_ref().map(|detail| detail.code.clone()),
-            message: detail.map(|detail| detail.message).unwrap_or(body),
-        })
+        Err(status_error(status.as_u16(), &body))
     }
 
     pub async fn list_services(
@@ -609,6 +721,100 @@ mod tests {
             message: "forbidden".into(),
         }
         .is_unauthorized());
+    }
+
+    fn status_error_of(status: u16) -> ApiError {
+        ApiError::Status {
+            status,
+            code: None,
+            message: String::new(),
+        }
+    }
+
+    #[test]
+    fn status_classification_covers_server_codes() {
+        assert!(status_error_of(401).is_unauthorized());
+        assert!(status_error_of(403).is_forbidden());
+        assert!(status_error_of(400).is_bad_request());
+        assert!(status_error_of(404).is_not_found());
+        assert!(status_error_of(405).is_method_not_allowed());
+        assert!(status_error_of(409).is_conflict());
+        assert!(status_error_of(500).is_server_error());
+        assert!(status_error_of(302).is_redirect());
+        assert!(!status_error_of(200).is_redirect());
+        assert!(!status_error_of(404).is_forbidden());
+        assert_eq!(status_error_of(404).status_code(), Some(404));
+        assert_eq!(ApiError::Transport("x".into()).status_code(), None);
+        assert_eq!(ApiError::Decode("x".into()).status_code(), None);
+    }
+
+    #[test]
+    fn retryable_only_for_transient_failures() {
+        assert!(ApiError::Transport("offline".into()).is_retryable());
+        assert!(status_error_of(429).is_retryable());
+        assert!(status_error_of(502).is_retryable());
+        assert!(status_error_of(503).is_retryable());
+        assert!(status_error_of(504).is_retryable());
+        assert!(!status_error_of(500).is_retryable());
+        assert!(!status_error_of(404).is_retryable());
+        assert!(!ApiError::Decode("bad json".into()).is_retryable());
+    }
+
+    #[test]
+    fn status_error_parses_envelope() {
+        let error = status_error(
+            409,
+            r#"{"error":{"code":"conflict","message":"username exists"}}"#,
+        );
+        assert_eq!(
+            error,
+            ApiError::Status {
+                status: 409,
+                code: Some("conflict".into()),
+                message: "username exists".into(),
+            }
+        );
+        assert!(error.is_conflict());
+    }
+
+    #[test]
+    fn status_error_falls_back_without_envelope() {
+        // axum 提取器拒绝是纯文本响应：默认 code 按状态码回退，message 用 body。
+        let error = status_error(400, "Failed to deserialize the JSON body");
+        assert_eq!(
+            error,
+            ApiError::Status {
+                status: 400,
+                code: Some("validation_error".into()),
+                message: "Failed to deserialize the JSON body".into(),
+            }
+        );
+        assert!(error.is_bad_request());
+    }
+
+    #[test]
+    fn status_error_empty_body_uses_status_text_and_truncates_long_body() {
+        let error = status_error(502, "");
+        assert_eq!(
+            error,
+            ApiError::Status {
+                status: 502,
+                code: Some("http_error".into()),
+                message: "HTTP 502 Bad Gateway".into(),
+            }
+        );
+        assert!(error.is_retryable());
+
+        let long_body = "x".repeat(500);
+        let error = status_error(500, &long_body);
+        assert_eq!(error.status_code(), Some(500));
+        match &error {
+            ApiError::Status { message, .. } => {
+                assert_eq!(message.chars().count(), 203);
+                assert!(message.ends_with("..."));
+            }
+            other => panic!("expected Status, got {other:?}"),
+        }
     }
 
     #[derive(Debug)]
