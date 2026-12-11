@@ -279,12 +279,18 @@ impl Default for HttpApiClient {
 
 impl HttpApiClient {
     pub fn new(config: ApiConfig) -> Self {
+        // 不跟随重定向：3xx 交给 decode 变成结构化 Status 错误，避免静默掩盖契约错误。
+        // reqwest 的 wasm ClientBuilder 没有 redirect 方法，浏览器 fetch 默认也不跟随
+        // 手工重定向处理之外的跳转，配置仅原生端生效。
+        #[cfg(not(target_arch = "wasm32"))]
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        #[cfg(target_arch = "wasm32")]
+        let http = reqwest::Client::new();
         Self {
-            // 不跟随重定向：3xx 交给 decode 变成结构化 Status 错误，避免静默掩盖契约错误。
-            http: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .unwrap_or_else(|_| reqwest::Client::new()),
+            http,
             config,
             token: None,
         }
