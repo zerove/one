@@ -12,6 +12,7 @@ pub const DEFAULT_API_BASE_URL: &str = "http://127.0.0.1:3000";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// 连接超时上限（原生端 ClientBuilder）：须小于 `AUTH_TIMEOUT`，停服时
 /// 连接失败应快速归类为连接错误，而不是等总超时后像后端忙。
+#[cfg(not(target_arch = "wasm32"))]
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// 登录/恢复会话专用超时：服务端 PBKDF2 校验在机器高负载下可达数秒，
 /// 用全局 5s 会把成功登录误报为连不上后端，故 login/me 放长到 30s。
@@ -369,10 +370,22 @@ impl HttpApiClient {
     /// 由 reqwest 错误区分超时与连接失败：连接类先判（connect
     /// 超时也置 `is_timeout`），再判纯请求超时单独成 `Timeout` 变体，
     /// 避免高负载下登录超时被误报为后端未启动、停服被误报为后端忙。
+    /// wasm 端 reqwest 无 `is_connect`/`is_timeout` 之外的分类方法，
+    /// 连接错误只按超时与否归 Timeout，其余归 Transport。
+    #[cfg(not(target_arch = "wasm32"))]
     fn transport_error(error: reqwest::Error) -> ApiError {
         if error.is_connect() {
             ApiError::Transport(error.to_string())
         } else if error.is_timeout() {
+            ApiError::Timeout(error.to_string())
+        } else {
+            ApiError::Transport(error.to_string())
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn transport_error(error: reqwest::Error) -> ApiError {
+        if error.is_timeout() {
             ApiError::Timeout(error.to_string())
         } else {
             ApiError::Transport(error.to_string())
