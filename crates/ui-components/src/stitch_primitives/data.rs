@@ -736,11 +736,10 @@ pub fn SegmentedControl(
         div { class: "stitch-segmented-control", role: "radiogroup", aria_label, "data-component-id": "segmented-control-default", "data-component-type": "segmented-control", "data-component-variant": "default",
             {items.iter().map(|item| {
                 let value = shared_str(item);
-                let event_item = value.clone();
                 let selected = active == *item;
                 let class = if selected { "selected" } else { "" };
                 rsx! {
-                    button { class, r#type: "button", role: "radio", aria_checked: selected.to_string(), onclick: move |_| onchange.call(event_item.to_string()), "{value}" }
+                    button { class, r#type: "button", role: "radio", aria_checked: selected.to_string(), onclick: move |_| onchange.call(value.to_string()), "{item}" }
                 }
             })}
         }

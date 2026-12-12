@@ -869,10 +869,9 @@ pub fn TagInput(
     rsx! {
         div { class: "stitch-tag-input", "data-component-id": "tag-input-default", "data-component-type": "tag-input", "data-component-variant": "default",
             div { class: "tag-list", id: "stitch-tags",
-                {tags.iter().map(|tag| {
-                    let tag = shared_str(tag);
-                    let remove_tag = tag.clone();
-                    rsx! { span { class: "stitch-tag", key: "{tag}", Badge { label: tag.to_string() } button { r#type: "button", aria_label: format!("移除标签 {tag}"), onclick: move |_| onremove.call(remove_tag.to_string()), "×" } } }
+                {tags.iter().map(|item| {
+                    let tag = shared_str(item);
+                    rsx! { span { class: "stitch-tag", key: "{item}", Badge { label: item.to_string() } button { r#type: "button", aria_label: format!("移除标签 {item}"), onclick: move |_| onremove.call(tag.to_string()), "×" } } }
                 })}
             }
             div { class: "tag-input-row",

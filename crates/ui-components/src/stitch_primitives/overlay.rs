@@ -150,8 +150,8 @@ pub fn Tabs(
     let keydown_items: std::rc::Rc<[String]> = items.into_boxed_slice().into();
     let tab_buttons = rsx! {
         {keydown_items.iter().enumerate().map(|(index, item)| {
-            let item = shared_str(item);
-            let event_item = item.clone();
+            let label = item;
+            let item = shared_str(label);
             let keydown_items_for_row = keydown_items.clone();
             let selected = item.as_ref() == active;
             let base_class = if rendered_variant == "with-icon" { "tab stitch-tab-with-icon" } else { "tab" };
@@ -170,7 +170,7 @@ pub fn Tabs(
                     aria_controls: panel_id,
                     tabindex: if selected { "0" } else { "-1" },
                     disabled: is_disabled,
-                    onclick: move |_| { if !is_disabled { onchange.call(event_item.to_string()); } },
+                    onclick: move |_| { if !is_disabled { onchange.call(item.to_string()); } },
                     onkeydown: move |evt| {
                         if keydown_disabled { return; }
                         let next_index = match evt.key() {
@@ -183,7 +183,7 @@ pub fn Tabs(
                         if let Some(next_index) = next_index { if next_index < keydown_items_for_row.len() { let value = keydown_items_for_row[next_index].clone(); evt.prevent_default(); onchange.call(value); } }
                     },
                     if let Some(icon) = icon { span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" } }
-                    span { class: "stitch-tab-label", "{item}" }
+                    span { class: "stitch-tab-label", "{label}" }
                 }
             }
         })}
