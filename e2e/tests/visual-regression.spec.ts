@@ -1,7 +1,19 @@
 import { expect, test } from '@playwright/test';
 
 // Playground uses component assertions + responsive checks; full-page pixels are intentionally kept off volatile screenshots.
-const PAGES = ['/portal', '/docs', '/templates', '/diagnostics'];
+const PAGES = ['/portal', '/docs', '/templates', '/diagnostics', '/workbench', '/orders', '/scaffold', '/login'];
+
+// Portal-family pages mount WebSubnav; Shell pages use AppNav, and Login has no Shell.
+const READY_SELECTORS: Record<string, string> = {
+  '/portal': '.web-subnav',
+  '/docs': '.web-subnav',
+  '/templates': '.web-subnav',
+  '/diagnostics': '.web-subnav',
+  '/workbench': '.app-nav',
+  '/orders': '.app-nav',
+  '/scaffold': '.app-nav',
+  '/login': '.login-card',
+};
 const VIEWPORTS = [
   { name: 'mobile-390', width: 390, height: 844 },
   { name: 'desktop-1280', width: 1280, height: 800 },
@@ -20,11 +32,27 @@ for (const viewport of VIEWPORTS) {
         });
         await page.goto(path, { waitUntil: 'domcontentloaded' });
         await expect(page.locator('.app-shell, main').first()).toBeVisible({ timeout: 15_000 });
-        await expect(page.locator('.web-subnav').first()).toBeVisible({ timeout: 15_000 });
-        if (path === '/playground') {
-          await expect(page.locator('.primitive-demo')).toHaveCount(31, { timeout: 15_000 });
-          await expect(page.locator('.extended-demo').first()).toBeVisible({ timeout: 15_000 });
+        const ready = page.locator(READY_SELECTORS[path]).first();
+        await expect(ready).toBeVisible({ timeout: 15_000 });
+        if (path === '/workbench') {
+          await expect(page.locator('.wb-root')).toBeVisible({ timeout: 15_000 });
+          await expect(page.getByRole('heading', { name: 'one-ui · 跨端统一组件原语' })).toBeVisible({ timeout: 15_000 });
         }
+        if (path === '/orders') {
+          await expect(page.locator('.orders-shell')).toBeVisible({ timeout: 15_000 });
+          await expect(page.getByRole('heading', { name: '全栈订单队列' })).toBeVisible({ timeout: 15_000 });
+          await expect(page.locator('tr.sc-row.active')).toHaveCount(1, { timeout: 15_000 });
+        }
+        if (path === '/scaffold') {
+          await expect(page.getByRole('heading', { name: '全端工程脚手架向导' }).first()).toBeVisible({ timeout: 15_000 });
+          await expect(page.locator('#project-name')).toBeVisible({ timeout: 15_000 });
+          await expect(page.locator('.command-bar code')).toContainText('one new my-one-app', { timeout: 15_000 });
+        }
+        if (path === '/login') {
+          await expect(page.locator('.login-card')).toBeVisible({ timeout: 15_000 });
+          await expect(page.getByRole('heading', { name: '登录' })).toBeVisible({ timeout: 15_000 });
+        }
+
         if (path === '/templates') {
           await expect(page.locator('.templates-grid')).toBeVisible({ timeout: 15_000 });
           await expect(page.locator('.tpl-card')).toHaveCount(4, { timeout: 15_000 });
@@ -36,7 +64,7 @@ for (const viewport of VIEWPORTS) {
         await page.evaluate(() => new Promise<void>((resolve) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
         }));
-        await expect(page.locator('.web-subnav').first()).toBeVisible({ timeout: 5_000 });
+        await expect(ready).toBeVisible({ timeout: 5_000 });
 
         await expect(page).toHaveScreenshot(`${viewport.name}-${path.slice(1) || 'home'}.png`, {
           fullPage: false,
