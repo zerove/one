@@ -12,6 +12,19 @@ echo "==> 构建后端 server"
 echo "==> 构建桌面端 desktop-app"
 "$JUSTRUST" build -p desktop-app --release
 
+echo "==> 生成 Web 样式 (Tailwind 官方管线，替代 Play CDN)"
+if ! command -v npm >/dev/null 2>&1; then
+    echo "错误: 未找到 npm。请安装 Node.js (>=18) 后重试。" >&2
+    exit 1
+fi
+(
+    cd apps/web-client
+    if [ ! -d node_modules ]; then
+        npm ci
+    fi
+    npm run build:css
+)
+
 echo "==> 构建 Web 端 web-client (WASM)"
 if ! command -v dx >/dev/null 2>&1; then
     echo "错误: 未找到 dx。请安装 dioxus-cli 0.7.10：cargo install dioxus-cli --version 0.7.10 --locked" >&2

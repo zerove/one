@@ -92,6 +92,20 @@ jobs:
           sudo install -m 755 /tmp/dx /usr/local/bin/dx
           dx --version
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web-client/package-lock.json
+
+      - name: Build web styles (Tailwind official pipeline)
+        working-directory: apps/web-client
+        run: |
+          npm ci
+          npm run build:css
+          test -s public/app.css
+
       - name: Build web client
         working-directory: apps/web-client
         run: dx build --release --platform web

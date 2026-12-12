@@ -9,6 +9,19 @@ JUSTRUST="${JUSTRUST:-justrust}"
 echo "==> 构建 server (release)"
 "$JUSTRUST" build -p server --release
 
+echo "==> 生成 Web 样式 (Tailwind 官方管线，替代 Play CDN)"
+if ! command -v npm >/dev/null 2>&1; then
+    echo "错误: 未找到 npm。请安装 Node.js (>=18) 后重试。" >&2
+    exit 1
+fi
+(
+    cd apps/web-client
+    if [ ! -d node_modules ]; then
+        npm ci
+    fi
+    npm run build:css
+)
+
 echo "==> 构建 web client (release)"
 (cd apps/web-client && dx build --release --platform web)
 

@@ -1,0 +1,2 @@
+此目录由 `npm run build:css` 写入 app.css；dx 构建时将 public/ 拷贝进发布产物（Dioxus 0.7 web 资源约定）。
+app.css 为构建产物，已通过 .gitignore 忽略（若无忽略规则则不要将其实测产物提交，以本目录 .gitkeep 入库为准）。
