@@ -1,7 +1,8 @@
 use axum::{
     extract::{
+        connect_info::ConnectInfo,
         rejection::{JsonRejection, QueryRejection},
-        Path, Query, Request, State,
+        Extension, Path, Query, Request, State,
     },
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
@@ -9,15 +10,18 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use core_engine::{CoreEngine, EngineError};
+use core_engine::{verify_password, CoreEngine, EngineError, DUMMY_PASSWORD_HASH};
 use percent_encoding::{utf8_percent_encode, CONTROLS};
 use serde::{Deserialize, Serialize};
 use shared_types::{
     CreateTicketRequest, CreateUserRequest, GenericResource, LoginRequest, Page, ServiceItem,
     ServiceTicket, TicketStatus, UpdateTicketStatusRequest, UpsertResourceRequest, User,
 };
+use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     trace::TraceLayer,
@@ -57,6 +61,7 @@ impl Default for AuthConfig {
 pub struct AppState {
     engine: Arc<Mutex<CoreEngine>>,
     auth: AuthConfig,
+    login_limiter: Arc<LoginRateLimiter>,
 }
 
 impl AppState {
@@ -67,10 +72,113 @@ impl AppState {
 
     /// 指定鉴权配置。
     pub fn with_auth(engine: CoreEngine, auth: AuthConfig) -> Self {
+        Self::with_login_limiter(engine, auth, Arc::new(LoginRateLimiter::default()))
+    }
+
+    /// 指定鉴权配置与登录限流器（窗口/阈值可注入，供测试在不等待真实时间窗下覆盖恢复路径）。
+    pub fn with_login_limiter(
+        engine: CoreEngine,
+        auth: AuthConfig,
+        login_limiter: Arc<LoginRateLimiter>,
+    ) -> Self {
         Self {
             engine: Arc::new(Mutex::new(engine)),
             auth,
+            login_limiter,
         }
+    }
+}
+
+/// 登录失败限流的默认阈值：同一维度 5 分钟内失败满 10 次即拒绝后续尝试。
+pub const LOGIN_MAX_FAILURES: u32 = 10;
+/// 登录失败限流的默认时间窗。
+pub const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
+
+#[derive(Debug)]
+struct FailureWindow {
+    count: u32,
+    window_start: Instant,
+}
+
+/// 进程内登录失败限流（按 `来源 IP + 用户名` 维度）。
+///
+/// 局限：仅本进程有效（多实例部署时各实例独立计数，重启清零）；
+/// 判定必须在 PBKDF2 之前执行，使被限流请求不消耗密码哈希 CPU。
+/// 状态放在 `AppState` 而非 `CoreEngine`，内存计数不进入 DB 引擎。
+/// 映射随不同维度增长，靠超阈值时清理已过窗条目兜底（非严格上限）。
+#[derive(Debug)]
+pub struct LoginRateLimiter {
+    failures: Mutex<HashMap<String, FailureWindow>>,
+    max_failures: u32,
+    window: Duration,
+}
+
+impl Default for LoginRateLimiter {
+    fn default() -> Self {
+        Self::new(LOGIN_MAX_FAILURES, LOGIN_WINDOW)
+    }
+}
+
+impl LoginRateLimiter {
+    pub fn new(max_failures: u32, window: Duration) -> Self {
+        Self {
+            failures: Mutex::new(HashMap::new()),
+            max_failures,
+            window,
+        }
+    }
+
+    fn is_allowed(&self, key: &str) -> bool {
+        self.is_allowed_at(key, Instant::now())
+    }
+
+    fn is_allowed_at(&self, key: &str, now: Instant) -> bool {
+        let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        match failures.get_mut(key) {
+            Some(entry) if now.duration_since(entry.window_start) < self.window => {
+                entry.count < self.max_failures
+            }
+            Some(entry) => {
+                entry.count = 0;
+                entry.window_start = now;
+                true
+            }
+            None => true,
+        }
+    }
+
+    fn record_failure(&self, key: &str) {
+        self.record_failure_at(key, Instant::now());
+    }
+
+    fn record_failure_at(&self, key: &str, now: Instant) {
+        let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        if failures.len() > 1024 {
+            failures.retain(|_, entry| now.duration_since(entry.window_start) < self.window);
+        }
+        match failures.get_mut(key) {
+            Some(entry) if now.duration_since(entry.window_start) < self.window => {
+                entry.count = entry.count.saturating_add(1);
+            }
+            Some(entry) => {
+                entry.count = 1;
+                entry.window_start = now;
+            }
+            None => {
+                failures.insert(
+                    key.to_string(),
+                    FailureWindow {
+                        count: 1,
+                        window_start: now,
+                    },
+                );
+            }
+        }
+    }
+
+    fn record_success(&self, key: &str) {
+        let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        failures.remove(key);
     }
 }
 
@@ -154,6 +262,14 @@ impl ApiError {
 
     fn forbidden(message: impl Into<String>) -> Self {
         Self::Forbidden(message.into())
+    }
+
+    fn rate_limited() -> Self {
+        Self::Client {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            code: "too_many_requests",
+            message: "too many failed login attempts; try again later".into(),
+        }
     }
 }
 
@@ -549,12 +665,70 @@ fn is_auth_logout_path(method: &Method, path: &str) -> bool {
 
 // ---- 认证 / 用户管理 handlers ----
 
+/// 登录来源 IP：优先已注入的 `ConnectInfo`（需 serve 端
+/// `into_make_service_with_connect_info`，当前 server 未注入则取不到），
+/// 其次 `X-Forwarded-For` 首跳（仅当部署在可信反向代理之后才可信，
+/// 直连时可被伪造绕过限流维度或嫁祸他人），再其次 `X-Real-IP`，
+/// 都取不到时用 `"unknown"`：此时维度退化为纯用户名维度。
+fn login_client_ip(headers: &HeaderMap, connect: Option<&ConnectInfo<SocketAddr>>) -> String {
+    if let Some(ConnectInfo(addr)) = connect {
+        return addr.ip().to_string();
+    }
+    for name in ["x-forwarded-for", "x-real-ip"] {
+        if let Some(value) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            let first = value.split(',').next().unwrap_or_default().trim();
+            if !first.is_empty() {
+                return first.to_string();
+            }
+        }
+    }
+    "unknown".to_string()
+}
+
 async fn login(
     State(state): State<AppState>,
+    connect: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
     payload: Result<Json<LoginRequest>, JsonRejection>,
 ) -> Result<Json<shared_types::LoginResponse>, ApiError> {
     let Json(request) = payload.map_err(json_rejection)?;
-    let response = run_blocking(state, move |engine| engine.login(&request)).await?;
+    // 限流维度：来源 IP + 用户名（trim 后小写，与 DB 的 NOCASE 查询一致）。
+    let key = format!(
+        "{}\0{}",
+        login_client_ip(&headers, connect.as_ref().map(|Extension(c)| c)),
+        request.username.trim().to_lowercase()
+    );
+    // 限流判定在 PBKDF2 之前：被拒绝的请求不再消耗哈希 CPU。
+    if !state.login_limiter.is_allowed(&key) {
+        return Err(ApiError::rate_limited());
+    }
+    // 阶段一（短锁）：仅取 user+password_hash 副本，随即释放引擎锁。
+    let username = request.username.clone();
+    let found = run_blocking(state.clone(), move |engine| {
+        engine.get_user_by_username(&username)
+    })
+    .await?;
+    // 阶段二（锁外，blocking 线程池）：慢速 PBKDF2。用户不存在走 dummy
+    // 匀时同样锁外；错误语义与 engine.login 一致（统一 Unauthorized）。
+    let (user, password_hash) = match found {
+        Some((user, hash)) => (Some(user), hash),
+        None => (None, DUMMY_PASSWORD_HASH.to_string()),
+    };
+    let password = request.password.clone();
+    let hash_for_verify = password_hash.clone();
+    let verified =
+        tokio::task::spawn_blocking(move || verify_password(&password, &hash_for_verify))
+            .await
+            .map_err(|error| ApiError::Task(error.to_string()))?;
+    if user.is_none() || !verified {
+        state.login_limiter.record_failure(&key);
+        return Err(ApiError::unauthorized("invalid username or password"));
+    }
+    let user = user.unwrap_or_else(|| unreachable!("verified implies user present"));
+    // 阶段三（短锁）：仅签发 token。
+    let response =
+        run_blocking(state.clone(), move |engine| engine.issue_login_token(&user)).await?;
+    state.login_limiter.record_success(&key);
     Ok(Json(response))
 }
 
@@ -1223,5 +1397,142 @@ mod tests {
         register_sample(&app, &sample("svc-1")).await;
         let response = send(&app, Method::GET, "/api/services").await;
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    async fn login_attempt(app: &Router, username: &str, password: &str) -> Response {
+        send_json(
+            app,
+            Method::POST,
+            "/api/auth/login",
+            &serde_json::json!({ "username": username, "password": password }),
+        )
+        .await
+    }
+
+    /// 带限流器的 auth app：阈值 3 次、窗口 60s（真实时钟，窗口外恢复另由单元测试注入时钟覆盖）。
+    fn auth_app_with_limiter(max_failures: u32, window_secs: u64) -> Router {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        seed_test_user(&mut engine, "root", shared_types::Role::Admin);
+        create_router(AppState::with_login_limiter(
+            engine,
+            AuthConfig { enabled: true },
+            Arc::new(LoginRateLimiter::new(
+                max_failures,
+                std::time::Duration::from_secs(window_secs),
+            )),
+        ))
+    }
+
+    #[test]
+    fn rate_limiter_window_expiry_and_success_reset() {
+        // 不走真实 sleep：直接注入窗口外时间点断言恢复语义。
+        let limiter = LoginRateLimiter::new(3, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        let key = "1.2.3.4\0root";
+        assert!(limiter.is_allowed_at(key, t0));
+        for _ in 0..3 {
+            limiter.record_failure_at(key, t0);
+        }
+        assert!(!limiter.is_allowed_at(key, t0 + std::time::Duration::from_secs(59)));
+        // 窗口外恢复：计数清零、再次允许。
+        assert!(limiter.is_allowed_at(key, t0 + std::time::Duration::from_secs(61)));
+        // 成功清零：重新累计 2 次后 record_success，仍可继续失败 2 次而不触发上限外行为。
+        let t1 = t0 + std::time::Duration::from_secs(61);
+        limiter.record_failure_at(key, t1);
+        limiter.record_failure_at(key, t1);
+        limiter.record_success(key);
+        assert!(limiter.is_allowed_at(key, t1));
+        // 不同维度互不影响。
+        limiter.record_failure_at("5.6.7.8\0root", t1);
+        limiter.record_failure_at("5.6.7.8\0root", t1);
+        limiter.record_failure_at("5.6.7.8\0root", t1);
+        assert!(!limiter.is_allowed_at("5.6.7.8\0root", t1));
+        assert!(limiter.is_allowed_at(key, t1), "另一 IP 维度不应被连坐");
+    }
+
+    #[tokio::test]
+    async fn login_rate_limit_triggers_429_and_success_resets() {
+        let app = auth_app_with_limiter(3, 60);
+        // 2 次失败后成功登录清零计数。
+        for _ in 0..2 {
+            let response = login_attempt(&app, "root", "wrong-password").await;
+            assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        }
+        let response = login_attempt(&app, "root", "password123").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        // 清零生效：再失败 3 次才触限（若未清零，第 2 次后即 429）。
+        for _ in 0..3 {
+            let response = login_attempt(&app, "root", "wrong-password").await;
+            assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        }
+        // 窗口内第 4 次：即便密码正确也直接 429（判定在 PBKDF2 之前）。
+        let response = login_attempt(&app, "root", "password123").await;
+        assert_error(response, StatusCode::TOO_MANY_REQUESTS, "too_many_requests").await;
+        // 其他用户名维度不受影响。
+        let response = login_attempt(&app, "nobody", "password123").await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn login_verify_does_not_block_engine_reads() {
+        // 慢哈希夹具：30k 迭代（debug 构建下单次 verify 约秒级）使单次 verify 明显慢于一次读请求的处理时间，
+        // 但断言不依赖 sleep 时序，依据是完成顺序：读端点必须先于慢登录返回。
+        // 若 PBKDF2 仍在全局引擎锁内，读请求只能等登录整体完成，故完成序必然颠倒。
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        let user = User {
+            id: uuid::Uuid::new_v4().to_string(),
+            username: "slow".into(),
+            role: shared_types::Role::Admin,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+        };
+        let hash = hash_password_with_iterations("password123", 30_000);
+        engine.seed_user_for_test(&user, &hash).unwrap();
+        let app = create_router(AppState::with_auth(engine, AuthConfig { enabled: true }));
+        // 先登录拿到 token，读端点走鉴权后的真实引擎读路径。
+        let token = login_token(&app, "slow", "password123").await;
+
+        let login_app = app.clone();
+        let login_task = tokio::spawn(async move {
+            let response = send_json(
+                &login_app,
+                Method::POST,
+                "/api/auth/login",
+                &serde_json::json!({ "username": "slow", "password": "password123" }),
+            )
+            .await;
+            response.status()
+        });
+        // 给登录任务一个确定的起跑机会只是为了让两个请求真实重叠，
+        // 不以等待时长做断言：断言只看下面 futures 的完成顺序。
+        tokio::task::yield_now().await;
+        let read_app = app.clone();
+        let read_task = tokio::spawn(async move {
+            send_auth(
+                &read_app,
+                Method::GET,
+                "/api/services",
+                Some(&token),
+                &serde_json::json!({}),
+            )
+            .await
+            .status()
+        });
+        // 完成序断言：读请求先完成（futures::future::select 语义用 join 前的
+        // is_finished 检查代替额外依赖——tokio JoinHandle 无 select 宏时用
+        // tokio::select! 即可，仍是完成事件驱动而非计时）。
+        tokio::select! {
+            r = &mut {
+                let t = read_task;
+                Box::pin(async move { t.await })
+            } => {
+                assert_eq!(r.unwrap(), StatusCode::OK, "读端点应先于慢登录完成");
+            }
+            r = &mut {
+                let t = login_task;
+                Box::pin(async move { t.await })
+            } => {
+                panic!("慢登录不应先于读端点完成（疑似仍持全局引擎锁执行 PBKDF2）: {r:?}");
+            }
+        }
     }
 }

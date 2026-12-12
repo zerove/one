@@ -179,11 +179,35 @@ impl CoreEngine {
 
     // ---- 认证与用户管理（契约第 3 条）----
 
+    /// 按用户名只读查询用户与密码哈希副本（trim、大小写不敏感，与 [`Self::login`] 一致）。
+    /// 供上层在引擎锁外执行慢速 PBKDF2 校验：先短锁取副本、再锁外 verify、最后短锁签发 token。
+    pub fn get_user_by_username(
+        &self,
+        username: &str,
+    ) -> Result<Option<(User, String)>, EngineError> {
+        Ok(self.db.get_user_by_username(username.trim())?)
+    }
+
+    /// 为已通过密码校验的用户签发登录 token（uuid v4，`expires_at = now + SESSION_TTL_SECONDS`）。
+    /// 本身不做密码校验：调用方须先在锁外完成 `verify_password`（含用户不存在的 dummy 路径）。
+    pub fn issue_login_token(&mut self, user: &User) -> Result<LoginResponse, EngineError> {
+        let token = uuid::Uuid::new_v4().to_string();
+        let expires_at = expires_at_from_now();
+        self.db.insert_token(&token, &user.id, &expires_at)?;
+        Ok(LoginResponse {
+            token,
+            user: user.clone(),
+            expires_at,
+        })
+    }
+
     /// 登录：用户不存在或密码错误统一返回 `Unauthorized`，不泄露具体原因。
     /// 成功时签发 token（uuid v4），`expires_at = now + SESSION_TTL_SECONDS`。
+    /// 注意：本方法在校验期间持有调用方的引擎（api-server 层若持全局锁会阻塞
+    /// 全部请求），慢速 PBKDF2 的锁外编排见 api-server 的 login handler；
+    /// 直调本方法的调用方仍按此语义（校验与签发在同一临界区）。
     pub fn login(&mut self, request: &LoginRequest) -> Result<LoginResponse, EngineError> {
-        let username = request.username.trim();
-        let found = self.db.get_user_by_username(username)?;
+        let found = self.get_user_by_username(&request.username)?;
         let invalid = || EngineError::Unauthorized("invalid username or password".into());
 
         let (user, password_hash) = match found {
@@ -198,15 +222,7 @@ impl CoreEngine {
         if !verify_password(&request.password, &password_hash) {
             return Err(invalid());
         }
-
-        let token = uuid::Uuid::new_v4().to_string();
-        let expires_at = expires_at_from_now();
-        self.db.insert_token(&token, &user.id, &expires_at)?;
-        Ok(LoginResponse {
-            token,
-            user,
-            expires_at,
-        })
+        self.issue_login_token(&user)
     }
 
     /// 登出：删除 token。token 不存在也视为成功。
