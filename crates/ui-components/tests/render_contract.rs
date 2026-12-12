@@ -58,7 +58,7 @@ impl WriteMutations for Collector {
     ) {
         if name == "class" {
             if let AttributeValue::Text(text) = value {
-                self.classes.push(text.clone());
+                self.classes.push(text.to_string());
             }
         }
     }

@@ -147,11 +147,12 @@ pub fn Tabs(
     let active_index = items.iter().position(|item| item == &active).unwrap_or(0);
     let active_button_id = format!("{base_id}-tab-{active_index}");
     let active_panel_id = format!("{base_id}-panel-{active_index}");
+    let keydown_items: std::rc::Rc<[String]> = items.into_boxed_slice().into();
     let tab_buttons = rsx! {
-        {items.iter().enumerate().map(|(index, item)| {
+        {keydown_items.iter().enumerate().map(|(index, item)| {
             let item = shared_str(item);
             let event_item = item.clone();
-            let keydown_items: std::rc::Rc<[String]> = items.clone().into();
+            let keydown_items_for_row = keydown_items.clone();
             let selected = item.as_ref() == active;
             let base_class = if rendered_variant == "with-icon" { "tab stitch-tab-with-icon" } else { "tab" };
             let class = if selected { format!("{base_class} tab-active") } else { base_class.to_string() };
@@ -179,7 +180,7 @@ pub fn Tabs(
                             dioxus::html::Key::End => Some(item_count.saturating_sub(1)),
                             _ => None,
                         };
-                        if let Some(next_index) = next_index { if let Some(value) = keydown_items.get(next_index).cloned() { evt.prevent_default(); onchange.call(value); } }
+                        if let Some(next_index) = next_index { if next_index < keydown_items_for_row.len() { let value = keydown_items_for_row[next_index].clone(); evt.prevent_default(); onchange.call(value); } }
                     },
                     if let Some(icon) = icon { span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" } }
                     span { class: "stitch-tab-label", "{item}" }
@@ -488,14 +489,15 @@ pub fn CommandPalette(
     if !open {
         return rsx! {};
     }
-    let filtered_items = items
+    let filtered_items: std::rc::Rc<[String]> = items
         .iter()
         .filter(|item| query_value.is_empty() || item.to_lowercase().contains(&query_value))
         .cloned()
-        .collect::<Vec<_>>();
+        .collect::<Vec<_>>()
+        .into_boxed_slice()
+        .into();
     let item_count = filtered_items.len();
     let current_active = active_index().min(item_count.saturating_sub(1));
-    let keydown_items: std::rc::Rc<[String]> = filtered_items.clone().into();
     let active_descendant = if item_count == 0 {
         None
     } else {
@@ -508,7 +510,7 @@ pub fn CommandPalette(
                     dioxus::html::Key::Escape => { evt.prevent_default(); ontoggle.call(false); }
                     dioxus::html::Key::ArrowDown => { evt.prevent_default(); if item_count > 0 { active_index.set((current_active + 1).min(item_count - 1)); } }
                     dioxus::html::Key::ArrowUp => { evt.prevent_default(); if item_count > 0 { active_index.set(current_active.saturating_sub(1)); } }
-                    dioxus::html::Key::Enter => { if let Some(value) = keydown_items.get(current_active).cloned() { evt.prevent_default(); onchoose.call(value); ontoggle.call(false); } }
+                    dioxus::html::Key::Enter => { if let Some(value) = filtered_items.get(current_active).cloned() { evt.prevent_default(); onchoose.call(value); ontoggle.call(false); } }
                     _ => {}
                 }
             },
