@@ -51,6 +51,17 @@ for (const viewport of VIEWPORTS) {
         if (path === '/login') {
           await expect(page.locator('.login-card')).toBeVisible({ timeout: 15_000 });
           await expect(page.getByRole('heading', { name: '登录' })).toBeVisible({ timeout: 15_000 });
+          // Lock the submit button to the filled btn-primary contract; the
+          // 5% pixel tolerance cannot see this small element regress.
+          const loginButton = page.locator('.login-actions button');
+          await expect(loginButton).toHaveClass(/btn-primary/);
+          const buttonStyle = await loginButton.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { backgroundColor: style.backgroundColor, padding: style.padding };
+          });
+          expect(buttonStyle.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+          expect(buttonStyle.backgroundColor).not.toBe('transparent');
+          expect(buttonStyle.padding).toBe('10px 14px');
         }
 
         if (path === '/templates') {
