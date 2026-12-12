@@ -10,6 +10,8 @@ pub mod data;
 pub mod feedback;
 /// 表单与输入域原语。
 pub mod form;
+/// 内联 SVG 图标（字体无关，三端统一）。
+pub(crate) mod icon;
 /// 导航与布局辅助域原语。
 pub mod nav;
 /// 浮层与结构件域原语。

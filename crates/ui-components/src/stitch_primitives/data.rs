@@ -1,5 +1,6 @@
 //! Stitch 原语 — 数据展示域（自 stitch_primitives 拆分，状态由调用方持有）。
 
+use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
 
@@ -83,7 +84,7 @@ pub fn Table(
                                         class: sorted_class,
                                         onclick: move |_| { if let Some(onsort) = onsort { onsort.call(event_header.to_string()); } },
                                         span { "{h}" }
-                                        span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
+                                        {Icon(icon, "material-symbols-outlined")}
                                     }
                                 } else { "{h}" }
                             }
@@ -585,7 +586,7 @@ pub fn SyncStatus(label: String, status: Option<String>, detail: Option<String>)
     };
     rsx! {
         div { class: format!("stitch-sync-status sync-{status}"), role: "status", "data-component-id": format!("sync-status-{status}"), "data-component-type": "sync-status", "data-component-variant": status.as_str(),
-            span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
+            {Icon(icon, "material-symbols-outlined")}
             div { span { class: "field-label", "{label}" } if let Some(detail) = detail { p { class: "kpi-note m-0", "{detail}" } } }
         }
     }

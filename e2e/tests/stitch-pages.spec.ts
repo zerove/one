@@ -86,7 +86,7 @@ test('FileUpload renders dropzone and opens native file chooser', async ({ page 
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
   const dropzone = page.locator('[data-component-id="file-upload-dropzone"]');
   await expect(dropzone).toHaveAttribute('data-component-variant', 'dropzone');
-  await expect(dropzone.locator('.file-upload-dropzone-icon', { hasText: 'cloud_upload' })).toBeVisible();
+  await expect(dropzone.locator('svg.file-upload-dropzone-icon[data-icon="cloud_upload"]')).toBeVisible();
   await expect(dropzone.locator('.file-upload-dropzone-prompt')).toHaveText('点击选择或拖拽文件到此处');
   await expect(dropzone.locator('.file-upload-dropzone-hint')).toContainText('单文件最大 20 MB');
 
@@ -101,7 +101,7 @@ test('Tabs renders icons and switches rendered tabpanels', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
   const tabs = page.locator('[data-component-id="tabs-with-icon"]');
   await expect(tabs).toHaveAttribute('data-component-variant', 'with-icon');
-  await expect(tabs.locator('.material-symbols-outlined', { hasText: 'laptop_mac' })).toBeVisible();
+  await expect(tabs.locator('svg[data-icon="laptop_mac"]')).toBeVisible();
   await expect(tabs.getByRole('tabpanel')).toContainText('1280px');
   await tabs.getByRole('tab', { name: '移动端' }).click();
   await expect(tabs.getByRole('tabpanel')).toContainText('390px');

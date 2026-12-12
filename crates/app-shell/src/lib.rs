@@ -295,6 +295,8 @@ td.payload { max-width: 320px; word-break: break-word; }
 .stitch-table-select-cell input { accent-color: var(--primary); }
 .stitch-table-sort { display: inline-flex; align-items: center; gap: var(--gutter-xs); border: none; background: transparent; color: inherit; cursor: pointer; font: inherit; letter-spacing: inherit; padding: 0; text-transform: inherit; }
 .stitch-table-sort .material-symbols-outlined { font-size: 16px; }
+/* 内联 SVG 图标尺寸：与旧字体版等价（1em 方框随字号缩放），三端共用。 */
+.material-symbols-outlined { width: 1em; height: 1em; vertical-align: middle; flex-shrink: 0; }
 .stitch-table-sort.active { color: var(--primary); }
 .stitch-table-row-selected { background: var(--surface-container-low); }
 .stitch-table caption { text-align: left; padding: var(--gutter-sm) var(--gutter-md); color: var(--on-surface-variant); background: var(--surface-container-low); border-bottom: 1px solid var(--outline-variant); }

@@ -10,6 +10,7 @@ mod primitive_tests {
         apply_bounds, button_variant_class, credit_card_brand, days_in_month, is_leap_year,
         password_strength_score, replace_otp_character, shift_month, weekday,
     };
+    use super::super::icon::{icon_path, SUPPORTED_ICONS};
     use super::super::nav::{pagination_items, wrapping_index};
 
     #[test]
@@ -135,6 +136,17 @@ mod primitive_tests {
         assert!(pagination_items(50, 100, 5).contains(&Some(1)));
         assert!(pagination_items(50, 100, 5).contains(&Some(100)));
         assert!(pagination_items(50, 100, 5).contains(&None));
+    }
+
+    #[test]
+    fn icon_paths_cover_supported_names() {
+        // 名单与路径表必须一一对应，未知名走空回退（不显示英文原文）。
+        for name in SUPPORTED_ICONS {
+            let path = icon_path(name).unwrap_or_else(|| panic!("图标 {name} 缺少 path"));
+            assert!(path.starts_with(['M', 'm']), "图标 {name} path 异常");
+        }
+        assert_eq!(SUPPORTED_ICONS.len(), 26);
+        assert!(icon_path("not_a_real_icon").is_none());
     }
 
     #[test]

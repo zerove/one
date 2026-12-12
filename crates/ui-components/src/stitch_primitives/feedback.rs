@@ -1,5 +1,6 @@
 //! Stitch 原语 — 反馈与状态域（自 stitch_primitives 拆分，状态由调用方持有）。
 
+use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
 
@@ -21,7 +22,7 @@ pub fn Banner(
     };
     rsx! {
         div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": format!("banner-{status}"), "data-component-type": "banner", "data-component-variant": status.as_str(),
-            span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
+            {Icon(icon, "material-symbols-outlined")}
             div { class: "banner-body",
                 if let Some(title) = title { strong { "{title}" } }
                 p { class: "m-0", "{message}" }
@@ -45,7 +46,7 @@ pub fn NotificationCenter(
     rsx! {
         section { class: "stitch-notification-center", "data-component-id": "notification-center-default", "data-component-type": "notification-center", "data-component-variant": "default",
             button { class: "notification-trigger", r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open),
-                span { class: "material-symbols-outlined", aria_hidden: "true", "notifications" }
+                {Icon("notifications", "material-symbols-outlined")}
                 span { "通知" }
                 if unread_count > 0 { span { class: "notification-count", aria_label: format!("{unread_count} 条未读"), "{unread_count}" } }
             }
@@ -71,7 +72,7 @@ pub fn EmptyPermission(
     let description = description.unwrap_or_else(|| "请联系管理员授权后继续。".to_string());
     rsx! {
         div { class: "stitch-empty-permission empty-state", "data-component-id": "empty-permission-default", "data-component-type": "empty-permission", "data-component-variant": "default",
-            span { class: "material-symbols-outlined", aria_hidden: "true", "lock" }
+            {Icon("lock", "material-symbols-outlined")}
             h3 { class: "m-0", "{title}" }
             p { class: "kpi-note", "{description}" }
             if let Some(action_label) = action_label { button { class: "btn-primary", r#type: "button", onclick: move |evt| { if let Some(onclick) = onclick { onclick.call(evt); } }, "{action_label}" } }
@@ -102,7 +103,7 @@ pub fn ResultView(
     };
     rsx! {
         section { class: format!("stitch-result result-{tone}"), role: "status", "data-component-id": "result-default", "data-component-type": "result", "data-component-variant": tone,
-            div { class: format!("result-icon result-icon-{tone}"), aria_hidden: "true", span { class: "material-symbols-outlined", "{icon}" } }
+            div { class: format!("result-icon result-icon-{tone}"), aria_hidden: "true", {Icon(icon, "material-symbols-outlined")} }
             div { class: "result-body",
                 h2 { class: "m-0 font-headline text-title-lg text-light-on-surface", "{title}" }
                 if let Some(description) = description { p { class: "m-0 mt-1 font-body text-body-sm text-light-on-surface-variant", "{description}" } }
@@ -179,7 +180,7 @@ pub fn VerificationBadge(label: String, status: Option<String>) -> Element {
         "rejected" | "error" => "cancel",
         _ => "verified",
     };
-    rsx! { span { class: format!("stitch-verification-badge verification-{status}"), "data-component-id": "verification-badge-default", "data-component-type": "verification-badge", "data-component-variant": status.as_str(), span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" } span { "{label}" } } }
+    rsx! { span { class: format!("stitch-verification-badge verification-{status}"), "data-component-id": "verification-badge-default", "data-component-type": "verification-badge", "data-component-variant": status.as_str(), {Icon(icon, "material-symbols-outlined")} span { "{label}" } } }
 }
 
 /// PricingCard 组件。

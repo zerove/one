@@ -1,5 +1,6 @@
 //! Stitch 原语 — 浮层与结构件域（自 stitch_primitives 拆分，状态由调用方持有）。
 
+use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
 
@@ -98,7 +99,7 @@ pub fn Accordion(
                 disabled: disabled.unwrap_or(false),
                 onclick: move |_| { if !disabled.unwrap_or(false) { ontoggle.call(!open); } },
                 span { "{title}" }
-                span { class: "material-symbols-outlined stitch-accordion-icon", aria_hidden: "true", "expand_more" }
+                {Icon("expand_more", "material-symbols-outlined stitch-accordion-icon")}
             }
             if open {
                 div { class: "stitch-accordion-body", id: body_id.as_str(),
@@ -182,7 +183,7 @@ pub fn Tabs(
                         };
                         if let Some(next_index) = next_index { if next_index < keydown_items_for_row.len() { let value = keydown_items_for_row[next_index].clone(); evt.prevent_default(); onchange.call(value); } }
                     },
-                    if let Some(icon) = icon { span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" } }
+                    if let Some(icon) = icon { {Icon(&icon, "material-symbols-outlined")} }
                     span { class: "stitch-tab-label", "{label}" }
                 }
             }
@@ -290,7 +291,7 @@ pub fn Toast(
     };
     let component_id = format!("toast-{variant}");
     rsx! { div { class: format!("stitch-toast toast-{variant}"), role: if variant == "error" { "alert" } else { "status" }, "data-component-id": component_id, "data-component-type": "toast", "data-component-variant": variant,
-        span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
+        {Icon(icon, "material-symbols-outlined")}
         div { class: "toast-body", if let Some(title) = title { strong { "{title}" } } p { class: "m-0", "{message}" } }
         if let Some(actions) = actions { div { class: "toast-actions", {actions} } }
         if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭通知", onclick: move |evt| onclose.call(evt), "×" } }
@@ -329,7 +330,7 @@ pub fn Alert(
         _ => "bg-light-surface-container-low text-light-on-surface border-light-outline-variant",
     };
     rsx! { div { class: format!("stitch-alert flex items-center justify-between gap-gutter-md border rounded-md px-gutter-md py-gutter-sm {tone_class}"), role: "alert", "data-component-id": component_id, "data-component-type": "alert", "data-component-variant": variant,
-        div { class: "flex items-center gap-gutter-sm min-w-0", span { class: "material-symbols-outlined text-title-md shrink-0", aria_hidden: "true", "{icon}" } div { class: "min-w-0", if let Some(title) = title { strong { "{title}" } } p { class: "m-0 font-body text-body-md", "{message}" } } }
+        div { class: "flex items-center gap-gutter-sm min-w-0", {Icon(icon, "material-symbols-outlined text-title-md shrink-0")} div { class: "min-w-0", if let Some(title) = title { strong { "{title}" } } p { class: "m-0 font-body text-body-md", "{message}" } } }
         if let Some(actions) = actions { div { class: "flex items-center gap-gutter-xs shrink-0", {actions} } }
         if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭提示", onclick: move |evt| onclose.call(evt), "×" } }
     } }
@@ -428,7 +429,7 @@ pub fn ConfirmDialog(
             onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { ontoggle.call(false); } },
             div { class: "flex items-start gap-gutter-sm",
                 div { class: "w-10 h-10 rounded-lg bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0", aria_hidden: "true",
-                    span { class: "material-symbols-outlined text-title-lg", "warning" }
+                    {Icon("warning", "material-symbols-outlined text-title-lg")}
                 }
                 div { class: "flex flex-col gap-1",
                     h3 { class: "font-headline text-title-md text-light-on-surface", "{title}" }

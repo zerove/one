@@ -1,6 +1,7 @@
 //! Stitch 原语 — 导航与布局辅助域（自 stitch_primitives 拆分，状态由调用方持有）。
 
 use super::form::Kbd;
+use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
 use std::collections::BTreeSet;
@@ -119,7 +120,7 @@ pub fn PageHeader(
             div { class: "flex items-start gap-3 min-w-0",
                 if let Some(onback) = onback {
                     button { class: "mt-0.5 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-light-outline-variant text-light-on-surface", r#type: "button", aria_label: "返回上一页", onclick: move |evt| onback.call(evt),
-                        span { class: "material-symbols-outlined text-lg", aria_hidden: "true", "arrow_back" }
+                        {Icon("arrow_back", "material-symbols-outlined text-lg")}
                     }
                 }
                 div { class: "min-w-0",
@@ -395,7 +396,7 @@ pub fn FloatingActionButton(
     let icon = icon.unwrap_or_else(|| "add".to_string());
     rsx! {
         button { class: "stitch-floating-action-button", r#type: "button", aria_label: label.as_str(), title: label.as_str(), onclick: move |evt| onclick.call(evt), "data-component-id": "fab-default", "data-component-type": "floating-action-button", "data-component-variant": "default",
-            span { class: "material-symbols-outlined", aria_hidden: "true", "{icon}" }
+            {Icon(&icon, "material-symbols-outlined")}
         }
     }
 }
@@ -490,7 +491,7 @@ pub fn CopyButton(
             "data-component-type": "copy-button",
             "data-component-variant": if copied { "copied" } else { "default" },
             onclick: move |evt| onclick.call(evt),
-            span { class: "material-symbols-outlined text-title-md", aria_hidden: "true", if copied { "check" } else { "content_copy" } }
+            {Icon(if copied { "check" } else { "content_copy" }, "material-symbols-outlined text-title-md")}
             span { class: "font-label text-label-md", "{shown_label}" }
         }
     }

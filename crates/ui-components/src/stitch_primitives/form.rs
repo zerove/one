@@ -1,6 +1,7 @@
 //! Stitch 原语 — 表单与输入域（自 stitch_primitives 拆分，状态由调用方持有）。
 
 use super::data::Badge;
+use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
 
@@ -62,9 +63,9 @@ pub fn Button(
             "data-component-variant": component_variant,
             onclick: move |event| { if let Some(onclick) = onclick { onclick.call(event); } },
             if variant == "icon" {
-                span { class: "material-symbols-outlined text-title-md", aria_hidden: "true", "{icon}" }
+                {Icon(&icon, "material-symbols-outlined text-title-md")}
             } else if variant == "with-icon" {
-                span { class: "material-symbols-outlined text-title-md", aria_hidden: "true", "{icon}" }
+                {Icon(&icon, "material-symbols-outlined text-title-md")}
                 span { class: "font-label text-label-lg", "{label}" }
             } else {
                 span { class: "font-label text-label-lg", "{label}" }
@@ -147,7 +148,7 @@ pub fn Input(
     rsx! { label { class: rendered_class, r#for: id.as_deref(), "data-component-id": component_id, "data-component-type": "input-field", "data-component-variant": if has_error { "error" } else if disabled { "disabled" } else if readonly { "readonly" } else { "text" },
         span { class: "field-label", "{label}" if required { span { class: "text-light-error", aria_hidden: "true", " *" } } }
         div { class: "input-field-control",
-            if let Some(icon) = icon { span { class: "material-symbols-outlined input-field-icon", aria_hidden: "true", "{icon}" } }
+            if let Some(icon) = icon { {Icon(&icon, "material-symbols-outlined input-field-icon")} }
             input { class: "field-input", id, r#type: input_type.unwrap_or_else(|| "text".to_string()), value: "{value}", placeholder, disabled, readonly, required, aria_invalid: has_error.to_string(), aria_describedby: describedby, oninput: move |evt| oninput.call(evt.value()) }
         }
         if let Some(error) = error.filter(|text| !text.is_empty()) { p { class: "form-field-message field-error text-light-error", id: error_id.as_deref(), role: "alert", "{error}" } } else if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" } }
@@ -608,7 +609,7 @@ pub fn NumberInput(
             "data-component-type": "number-input",
             "data-component-variant": "default",
             button { class: "px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface border-r border-light-outline-variant disabled:opacity-50", r#type: "button", aria_label: "减少数值", disabled: !can_decrement, onclick: move |_| onchange.call(decremented),
-                span { class: "material-symbols-outlined text-title-md", aria_hidden: "true", "remove" }
+                {Icon("remove", "material-symbols-outlined text-title-md")}
             }
             input {
                 r#type: "number",
@@ -621,7 +622,7 @@ pub fn NumberInput(
                 oninput: move |evt| { if let Ok(next) = evt.value().parse::<i64>() { onchange.call(apply_bounds(next, min, max)); } },
             }
             button { class: "px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface border-l border-light-outline-variant disabled:opacity-50", r#type: "button", aria_label: "增加数值", disabled: !can_increment, onclick: move |_| onchange.call(incremented),
-                span { class: "material-symbols-outlined text-title-md", aria_hidden: "true", "add" }
+                {Icon("add", "material-symbols-outlined text-title-md")}
             }
         }
     }
@@ -699,7 +700,7 @@ pub fn Combobox(
                 onfocus: move |_| ontoggle.call(true),
             }
             button { class: "stitch-combobox-toggle", r#type: "button", aria_label: if open { "收起选项" } else { "展开选项" }, onclick: move |_| ontoggle.call(!open),
-                span { class: "material-symbols-outlined", aria_hidden: "true", if open { "expand_less" } else { "expand_more" } }
+                {Icon(if open { "expand_less" } else { "expand_more" }, "material-symbols-outlined")}
             }
             if open {
                 ul { class: "stitch-dropdown-menu", role: "listbox",
@@ -1195,7 +1196,7 @@ pub fn SearchBar(
             "data-component-id": component_id,
             "data-component-type": "search-bar",
             "data-component-variant": data_variant,
-            span { class: "material-symbols-outlined text-light-on-surface-variant text-lg", aria_hidden: "true", "search" }
+            {Icon("search", "material-symbols-outlined text-light-on-surface-variant text-lg")}
             input {
                 r#type: "search",
                 aria_label: "搜索",
@@ -1207,7 +1208,7 @@ pub fn SearchBar(
             kbd { class: "hidden sm:inline px-1.5 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-code text-code-sm text-light-on-surface-variant", "⌘K" }
             if show_clear {
                 button { class: "inline-flex items-center justify-center w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant", r#type: "button", aria_label: "清空搜索", onclick: move |evt| { if let Some(onclear) = onclear { onclear.call(evt); } },
-                    span { class: "material-symbols-outlined text-sm", aria_hidden: "true", "close" }
+                    {Icon("close", "material-symbols-outlined text-sm")}
                 }
             }
         }
@@ -1302,7 +1303,7 @@ pub fn FileUpload(
             }
             if is_dropzone {
                 span { class: "file-upload-dropzone-body",
-                    span { class: "material-symbols-outlined file-upload-dropzone-icon", aria_hidden: "true", "{icon}" }
+                    {Icon(&icon, "material-symbols-outlined file-upload-dropzone-icon")}
                     span { class: "file-upload-dropzone-prompt", "{prompt}" }
                     if let Some(hint) = hint { span { class: "file-upload-dropzone-hint", "{hint}" } }
                 }

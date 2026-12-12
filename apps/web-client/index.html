@@ -8,10 +8,10 @@
 
     <!-- Styles: official Tailwind pipeline (apps/web-client/styles/app.css -> public/app.css via npm run build:css; config in tailwind.config.js migrated verbatim from former inline config). Replaces Play CDN + daisyUI CDN. -->
     <link href="app.css" rel="stylesheet" type="text/css" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet" />
+    <!-- 图标为内联 SVG（ui-components::Icon），字体无关，三端统一，不再加载 Material Symbols 字体 CDN。 -->
     <style>
-      .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
       [data-theme="one"] {
         --p: 0.42 0.16 14; --pc: 1 0 0;
         --s: 0.48 0.13 242; --sc: 1 0 0;
