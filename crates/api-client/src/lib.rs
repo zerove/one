@@ -301,8 +301,10 @@ impl Default for HttpApiClient {
 impl HttpApiClient {
     pub fn new(config: ApiConfig) -> Self {
         // 不跟随重定向：3xx 交给 decode 变成结构化 Status 错误，避免静默掩盖契约错误。
-        // reqwest 的 wasm ClientBuilder 没有 redirect 方法，浏览器 fetch 默认也不跟随
-        // 手工重定向处理之外的跳转，配置仅原生端生效。
+        // wasm 端：reqwest 的 wasm ClientBuilder 不提供 redirect/connect_timeout
+        // 配置（平台限制），`Client::new()` 无法施加 Policy::none，连接错误分类
+        // 也只能按是否超时归类（见 transport_error 的 wasm 版本）；重定向行为由
+        // 平台 fetch 决定，此端不承诺 Policy::none 语义。
         #[cfg(not(target_arch = "wasm32"))]
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -310,7 +312,14 @@ impl HttpApiClient {
             // 判为 TimedOut，与请求超时同形；限时后走 is_connect 归 Transport。
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+            // builder 只用硬编码策略、无用户输入，正常环境不会失败；失败意味着
+            // TLS 后端/系统证书等运行时初始化不可用。此时必须显性失败：若静默
+            // 降级到 Client::new() 会无声丢掉 redirect(Policy::none) 与
+            // connect_timeout，后续请求行为与配置承诺不符且无告警。
+            .expect(
+                "reqwest ClientBuilder (redirect=none, connect_timeout) must build: \
+                 failure means TLS backend/system crypto unavailable at runtime",
+            );
         #[cfg(target_arch = "wasm32")]
         let http = reqwest::Client::new();
         Self {
@@ -974,5 +983,63 @@ mod tests {
     fn auth_timeout_exceeds_global_timeout() {
         assert!(AUTH_TIMEOUT > REQUEST_TIMEOUT);
         assert_eq!(AUTH_TIMEOUT, Duration::from_secs(30));
+    }
+
+    // 回归：HttpApiClient::new 的 builder 配置（redirect=Policy::none +
+    // connect_timeout）必须真实生效。builder 失败改为 expect 显性失败后，
+    // 该路径在正常环境不可单测触发：失败只发生在 TLS 后端/系统证书初始化
+    // 不可用时，无注入点可强制 ClientBuilder::build() 失败，故不假装覆盖
+    // expect 分支；此处覆盖成功路径的配置语义——若有人把 new() 改回默认
+    // Client（跟随重定向/无 connect_timeout），redirect 用例会红。
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn native_client_does_not_follow_redirect() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let server_hits = hits.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                server_hits.fetch_add(1, Ordering::SeqCst);
+                let mut buf = vec![0u8; 4096];
+                let _ = socket.read(&mut buf).await;
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 302 Found\r\nlocation: /api/services\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                    )
+                    .await;
+                let _ = socket.flush().await;
+            }
+        });
+
+        let client = HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")));
+        let error = client.list_services(None, 1, 0).await.unwrap_err();
+        assert_eq!(error.status_code(), Some(302), "got {error:?}");
+        assert!(error.is_redirect(), "got {error:?}");
+        // Policy::none：302 不被跟随，服务器只应收到一次请求。
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        server.abort();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn native_client_connect_refused_classifies_as_transport() {
+        // 取一个空闲端口后立即释放，连接必被拒绝：须归 Transport 而非 Timeout，
+        // 与 connect_timeout 下 is_connect 的分类语义一致。
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let client = HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")));
+        let error = client.list_services(None, 1, 0).await.unwrap_err();
+        assert!(error.is_transport(), "got {error:?}");
+        assert!(!error.is_timeout(), "got {error:?}");
     }
 }
