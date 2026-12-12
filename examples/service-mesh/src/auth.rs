@@ -105,7 +105,7 @@ pub fn LoginForm() -> Element {
                     oninput: move |value: String| password.set(value),
                 }
                 div { class: "login-actions",
-                    button { r#type: "submit", disabled: submitting(),
+                    button { class: "btn-primary", r#type: "submit", disabled: submitting(),
                         if submitting() { "登录中…" } else { "登录" }
                     }
                 }

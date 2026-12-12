@@ -249,10 +249,6 @@ td.payload { max-width: 320px; word-break: break-word; }
 
 /* Reuse Stitch `one (Dioxus)` component styling for baseline `stitch_primitives`. */
 .stitch-card { border: 1px solid var(--outline-variant); border-radius: var(--rounded-md); background: var(--surface-container-lowest); padding: var(--gutter-lg); }
-.stitch-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--gutter-sm); padding: var(--gutter-sm) var(--gutter-md); border-radius: var(--rounded-DEFAULT); border: none; background: var(--primary); color: var(--on-primary); font-family: var(--font-label); font-weight: 500; cursor: pointer; transition: background-color var(--state-change) var(--ease-state-change), transform var(--state-change) var(--ease-state-change); }
-.stitch-button:hover:not(:disabled) { background: var(--primary-container); }
-.stitch-button:active:not(:disabled) { transform: scale(0.99); }
-.stitch-button:disabled { background: var(--surface-container-high); color: var(--on-surface-variant); opacity: 0.6; cursor: not-allowed; }
 
 .stitch-dropdown, .stitch-dropdown-menu-root, .stitch-context-menu { position: relative; display: inline-flex; flex-direction: column; }
 .stitch-dropdown-trigger { display: inline-flex; align-items: center; justify-content: center; gap: var(--gutter-sm); padding: var(--gutter-sm) var(--gutter-md); border-radius: var(--rounded-DEFAULT); border: 1px solid var(--outline-variant); background: var(--surface-container-lowest); color: var(--on-surface); cursor: pointer; }
