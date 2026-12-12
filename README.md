@@ -192,11 +192,13 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 ## 验证
 
 ```bash
-./scripts/test.sh       # fmt + clippy + workspace + demo + new crate tests
+./scripts/test.sh       # fmt 检查 + clippy(-D warnings) + workspace 测试 + demo feature 检查
 ./scripts/e2e.sh        # release server + Web E2E
 ./scripts/build.sh      # server + desktop + web
 ./validate_build.sh     # test + build
 ```
+
+注：`.plan/` 被 `.gitignore` 排除、不入库，仅作本地只读开发契约参考。
 
 ## 支持矩阵
 
