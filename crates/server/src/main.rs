@@ -33,6 +33,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // 鉴权：AUTH_ENABLED=0 关闭，否则开启（默认开启）。
     let auth = AuthConfig::default();
     tracing::info!(auth_enabled = auth.enabled, "auth configuration");
+    if !auth.enabled {
+        tracing::warn!(
+            "AUTH_ENABLED=0: authentication disabled - all requests allowed, including user management endpoints without auth; local development only"
+        );
+    }
     let app = create_router(AppState::with_auth(engine, auth));
     let listener = TcpListener::bind(&bind_address).await?;
 
