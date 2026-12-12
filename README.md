@@ -87,7 +87,7 @@ dx serve --platform web --features demo
 justrust run -p desktop-app --features demo
 ```
 
-只有连接失败、超时这类传输错误才会回退到 Mock 数据；HTTP 错误和 JSON 解析错误仍会显示为错误。
+只有连接失败、超时这类传输错误才会回退到 Mock 数据；HTTP 错误和 JSON 解析错误仍会显示为错误。`api-client` 将超时单独分类为 `ApiError::Timeout`（其余请求默认 5s，`login`/`me` 放宽到 30s 以容纳高负载下的 PBKDF2 校验），连接失败归 `Transport`；状态码错误优先按错误信封 `{error:{code,message}}` 解析，无信封时按状态码回退默认 code。
 
 ### Web E2E
 
@@ -97,6 +97,32 @@ justrust run -p desktop-app --features demo
 ```
 
 E2E 会启动 release 后端（`127.0.0.1:3000`）和静态 Web 服务（`127.0.0.1:9099`，SPA `/login` fallback）；`scripts/e2e.sh` 导出 `AUTH_ENABLED=0` + `SEED_ADMIN_USERNAME=admin` + `SEED_ADMIN_PASSWORD=admin-password`。
+
+## CLI 客户端（`one`）
+
+`crates/cli` 提供 `one` 命令：本地脚手架子命令经 `api` 模块接真实后端，与 Web/桌面共用 `api-client`。
+
+后端命令组（全局旗标 `--api-base <url>` / `--json` 放在子命令之前）：
+
+```bash
+one login <username> [--password <pw>]   # 登录；密码也可经 ONE_PASSWORD 传入
+one logout                             # 登出并删除本地 token
+one me                                 # 查看当前用户
+one users|services|tickets|resources ...  # 用户/服务/工单/资源管理
+one sync <instances>                   # 工作区同步计数（POST /api/workspace/sync）
+```
+
+凭据存储与前端相互独立：`login` 成功后 token 写入 `~/.config/one/token`（XDG_CONFIG_HOME 优先，权限 `0600`），明文密码永不写盘；`ONE_TOKEN` 环境变量可覆盖文件 token。前端（service-mesh）则经 `platform` 将 token 存入 `app.session`。
+
+本地命令：`one new`（见下）、`one add <primitive>`、`one dev`/`one build`（转发 cargo）、`one help`。完整用法见 `one help`。
+
+## 用 `one new` 创建项目
+
+```bash
+one new <crate-name> [--platform desktop,mobile,web] [--db sqlite|postgres|none] [--client-only] [--template fullstack]
+```
+
+默认模式为 `fullstack` 模板 + `sqlite`：非 `--client-only` 且 `--db sqlite` 时生成真实 Axum + SQLite 后端（`server` feature 包含 dioxus server、axum、tokio、rusqlite；fullstack 主体含 NotesPanel 与双入口）。`--db postgres` 目前仅提示、尚未自动生成服务端；`--db none` 或 `--client-only` 生成纯前端。模板可选 `fullstack|basic|desktop|mobile|web|commerce|ai-knowledge|saas-console|iot-monitor`。生成物包含 `[package.metadata.one]` 配置块。
 
 ## 运行时 API 配置
 
@@ -114,7 +140,7 @@ Native 应用使用：
 API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 ```
 
-桌面/移动的存储能力默认为进程级文件存储（macOS/Linux）或 localStorage（Web）；移动端当前主要用于入口/验证。
+桌面/移动的存储能力默认经 `platform::NativePlatform` 落盘文件（macOS/Linux）或 localStorage（Web）；移动端当前主要用于入口/验证。
 
 ## API
 
@@ -206,9 +232,15 @@ apps/
   mobile-app/       移动入口（当前主要验证入口）
 crates/
   api-client/       纯 Rust HTTP 客户端
+  api-server/       Axum API 服务端
   app-state/        分页状态与加载状态
   app-shell/        Dioxus 通用布局、导航、通知、Table/Pager
+  cli/              `one` 命令行（脚手架 + 后端命令组）
+  core-engine/      业务校验与状态流转
   platform/         Web/Native 平台能力
+  server/           服务端启动入口（bin）
+  shared-types/     跨端契约类型
+  storage-db/       SQLite 持久化
   ui-components/    展示组件
 examples/
   service-mesh/     Service Mesh 示例（可删除）
@@ -216,6 +248,11 @@ scripts/
   test.sh
   e2e.sh
   build.sh
+  adg-check.sh
+  adg_baseline.py
+  clean-example.sh
+  audit-footprint.sh
 .github/workflows/
   ci.yml
+  adg.yml
 ```

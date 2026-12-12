@@ -61,7 +61,7 @@ PYTHONPATH="$HOME/dev/ai_developer_growth${PYTHONPATH:+:$PYTHONPATH}" \
 
 ## 分批清理已有 findings
 
-当前 `ui-components` baseline 包含既有 findings。建议按批次降低数量：
+当前 `ui-components` baseline 共 **29 条** findings（2026-12-10 的 `1c920e1` 已将 clone findings 从 217 收敛到 29：stitch 原语事件回调改 `Rc<str>`/`Rc<…>` 共享捕获、冗余 clone 改借用）。剩余 29 条为 Rc 引用计数 clone（共享语义本身）与测试记录器 clone，均为必要花费；后续以防止新增为主，不再以降低计数为目标。CI 入口为独立的 `.github/workflows/adg.yml`（sparse-checkout ADG 规则源并设 `ADG_RULES_DIR`，运行 `bash scripts/adg-check.sh crates/ui-components`）。
 
 1. `rs-unwrap` / `common-*` ERROR：直接修，不进 baseline；
 2. `rs-clone-overuse` / `rs-clone-abuse`：先看热路径，改借用 / `Cow` /
@@ -69,5 +69,4 @@ PYTHONPATH="$HOME/dev/ai_developer_growth${PYTHONPATH:+:$PYTHONPATH}" \
 3. `rs-missing-doc-comments`：公开 API 逐条补中文文档；
 4. `rs-missing-error-context`：错误返回补 `map_err` / `.context`；
 5. `render_contract` 测试中常见 clone / `?` findings：保持测试可读也可降；
-6. 修完一批后运行 `scripts/test.sh`、`adg check` 和 baseline diff，
-   只在确认数量减少后更新 baseline。
+如后续确有新的真实修复使计数再下降，再按上面 1-5 步人工确认后更新 baseline（运行 `scripts/test.sh`、`adg check` 和 baseline diff，只在确认数量减少后更新）；日常只跑检查、拒绝新增。

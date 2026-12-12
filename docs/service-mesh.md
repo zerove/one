@@ -69,6 +69,31 @@ PATCH /api/tickets/{ticket_id}
 
 重复提交当前状态是幂等的；非法流转返回 `409`；不存在返回 `404`。
 
+## 资源
+
+```http
+GET    /api/resources?kind=order&limit=20&offset=0
+POST   /api/resources
+GET    /api/resources/{resource_id}
+DELETE /api/resources/{resource_id}
+```
+
+`GenericResource` 字段：`id`（≤64 字符）、`kind`（选择实体类型，≤64 字符，例如 `user`/`order`/`article`）、`data`（任意 JSON 负载，序列化后 ≤65536 字符）、`created_at`、`updated_at`。
+
+`UpsertResourceRequest`：`{ id, kind, data }`。
+
+- `POST /api/resources` 按 `id` 创建或替换，返回 `200 OK` 并带 `Location: /api/resources/{id}`。
+- `GET /api/resources/{resource_id}` 不存在返回 `404`；`DELETE` 返回 `204`，不存在返回 `404`。
+- 列表支持 `kind` 过滤与 `limit`/`offset` 分页，返回 `Page<GenericResource>`。
+
+## 工作区同步
+
+```http
+POST /api/workspace/sync
+```
+
+请求体 `SyncCountRequest`：`{ "instances": <u32> }`。服务端将 `{ "instances": N }` 以固定 id `workspace-sync`、kind `workspace` upsert 到 `generic_resources`，并返回已同步实例数 `N`（裸 `u32` JSON）。写操作同样受鉴权约束（`can_write`）。
+
 ## 认证与用户管理
 
 ### 鉴权配置
