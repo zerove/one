@@ -8,7 +8,7 @@ rust-version.workspace = true
 [dependencies]
 service-mesh = { path = "../../examples/service-mesh" }
 platform = { path = "../../crates/platform" }
-dioxus = { version = "0.7", features = ["desktop"] }
+dioxus = { version = "0.7", default-features = false, features = ["desktop", "minimal"] }
 
 [features]
 default = []
