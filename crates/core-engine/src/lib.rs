@@ -10,7 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use storage_db::{Database, StorageError};
 
 mod auth;
-pub use auth::{hash_password, hash_password_with_iterations, verify_password};
+pub use auth::{
+    hash_password, hash_password_with_iterations, verify_password, DUMMY_PASSWORD_HASH,
+};
 
 const MAX_ID_CHARS: usize = 64;
 const MAX_NAME_CHARS: usize = 120;
@@ -186,7 +188,12 @@ impl CoreEngine {
 
         let (user, password_hash) = match found {
             Some(pair) => pair,
-            None => return Err(invalid()),
+            None => {
+                // 防枚举：用户不存在时对常量 dummy 哈希跑一次完整 PBKDF2
+                // 校验，使响应耗时与真实账号密码错误一致，再统一报错。
+                let _ = verify_password(&request.password, DUMMY_PASSWORD_HASH);
+                return Err(invalid());
+            }
         };
         if !verify_password(&request.password, &password_hash) {
             return Err(invalid());

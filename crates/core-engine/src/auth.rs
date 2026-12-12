@@ -16,6 +16,12 @@ pub const PBKDF2_ITERATIONS: u32 = 120_000;
 pub const PASSWORD_HASH_SCHEME: &str = "pbkdf2-sha256";
 /// 盐长度（字节），来自 `Uuid::new_v4()`。
 const SALT_LEN: usize = 16;
+
+/// 登录防枚举的常量 dummy 哈希：用户不存在时对其密码跑一次完整
+/// PBKDF2 校验（120_000 迭代，与真实账号同成本），匀化响应时序，
+/// 避免攻击者以耗时区分用户名是否存在。盐与摘要均为固定占位值，
+/// 不对应任何真实密码；合法格式 `pbkdf2-sha256$120000$<32 hex>$<64 hex>`。
+pub const DUMMY_PASSWORD_HASH: &str = "pbkdf2-sha256$120000$00000000000000000000000000000000$0000000000000000000000000000000000000000000000000000000000000000";
 /// SHA-256 输出长度（字节）。
 const HASH_LEN: usize = 32;
 /// HMAC 块大小（SHA-256 为 64 字节）。
@@ -231,6 +237,20 @@ mod tests {
         assert_ne!(a, b, "每次哈希应使用随机盐");
         assert!(verify_password("same-password-1", &a));
         assert!(verify_password("same-password-1", &b));
+    }
+
+    #[test]
+    fn dummy_hash_is_valid_120k_and_never_matches() {
+        // dummy 哈希须为合法编码且迭代数与生产一致，否则 verify 会提前
+        // 返回 false 使匀时失效；且任意密码都不得与占位摘要匹配。
+        let mut parts = DUMMY_PASSWORD_HASH.split('$');
+        assert_eq!(parts.next(), Some(PASSWORD_HASH_SCHEME));
+        assert_eq!(parts.next(), Some("120000"));
+        assert_eq!(parts.next().unwrap().len(), SALT_LEN * 2);
+        assert_eq!(parts.next().unwrap().len(), HASH_LEN * 2);
+        assert!(parts.next().is_none());
+        assert!(!verify_password("password123", DUMMY_PASSWORD_HASH));
+        assert!(!verify_password("", DUMMY_PASSWORD_HASH));
     }
 
     #[test]
