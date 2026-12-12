@@ -1114,14 +1114,14 @@ pub fn EnvEditor(
     // 每行三个 handler 都需要整表快照：共享一份 `Rc<[(String,String)]>`，
     // 点击时才 `to_vec()` 物化（每行由 3 份深拷贝降为 1 份引用计数）。
     let shared_items: std::rc::Rc<[(String, String)]> = items.into_boxed_slice().into();
-    let add_items = shared_items.clone();
+    let rows = rsx! { {shared_items.iter().enumerate().map(|(index, (key, value))| { let items_for_key = shared_items.clone(); let items_for_value = shared_items.clone(); let items_for_remove = shared_items.clone(); rsx! { div { class: "env-editor-row", key: "{index}",
+        input { class: "field-input mono", value: key, placeholder: "KEY", aria_label: "环境变量名", oninput: move |evt| { let mut next = items_for_key.to_vec(); next[index].0 = evt.value(); onchange.call(next); } }
+        input { class: "field-input mono", value: value, placeholder: "value", aria_label: "环境变量值", oninput: move |evt| { let mut next = items_for_value.to_vec(); next[index].1 = evt.value(); onchange.call(next); } }
+        button { r#type: "button", aria_label: "删除环境变量", onclick: move |_| { let mut next = items_for_remove.to_vec(); if index < next.len() { next.remove(index); } onchange.call(next); }, "×" }
+    } } })} };
     rsx! { section { class: "stitch-env-editor", aria_label: "环境变量", "data-component-id": "env-editor-default", "data-component-type": "env-editor", "data-component-variant": "default",
-        {shared_items.iter().enumerate().map(|(index, (key, value))| { let items_for_key = shared_items.clone(); let items_for_value = shared_items.clone(); let items_for_remove = shared_items.clone(); rsx! { div { class: "env-editor-row", key: "{index}",
-            input { class: "field-input mono", value: key, placeholder: "KEY", aria_label: "环境变量名", oninput: move |evt| { let mut next = items_for_key.to_vec(); next[index].0 = evt.value(); onchange.call(next); } }
-            input { class: "field-input mono", value: value, placeholder: "value", aria_label: "环境变量值", oninput: move |evt| { let mut next = items_for_value.to_vec(); next[index].1 = evt.value(); onchange.call(next); } }
-            button { r#type: "button", aria_label: "删除环境变量", onclick: move |_| { let mut next = items_for_remove.to_vec(); if index < next.len() { next.remove(index); } onchange.call(next); }, "×" }
-        } } })}
-        button { class: "btn-outline", r#type: "button", onclick: move |_| { let mut next = add_items.to_vec(); next.push((String::new(), String::new())); onchange.call(next); }, "添加变量" }
+        {rows}
+        button { class: "btn-outline", r#type: "button", onclick: move |_| { let mut next = shared_items.to_vec(); next.push((String::new(), String::new())); onchange.call(next); }, "添加变量" }
     } }
 }
 
