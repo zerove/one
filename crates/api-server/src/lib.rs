@@ -1520,17 +1520,13 @@ mod tests {
         // 完成序断言：读请求先完成（futures::future::select 语义用 join 前的
         // is_finished 检查代替额外依赖——tokio JoinHandle 无 select 宏时用
         // tokio::select! 即可，仍是完成事件驱动而非计时）。
+        let mut read_task = read_task;
+        let mut login_task = login_task;
         tokio::select! {
-            r = &mut {
-                let t = read_task;
-                Box::pin(async move { t.await })
-            } => {
+            r = &mut read_task => {
                 assert_eq!(r.unwrap(), StatusCode::OK, "读端点应先于慢登录完成");
             }
-            r = &mut {
-                let t = login_task;
-                Box::pin(async move { t.await })
-            } => {
+            r = &mut login_task => {
                 panic!("慢登录不应先于读端点完成（疑似仍持全局引擎锁执行 PBKDF2）: {r:?}");
             }
         }
