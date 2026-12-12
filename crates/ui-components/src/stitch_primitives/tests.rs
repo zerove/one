@@ -142,8 +142,12 @@ mod primitive_tests {
     fn icon_paths_cover_supported_names() {
         // 名单与路径表必须一一对应，未知名走空回退（不显示英文原文）。
         for name in SUPPORTED_ICONS {
-            let path = icon_path(name).unwrap_or_else(|| panic!("图标 {name} 缺少 path"));
-            assert!(path.starts_with(['M', 'm']), "图标 {name} path 异常");
+            let path = icon_path(name);
+            assert!(path.is_some(), "图标 {name} 缺少 path");
+            assert!(
+                path.unwrap().starts_with(['M', 'm']),
+                "图标 {name} path 异常"
+            );
         }
         assert_eq!(SUPPORTED_ICONS.len(), 26);
         assert!(icon_path("not_a_real_icon").is_none());
