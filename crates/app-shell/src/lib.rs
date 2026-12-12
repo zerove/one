@@ -360,6 +360,8 @@ td.payload { max-width: 320px; word-break: break-word; }
 .mini p { margin: 0; font-size: 12px; color: var(--on-surface-variant); }
 .btn-outline { border: 1px solid var(--outline-variant); background: transparent; color: var(--on-surface); border-radius: var(--rounded-btn); padding: 8px 12px; cursor: pointer; }
 .btn-ghost { border: none; background: transparent; color: var(--on-surface-variant); cursor: pointer; padding: 8px; }
+.btn-icon { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.btn-primary:disabled, .btn-outline:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /* Theme presets + light/dark + responsive tablet */
 [data-theme="one"], [data-theme="one-ocean"], [data-theme="one-forest"] {

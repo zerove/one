@@ -14,14 +14,28 @@ mod primitive_tests {
     use super::super::nav::{pagination_items, wrapping_index};
 
     #[test]
-    fn button_variants_map_to_stitch_classes_and_disabled() {
-        assert!(button_variant_class("primary", false).contains("bg-light-primary"));
-        assert!(
-            button_variant_class("secondary", false).contains("bg-light-surface-container-lowest")
-        );
-        assert!(button_variant_class("icon", false).contains("w-9 h-9"));
-        assert!(button_variant_class("with-icon", false).contains("bg-light-secondary"));
-        assert!(button_variant_class("primary", true).contains("cursor-not-allowed"));
+    fn button_variants_map_to_cross_platform_btn_classes() {
+        // 跨端契约：共享 Button 输出 app-shell BASE_CSS 定义的 btn-* 类（三端同效），
+        // 不再输出 web-only 的 Tailwind 生成类。BASE_CSS 中必须存在对应选择器：
+        // .btn-primary / .btn-outline（app-shell lib.rs）与 .btn-icon（同文件新增）。
+        assert_eq!(button_variant_class("primary", false), "btn-primary");
+        assert_eq!(button_variant_class("secondary", false), "btn-outline");
+        assert_eq!(button_variant_class("icon", false), "btn-outline btn-icon");
+        assert_eq!(button_variant_class("with-icon", false), "btn-primary");
+        // disabled 保留对应 variant 类（弱化由 BASE_CSS :disabled 规则承担），不产出灰底组合类。
+        assert_eq!(button_variant_class("primary", true), "btn-primary");
+        assert_eq!(button_variant_class("secondary", true), "btn-outline");
+        assert_eq!(button_variant_class("icon", true), "btn-outline btn-icon");
+        assert_eq!(button_variant_class("with-icon", true), "btn-primary");
+        // 契约名锁定：输出类只能是 BASE_CSS 已定义的 btn-* 集合，不得出现 Tailwind 类或未定义占位类。
+        for variant in ["primary", "secondary", "icon", "with-icon"] {
+            for class in button_variant_class(variant, false).split_whitespace() {
+                assert!(
+                    matches!(class, "btn-primary" | "btn-outline" | "btn-icon"),
+                    "variant {variant} 输出未在 BASE_CSS 定义的类 {class}"
+                );
+            }
+        }
     }
 
     #[test]

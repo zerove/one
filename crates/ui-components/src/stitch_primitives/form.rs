@@ -63,26 +63,27 @@ pub fn Button(
             "data-component-variant": component_variant,
             onclick: move |event| { if let Some(onclick) = onclick { onclick.call(event); } },
             if variant == "icon" {
-                {Icon(&icon, "material-symbols-outlined text-title-md")}
+                {Icon(&icon, "material-symbols-outlined")}
             } else if variant == "with-icon" {
-                {Icon(&icon, "material-symbols-outlined text-title-md")}
-                span { class: "font-label text-label-lg", "{label}" }
+                {Icon(&icon, "material-symbols-outlined")}
+                span { "{label}" }
             } else {
-                span { class: "font-label text-label-lg", "{label}" }
+                span { "{label}" }
             }
         }
     }
 }
 
-pub(crate) fn button_variant_class(variant: &str, disabled: bool) -> &'static str {
-    if disabled {
-        return "inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface-container-high text-light-on-surface-variant opacity-60 cursor-not-allowed";
-    }
+/// 跨端按钮契约：输出 app-shell BASE_CSS 定义的 `btn-*` 类（原生端与 web 同效），
+/// 不输出 Tailwind 生成类。variant 映射：primary/with-icon → `btn-primary`，
+/// secondary → `btn-outline`，icon → `btn-outline btn-icon`；disabled 时保留对应
+/// variant 类，弱化由 BASE_CSS 的 `:disabled` 规则承担（不新增占位类）。
+pub(crate) fn button_variant_class(variant: &str, _disabled: bool) -> &'static str {
     match variant {
-        "secondary" => "inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary",
-        "icon" => "inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary",
-        "with-icon" => "inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-secondary text-light-on-secondary hover:opacity-95 transition-opacity duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-secondary",
-        _ => "inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container active:scale-[0.99] transition-colors duration-state-change ease-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary",
+        "secondary" => "btn-outline",
+        "icon" => "btn-outline btn-icon",
+        "with-icon" => "btn-primary",
+        _ => "btn-primary",
     }
 }
 
