@@ -9,8 +9,8 @@ use dioxus::core::{
 use dioxus::prelude::*;
 use shared_types::{Role, ServiceStatus, TicketStatus};
 use ui_components::{
-    Card, EmptyState, Field, Notice, PasswordStrength, QrCode, RoleBadge, Spinner, StatusBadge,
-    TicketStatusBadge,
+    BrandMark, Card, EmptyState, Field, Notice, PasswordStrength, QrCode, RoleBadge, Spinner,
+    StatusBadge, TicketStatusBadge,
 };
 
 #[derive(Default)]
@@ -121,6 +121,12 @@ fn render_notice_error() -> Element {
 fn render_notice_info() -> Element {
     rsx! { Notice { message: "提示".to_string(), detail: String::new(), is_error: false } }
 }
+fn render_brand_mark() -> Element {
+    rsx! { BrandMark { brand: "one".to_string(), children: rsx! { span { class: "badge", "v1" } } } }
+}
+fn render_brand_mark_no_badge() -> Element {
+    rsx! { BrandMark { brand: "one".to_string(), children: rsx! {} } }
+}
 
 // ---- 契约断言 ---------------------------------------------------------------
 
@@ -152,6 +158,29 @@ fn contract_component_class_names() {
     assert!(has_class(&status, "badge-healthy"), "StatusBadge");
     let ticket = rendered_classes(render_ticket_status_badge);
     assert!(has_class(&ticket, "badge-open"), "TicketStatusBadge");
+}
+
+#[test]
+fn brand_mark_renders_wordmark_and_optional_badge() {
+    let with_badge = rendered_classes(render_brand_mark);
+    assert!(
+        has_class(&with_badge, "wb-brand"),
+        "BrandMark 缺少 `wb-brand`"
+    );
+    assert!(
+        has_class(&with_badge, "wb-logo"),
+        "BrandMark 缺少 `wb-logo`"
+    );
+    assert!(has_class(&with_badge, "badge"), "BrandMark 尾随徽章未渲染");
+    let without = rendered_classes(render_brand_mark_no_badge);
+    assert!(
+        has_class(&without, "wb-brand"),
+        "无徽章 BrandMark 缺少 `wb-brand`"
+    );
+    assert!(
+        !has_class(&without, "badge"),
+        "无徽章 BrandMark 不应渲染徽章"
+    );
 }
 
 #[test]

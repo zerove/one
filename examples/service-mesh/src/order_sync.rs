@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use ui_components::{Badge, CommandPalette, ServerAction};
+use ui_components::{Badge, BrandMark, CommandPalette, ServerAction};
 
 /// `one 全栈业务样板间 · 订单与同步`（desktop + tablet 768 + mobile responsive）。
 /// 本地 sample 数据；不假装已接入订单 / WAL / SSE / 支付 / 快递后端。
@@ -70,7 +70,7 @@ pub fn OrderAndSync() -> Element {
                 if key == "k" && (modifiers.contains(dioxus::html::Modifiers::CONTROL) || modifiers.contains(dioxus::html::Modifiers::META)) { evt.prevent_default(); palette_open.set(true); }
             },
             header { class: "order-header",
-                div { class: "wb-brand", span { class: "wb-logo", "CloudStore 履约台" } Badge { label: "one-commerce".to_string() } }
+                BrandMark { brand: "CloudStore 履约台".to_string(), children: rsx! { Badge { label: "one-commerce".to_string() } } }
                 div { class: "order-header-actions",
                     span { class: "badge", id: "sc-sync-pill", "{sync_status}" }
                     button { id: "sc-cmdk-btn", class: "btn-outline", r#type: "button", onclick: move |_| palette_open.set(true), "快速检索 ⌘K" }

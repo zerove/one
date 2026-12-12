@@ -20,7 +20,7 @@ use dioxus::prelude::*;
 use platform::{Platform, PlatformHandle};
 use services::ServicesPage;
 use tickets::TicketsPage;
-use ui_components::RoleBadge;
+use ui_components::{RoleBadge, Spinner};
 
 use app_state::Session;
 
@@ -95,13 +95,22 @@ fn RequireAuth(children: Element) -> Element {
     let restored = use_context::<RestoreReady>().0;
     let navigator = use_navigator();
     if !*restored.read() {
-        return rsx! { div { class: "loading", "加载中…" } };
+        return rsx! { Spinner { label: "加载中…".to_string() } };
     }
     if !session.read().is_signed_in() {
         navigator.replace(Route::Login {});
         return rsx! {};
     }
     children
+}
+
+/// 导航链接样式：当前路由命中时加 `active`。
+fn nav_class(active: bool) -> &'static str {
+    if active {
+        "nav-link active"
+    } else {
+        "nav-link"
+    }
 }
 
 #[component]
@@ -112,56 +121,16 @@ fn AppNav() -> Element {
     let platform = use_context::<PlatformHandle>();
     let navigator = use_navigator();
 
-    let services_class = if matches!(route, Route::Services {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let tickets_class = if matches!(route, Route::Tickets {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let scaffold_class = if matches!(route, Route::Scaffold {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let orders_class = if matches!(route, Route::OrderAndSyncRoute {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let templates_class = if matches!(route, Route::Templates {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let portal_class = if matches!(route, Route::Portal {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let docs_class = if matches!(route, Route::Docs {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let playground_class = if matches!(route, Route::Playground {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let diagnostics_class = if matches!(route, Route::Diagnostics {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
-    let workbench_class = if matches!(route, Route::WorkbenchPage {}) {
-        "nav-link active"
-    } else {
-        "nav-link"
-    };
+    let services_class = nav_class(matches!(route, Route::Services {}));
+    let tickets_class = nav_class(matches!(route, Route::Tickets {}));
+    let scaffold_class = nav_class(matches!(route, Route::Scaffold {}));
+    let orders_class = nav_class(matches!(route, Route::OrderAndSyncRoute {}));
+    let templates_class = nav_class(matches!(route, Route::Templates {}));
+    let portal_class = nav_class(matches!(route, Route::Portal {}));
+    let docs_class = nav_class(matches!(route, Route::Docs {}));
+    let playground_class = nav_class(matches!(route, Route::Playground {}));
+    let diagnostics_class = nav_class(matches!(route, Route::Diagnostics {}));
+    let workbench_class = nav_class(matches!(route, Route::WorkbenchPage {}));
 
     let session_snapshot = session.read().clone();
     let username = session_snapshot.user.username.clone();

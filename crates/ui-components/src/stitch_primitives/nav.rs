@@ -158,6 +158,17 @@ pub fn Sidebar(
     }
 }
 
+/// 品牌字标：全站唯一字标结构（`wb-brand > wb-logo`），文案由调用方传入。
+/// `children` 为字标后的尾随徽章（可选，空 Element 表示无尾随内容），
+/// 渲染时与字标同行（`.wb-brand` 为 flex 布局）。
+/// 样式只定义在 app-shell 的 BASE_CSS（`.wb-brand`/`.wb-logo`），此处不带样式。
+#[component]
+pub fn BrandMark(brand: String, children: Element) -> Element {
+    rsx! {
+        span { class: "wb-brand", span { class: "wb-logo", "{brand}" } {children} }
+    }
+}
+
 /// Navbar 组件。
 #[component]
 pub fn Navbar(
@@ -169,7 +180,7 @@ pub fn Navbar(
 ) -> Element {
     rsx! {
         nav { class: "stitch-navbar", aria_label: "主导航", "data-component-id": "navbar-default", "data-component-type": "navbar", "data-component-variant": "default",
-            span { class: "wb-brand", span { class: "wb-logo", "{brand}" } }
+            BrandMark { brand, children: rsx! {} }
             div { class: "navbar-items",
                 {items.iter().map(|item| {
                     let value = shared_str(item);

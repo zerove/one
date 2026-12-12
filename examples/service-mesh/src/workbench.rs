@@ -1,5 +1,6 @@
 use api_client::HttpApiClient;
 use dioxus::prelude::*;
+use ui_components::BrandMark;
 
 /// 全栈工作台（one 全栈工作台 · Stitch one-dark 三栏布局）。
 #[component]
@@ -58,10 +59,7 @@ pub fn Workbench() -> Element {
     rsx! {
         div { class: "wb-root",
             header { class: "wb-top",
-                div { class: "wb-brand",
-                    span { class: "wb-logo", "one" }
-                    span { class: "badge", "v0.6.2" }
-                }
+                BrandMark { brand: "one".to_string(), children: rsx! { span { class: "badge", "v0.6.2" } } }
                 nav { class: "wb-nav",
                     a { class: "wb-link active", href: "/workbench", "能力中心" }
                     a { class: "wb-link", href: "/docs", "组件库" }
