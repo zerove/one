@@ -2,6 +2,7 @@
 // 理由：ADG 把本文件中的 SQL DDL 文本（CREATE TABLE / REFERENCES ... ON DELETE CASCADE）
 // 误判为容器编排与文件句柄代码，属已确认误报，整份文件豁免这两条规则。
 use rusqlite::{params, types::Value, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
 use shared_types::{
     GenericResource, Page, Role, ServiceItem, ServiceStatus, ServiceTicket, TicketStatus,
     UpsertResourceRequest, User,
@@ -126,6 +127,24 @@ const MIGRATIONS: &[(i64, &str)] = &[
         );
         CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens (user_id);
         CREATE INDEX IF NOT EXISTS idx_api_tokens_expiry ON api_tokens (expires_at);
+        ",
+    ),
+    (
+        // token 列改存 SHA-256 摘要（见 token_digest）：重建表搬迁，摘要
+        // 无法反解旧明文，故存量会话全部失效，用户需重新登录。
+        7,
+        "
+        CREATE TABLE api_tokens_new (
+            token TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES app_users (id) ON UPDATE CASCADE ON DELETE CASCADE
+        );
+        DROP TABLE api_tokens;
+        ALTER TABLE api_tokens_new RENAME TO api_tokens;
+        CREATE INDEX idx_api_tokens_user ON api_tokens (user_id);
+        CREATE INDEX idx_api_tokens_expiry ON api_tokens (expires_at);
         ",
     ),
 ];
@@ -481,7 +500,7 @@ impl Database {
         self.conn.execute(
             "INSERT INTO api_tokens (token, user_id, expires_at, created_at) \
              VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-            params![token, user_id, expires_at],
+            params![token_digest(token), user_id, expires_at],
         )?;
         Ok(())
     }
@@ -494,7 +513,7 @@ impl Database {
                 "SELECT app_users.id, app_users.username, app_users.role, app_users.created_at, api_tokens.expires_at \
                  FROM api_tokens JOIN app_users ON app_users.id = api_tokens.user_id \
                  WHERE api_tokens.token = ?1",
-                params![token],
+                params![token_digest(token)],
                 map_user_hash_row,
             )
             .optional()?;
@@ -508,9 +527,10 @@ impl Database {
     /// `&self` 版本的令牌删除：`rusqlite` 的 `execute` 仅需 `&Connection`，
     /// 供 `authenticate(&self)` 在过期时顺手删除令牌。
     pub fn delete_token_shared(&self, token: &str) -> Result<bool> {
-        let deleted = self
-            .conn
-            .execute("DELETE FROM api_tokens WHERE token = ?1", params![token])?;
+        let deleted = self.conn.execute(
+            "DELETE FROM api_tokens WHERE token = ?1",
+            params![token_digest(token)],
+        )?;
         Ok(deleted > 0)
     }
 
@@ -707,6 +727,19 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// 令牌摘要：`api_tokens.token` 只落 SHA-256(token) 的小写 hex，
+/// 数据库泄漏不直接给出可重放的明文令牌。校验时对传入令牌同样
+/// 先摘要再等值查询。
+fn token_digest(token: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(token.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn map_service_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ServiceRow> {
@@ -981,7 +1014,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
 
         let tickets: i64 = database
             .conn
@@ -1020,7 +1053,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
 
         let tickets: i64 = database
             .conn
@@ -1085,7 +1118,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
 
         let columns: Vec<String> = database
             .conn
@@ -1222,7 +1255,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         let has_users_after: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='app_users'",
@@ -1275,6 +1308,81 @@ mod tests {
         assert_eq!(removed, 1);
         assert!(database.get_token_user("t-dead").unwrap().is_none());
         assert!(database.get_token_user("t-live").unwrap().is_some());
+    }
+
+    #[test]
+    fn token_stored_as_digest_not_plaintext() {
+        let mut database = Database::new(":memory:").unwrap();
+        database
+            .upsert_user(&sample_user("u1", "alice"), "hash")
+            .unwrap();
+        database
+            .insert_token("secret-token", "u1", "2999-01-01T00:00:00.000Z")
+            .unwrap();
+
+        // 落盘的是 SHA-256 摘要而非明文：明文不可直接查到，摘要可查到。
+        let plaintext_rows: i64 = database
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM api_tokens WHERE token = 'secret-token'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(plaintext_rows, 0);
+        let digest_rows: i64 = database
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM api_tokens WHERE token = ?1",
+                [token_digest("secret-token")],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(digest_rows, 1);
+        // 明文往返仍成立：按明文查询/登出走摘要比对。
+        assert!(database.get_token_user("secret-token").unwrap().is_some());
+        assert!(database.delete_token("secret-token").unwrap());
+        assert!(database.get_token_user("secret-token").unwrap().is_none());
+    }
+
+    #[test]
+    fn migration_6_to_7_drops_existing_tokens() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app_users (
+                 id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                 password_hash TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL
+             );
+             CREATE TABLE api_tokens (
+                 token TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+                 expires_at TEXT NOT NULL, created_at TEXT NOT NULL,
+                 FOREIGN KEY (user_id) REFERENCES app_users (id) ON UPDATE CASCADE ON DELETE CASCADE
+             );
+             PRAGMA user_version = 6;",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO app_users (id, username, password_hash, role, created_at) \
+             VALUES ('u1', 'alice', 'hash', 'viewer', '2026-01-01T00:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO api_tokens (token, user_id, expires_at, created_at) \
+             VALUES ('old-plaintext', 'u1', '2999-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 7);
+        // 存量明文令牌不搬迁（摘要无法反解）：表清空，用户须重新登录。
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM api_tokens", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
     }
 
     #[test]
