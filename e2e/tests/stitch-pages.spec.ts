@@ -291,3 +291,95 @@ test('Signature clears painted canvas and emits onclear', async ({ page }) => {
   expect(await readPixel()).toEqual([0, 0, 0, 0]);
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Signature onclear');
 });
+
+test('Alert Toast Badge tone variant contracts on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+
+  // Alert: overlay.rs Alert variant mapping default->info; playground alert + alert variants.
+  // alert-info has two instances (default + explicit info): use first()/filter, no unique assertion.
+  const alertSuccess = page.locator('[data-component-id="alert-success"]');
+  await expect(alertSuccess).toHaveAttribute('data-component-variant', 'success');
+  await expect(alertSuccess).toHaveAttribute('data-component-type', 'alert');
+  await expect(alertSuccess).toHaveAttribute('role', 'alert');
+  await expect(alertSuccess).toContainText('全端构建通过。');
+  await expect(page.locator('[data-component-id="alert-error"]')).toContainText('编译失败。');
+  await expect(page.locator('[data-component-id="alert-warning"]')).toContainText('未配置生产数据库。');
+  await expect(page.locator('[data-component-id="alert-info"]').first()).toContainText('注意');
+
+  // Toast: overlay.rs error->role=alert else role=status; playground toast + variants.
+  // toast-default has two instances: do not assert uniqueness.
+  const toastSuccess = page.locator('[data-component-id="toast-success"]');
+  await expect(toastSuccess).toHaveAttribute('data-component-variant', 'success');
+  await expect(toastSuccess).toHaveAttribute('role', 'status');
+  await expect(toastSuccess).toContainText('已保存。');
+  const toastError = page.locator('[data-component-id="toast-error"]');
+  await expect(toastError).toHaveAttribute('data-component-variant', 'error');
+  await expect(toastError).toHaveAttribute('role', 'alert');
+  await toastError.getByRole('button', { name: '关闭通知' }).click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Toast onclose');
+
+  // Badge: data.rs Badge variant mapping; badge-status has two instances (default + explicit status).
+  const badgeNumeric = page.locator('[data-component-id="badge-numeric"]');
+  await expect(badgeNumeric).toHaveAttribute('data-component-variant', 'numeric');
+  await expect(badgeNumeric).toHaveClass(/badge-numeric/);
+  await expect(badgeNumeric).toContainText('4');
+  await expect(page.locator('[data-component-id="badge-success"]')).toHaveAttribute('data-component-variant', 'success');
+  await expect(page.locator('[data-component-id="badge-dot"]')).toHaveAttribute('data-component-variant', 'dot');
+  await expect(page.locator('[data-component-id="badge-status"]').first()).toContainText('31 core + extended');
+});
+
+test('Textarea error and Tabs horizontal secondary variants on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+
+  // Textarea error: form.rs has_error -> textarea-error/error + form-field-error; aria_invalid=true.
+  const taError = page.locator('[data-component-id="textarea-error"]');
+  await expect(taError).toHaveAttribute('data-component-variant', 'error');
+  await expect(taError).toHaveAttribute('data-component-type', 'textarea');
+  await expect(taError).toHaveClass(/form-field-error/);
+  await expect(taError).toContainText('此字段为必填');
+  await expect(taError.locator('textarea')).toHaveAttribute('aria-invalid', 'true');
+
+  // Tabs horizontal: overlay.rs non-with-icon -> tabs-horizontal/horizontal; no panels -> no tabpanel.
+  const tabs = page.locator('[data-component-id="tabs-horizontal"]');
+  await expect(tabs).toHaveAttribute('data-component-variant', 'horizontal');
+  await expect(tabs.getByRole('tabpanel')).toHaveCount(0);
+  await tabs.getByRole('tab', { name: 'mobile' }).click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Tabs onchange: mobile');
+});
+
+test('Accordion Card DatePicker and Banner contracts on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+
+  // Accordion: overlay.rs renders body only when open; playground open_accordion init true.
+  const acc = page.locator('[data-component-id="accordion-single"]');
+  await expect(acc).toHaveAttribute('data-component-variant', 'single');
+  await expect(acc.locator('.stitch-accordion-body')).toContainText('展开内容');
+  await expect(acc.locator('.stitch-accordion-trigger')).toHaveAttribute('aria-expanded', 'true');
+  await acc.locator('.stitch-accordion-trigger').click();
+  await expect(acc.locator('.stitch-accordion-body')).toHaveCount(0);
+  await expect(acc.locator('.stitch-accordion-trigger')).toHaveAttribute('aria-expanded', 'false');
+
+  // Card: lib.rs default/explicit elevated -> card-elevated (two instances: main + variants);
+  // pin variants instance by its title text via filter.
+  await expect(page.locator('[data-component-id="card-elevated"]').filter({ hasText: 'Card Elevated' })).toHaveAttribute('data-component-variant', 'elevated');
+  const cardAction = page.locator('[data-component-id="card-action"]');
+  await expect(cardAction).toHaveAttribute('data-component-variant', 'action');
+  await expect(cardAction).toContainText('action footer');
+
+  // DatePicker: form.rs date-picker-default/default, input type=date, initial value 2026-12-07.
+  const dp = page.locator('[data-component-id="date-picker-default"]');
+  await expect(dp).toHaveAttribute('data-component-type', 'date-picker');
+  await expect(dp).toHaveAttribute('data-component-variant', 'default');
+  await expect(dp.locator('input[type="date"]')).toHaveValue('2026-12-07');
+  await dp.locator('input[type="date"]').fill('2026-12-09');
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('DatePicker onchange: 2026-12-09');
+
+  // Banner: feedback.rs status=success -> banner-success/success, role=status.
+  const banner = page.locator('[data-component-id="banner-success"]');
+  await expect(banner).toHaveAttribute('data-component-variant', 'success');
+  await expect(banner).toHaveAttribute('role', 'status');
+  await expect(banner).toContainText('Dioxus Fullstack Suite 已更新。');
+});
