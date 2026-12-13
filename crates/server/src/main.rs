@@ -86,3 +86,34 @@ async fn shutdown_signal() {
 
     tracing::info!("shutdown signal received");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::env_or_default;
+
+    #[test]
+    fn env_or_default_returns_default_when_unset() {
+        let key = "ONE_SERVER_TEST_UNSET_9F3A";
+        std::env::remove_var(key);
+        assert_eq!(env_or_default(key, "fallback"), "fallback");
+        assert_eq!(env_or_default(key, ""), "");
+    }
+
+    #[test]
+    fn env_or_default_returns_value_when_set() {
+        // 每条用例独立 key，避免并行测试间共用同一 env 变量竞态。
+        let key = "ONE_SERVER_TEST_SET_9F3A";
+        std::env::set_var(key, "127.0.0.1:9999");
+        assert_eq!(env_or_default(key, "127.0.0.1:3000"), "127.0.0.1:9999");
+        std::env::remove_var(key);
+    }
+
+    #[test]
+    fn env_or_default_returns_empty_string_when_set_empty() {
+        let key = "ONE_SERVER_TEST_EMPTY_9F3A";
+        std::env::set_var(key, "");
+        // 关键语义：已设置的空串不走 default（unwrap_or_else 只对 Err 生效）。
+        assert_eq!(env_or_default(key, "services.db"), "");
+        std::env::remove_var(key);
+    }
+}
