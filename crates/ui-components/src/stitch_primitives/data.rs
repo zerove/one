@@ -331,7 +331,8 @@ pub fn Heatmap(
 pub(crate) fn heatmap_level(value: u32, max: u32) -> u32 {
     let max = max.max(1);
     let value = value.clamp(0, max);
-    value * 4 / max
+    // u64 中间值避免大 value 时 `value * 4` 溢出 u32。
+    (value as u64 * 4 / max as u64) as u32
 }
 
 #[derive(Clone, PartialEq)]
@@ -397,7 +398,7 @@ pub fn Masonry(items: Vec<String>, columns: Option<usize>) -> Element {
     rsx! { div { class: "stitch-masonry", style, "data-component-id": "masonry-default", "data-component-type": "masonry", "data-component-variant": "default", {items.iter().map(|item| rsx! { article { class: "masonry-item", "{item}" } })} } }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 /// MarkdownBlock 数据类型。
 pub enum MarkdownBlock {
     Heading(u8, String),

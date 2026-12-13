@@ -128,12 +128,129 @@ mod primitive_tests {
     #[test]
     fn sparkline_points_scale_min_max_and_flat_series() {
         assert_eq!(sparkline_points(&[], 100.0, 20.0), "");
+        // 单点：水平居中线贯穿全宽。
+        assert_eq!(sparkline_points(&[2.0], 100.0, 20.0), "0,10 100,10");
         let points = sparkline_points(&[1.0, 2.0, 3.0], 100.0, 20.0);
         assert!(points.starts_with("0.00,20.00"), "{points}");
         assert!(points.ends_with("100.00,0.00"), "{points}");
         assert!(points.contains("50.00,10.00"), "{points}");
+        // 负值参与 min/max 缩放；降序序列首尾 y 对调。
+        assert_eq!(
+            sparkline_points(&[-5.0, 5.0], 100.0, 20.0),
+            "0.00,20.00 100.00,0.00"
+        );
+        assert_eq!(
+            sparkline_points(&[3.0, 1.0], 100.0, 20.0),
+            "0.00,0.00 100.00,20.00"
+        );
         let flat = sparkline_points(&[5.0, 5.0], 10.0, 10.0);
         assert!(flat.contains("0.00,5.00"), "{flat}");
+        // 三点 flat：x 按索引均匀分布，y 恒为中线。
+        assert_eq!(
+            sparkline_points(&[5.0, 5.0, 5.0], 10.0, 10.0),
+            "0.00,5.00 5.00,5.00 10.00,5.00"
+        );
+    }
+
+    #[test]
+    fn heatmap_level_boundary_and_overflow() {
+        // max=0 提升为 1，避免除零；value 同步 clamp 到 1。
+        assert_eq!(heatmap_level(0, 0), 0);
+        assert_eq!(heatmap_level(1, 0), 4);
+        assert_eq!(heatmap_level(5, 0), 4);
+        // 四分位阈值（max=100）：[0,25)->0 [25,50)->1 [50,75)->2 [75,100)->3 =100->4。
+        assert_eq!(heatmap_level(24, 100), 0);
+        assert_eq!(heatmap_level(25, 100), 1);
+        assert_eq!(heatmap_level(49, 100), 1);
+        assert_eq!(heatmap_level(74, 100), 2);
+        assert_eq!(heatmap_level(75, 100), 3);
+        assert_eq!(heatmap_level(99, 100), 3);
+        assert_eq!(heatmap_level(0, 1), 0);
+        assert_eq!(heatmap_level(1, 1), 4);
+        // u32::MAX 不溢出（旧实现 value*4 在 debug 下 panic）。
+        assert_eq!(heatmap_level(u32::MAX, u32::MAX), 4);
+        assert_eq!(heatmap_level(u32::MAX / 2, u32::MAX), 1);
+    }
+
+    #[test]
+    fn markdown_blocks_heading_levels_and_non_headings() {
+        // 整串相等锁顺序；不支持 #### 与无空格标题，回退段落；有序列表亦当段落。
+        assert_eq!(
+            markdown_blocks("## H2\n### H3\n#### H4\n#nospace\n1. numbered"),
+            vec![
+                MarkdownBlock::Heading(2, "H2".to_string()),
+                MarkdownBlock::Heading(3, "H3".to_string()),
+                MarkdownBlock::Paragraph("#### H4".to_string()),
+                MarkdownBlock::Paragraph("#nospace".to_string()),
+                MarkdownBlock::Paragraph("1. numbered".to_string()),
+            ]
+        );
+        // 前导空白先 trim 再识别；`* ` 与 `- ` 均为 bullet，`-item` 无空格回退段落。
+        assert_eq!(
+            markdown_blocks("  - a\n* b\n-item"),
+            vec![
+                MarkdownBlock::Bullet("a".to_string()),
+                MarkdownBlock::Bullet("b".to_string()),
+                MarkdownBlock::Paragraph("-item".to_string()),
+            ]
+        );
+        assert!(markdown_blocks("").is_empty());
+        assert!(markdown_blocks("  \n\n\t\n").is_empty());
+    }
+
+    #[test]
+    fn markdown_blocks_code_fence_edges() {
+        // 未闭合围栏：收尾仍输出已收集代码（非空）。
+        assert_eq!(
+            markdown_blocks("```\ncode1\ncode2"),
+            vec![MarkdownBlock::Code("code1\ncode2".to_string())]
+        );
+        // 带语言标记的围栏同样开关；围栏内不解析标题且保留缩进/空行。
+        assert_eq!(
+            markdown_blocks("```rust\n# not heading\n  indented\n\nx\n```"),
+            vec![MarkdownBlock::Code(
+                "# not heading\n  indented\n\nx".to_string()
+            )]
+        );
+        // 空代码块：闭合时输出空 Code；仅未闭合空围栏不输出。
+        assert_eq!(
+            markdown_blocks("```\n```"),
+            vec![MarkdownBlock::Code(String::new())]
+        );
+        assert!(markdown_blocks("```").is_empty());
+    }
+
+    #[test]
+    fn unified_diff_lines_empty_and_one_sided() {
+        assert!(unified_diff_lines("", "").is_empty());
+        assert_eq!(
+            unified_diff_lines("", "a\nb"),
+            vec![
+                ("+".to_string(), "a".to_string()),
+                ("+".to_string(), "b".to_string())
+            ]
+        );
+        assert_eq!(
+            unified_diff_lines("a\nb", ""),
+            vec![
+                ("-".to_string(), "a".to_string()),
+                ("-".to_string(), "b".to_string())
+            ]
+        );
+        // 尾随换行不产生空行（str::lines 语义一致）。
+        assert_eq!(
+            unified_diff_lines("a\n", "a"),
+            vec![(" ".to_string(), "a".to_string())]
+        );
+    }
+
+    #[test]
+    fn metric_ring_percent_zero_and_fraction_edges() {
+        assert_eq!(metric_ring_percent(0, 0), 0.0);
+        assert_eq!(metric_ring_percent(25, 100), 25.0);
+        assert_eq!(metric_ring_percent(u32::MAX, u32::MAX), 100.0);
+        let third = metric_ring_percent(1, 3);
+        assert!((third - 33.333_336).abs() < 0.001, "{third}");
     }
 
     #[test]
