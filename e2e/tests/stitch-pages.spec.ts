@@ -58,6 +58,69 @@ test('Progress renders dark variant with progressbar state', async ({ page }) =>
   await expect(bar).toHaveAttribute('aria-valuemax', '100');
 });
 
+test('Progress default variant pairs with dark on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const def = page.locator('[data-component-id="progress-default"]');
+  await expect(def).toHaveAttribute('data-component-variant', 'default');
+  await expect(def).not.toHaveClass(/stitch-progress-dark/);
+  await expect(def).toContainText('72%');
+  const bar = def.getByRole('progressbar', { name: 'WASM Release 压缩中' });
+  await expect(bar).toHaveAttribute('aria-valuenow', '72');
+  await expect(bar).toHaveAttribute('aria-valuemax', '100');
+});
+
+test('Input Select Checkbox Radio Toggle Slider variant contracts on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+
+  // Static contract assertions first: Checkbox/Toggle share one signal (checked),
+  // which later interactions would flip.
+  const inputTextInputs = page.locator('[data-component-id="input-field-text"]');
+  await expect(inputTextInputs.first()).toHaveAttribute('data-component-variant', 'text');
+  await expect(inputTextInputs.first().locator('input')).toHaveValue('Dioxus');
+  const inputError = page.locator('[data-component-id="input-field-error"]');
+  await expect(inputError).toHaveClass(/form-field-error/);
+  await expect(inputError.getByRole('alert')).toContainText('此字段必填');
+  await expect(inputError.locator('input')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('[data-component-id="input-field-disabled"] input')).toBeDisabled();
+  await expect(page.locator('[data-component-id="input-field-readonly"] input')).toHaveAttribute('readonly', 'true');
+
+  // Two 'select-native' instances exist (main demo + required variant);
+  // the main demo is first in DOM order.
+  const select = page.locator('[data-component-id="select-native"]').first();
+  await expect(select).toHaveAttribute('data-component-variant', 'native');
+  await expect(select).toHaveAttribute('data-component-type', 'select');
+  await expect(select.locator('select')).toHaveValue('desktop');
+  const selectError = page.locator('[data-component-id="select-native-error"]');
+  await expect(selectError).toHaveClass(/form-field-error/);
+  await expect(selectError).toContainText('请选择有效选项');
+  await expect(page.locator('[data-component-id="select-native-disabled"] select')).toBeDisabled();
+
+  // Three 'checkbox-checked' instances share the checked signal; pin the main demo by its label.
+  const checkbox = page.locator('[data-component-id="checkbox-checked"]').filter({ hasText: '启用' });
+  await expect(checkbox).toHaveAttribute('data-component-variant', 'checked');
+  await expect(checkbox.locator('input[type="checkbox"]')).toBeChecked();
+
+  const radioDesktop = page.locator('[data-component-id="radio-standard"]').filter({ hasText: 'Desktop' });
+  await expect(radioDesktop).toHaveAttribute('data-component-type', 'radio');
+  await expect(radioDesktop.locator('input[type="radio"]')).toBeChecked();
+
+  // Two 'toggle-standard-on' instances: main 深色模式 demo and variants Disabled toggle (checked, no description).
+  const toggle = page.locator('[data-component-id="toggle-standard-on"]').filter({ hasText: '深色模式' });
+  await expect(toggle).toHaveAttribute('data-component-variant', 'on');
+  await expect(toggle.locator('input[type="checkbox"]')).toBeChecked();
+  await expect(page.locator('[data-component-id="toggle-with-description"]')).toContainText('补充说明');
+
+  const slider = page.locator('[data-component-id="slider-discrete"]');
+  await expect(slider).toHaveAttribute('data-component-variant', 'discrete');
+  await expect(slider.locator('.slider-value')).toHaveText('42');
+
+  // Behavior: main Input demo echoes into the terminal (playground Input oninput).
+  await inputTextInputs.first().locator('input').fill('Round9');
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Input oninput: Round9');
+});
+
 test('Button variants lock btn-* contract and filled vs outline on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
@@ -108,10 +171,15 @@ test('Pagination renders ellipsis and preserves edge pages', async ({ page }) =>
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
   const pagination = page.locator('[data-component-id="pagination-default"]');
+  await expect(pagination).toHaveAttribute('data-component-variant', 'default');
   const controls = pagination.locator('.pagination-controls');
   await expect(controls.locator('.pagination-ellipsis')).toContainText('…');
   await expect(controls.getByRole('button', { name: '1', exact: true })).toBeVisible();
   await expect(controls.getByRole('button', { name: '8', exact: true })).toBeVisible();
+  // page=1 (playground) -> previous page disabled (nav.rs at_start).
+  await expect(controls.getByRole('button', { name: '上一页' })).toBeDisabled();
+  await controls.getByRole('button', { name: '8', exact: true }).click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Pagination onchange: 8');
 });
 
 test('Textarea renders default variant and live character counter', async ({ page }) => {
@@ -202,7 +270,8 @@ test('Stitch web portal playground and component docs render real primitives', a
 test('Signature clears painted canvas and emits onclear', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
-  const root = page.locator('.stitch-signature').first();
+  const root = page.locator('[data-component-id="signature-default"]');
+  await expect(root).toHaveAttribute('data-component-variant', 'default');
   const canvas = root.locator('#stitch-signature');
   await expect(canvas).toBeVisible();
 
