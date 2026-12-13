@@ -106,6 +106,7 @@ body { margin: 0; background: var(--background); color: var(--on-surface); font-
     border-radius: var(--rounded-md); padding: 14px 18px; margin-bottom: 22px; line-height: 1.6;
 }
 .notice-error { background: var(--dark-error-container); border: 1px solid var(--dark-error); color: var(--dark-on-error-container); }
+.notice-warning { background: var(--dark-surface-container-high); border: 1px solid var(--warning); color: var(--dark-on-surface); }
 .notice-detail { color: var(--on-surface-variant); font-size: 13px; }
 .platform-label { color: var(--on-surface-variant); font-size: 13px; margin-top: 14px; }
 .empty { color: var(--on-surface-variant); padding: 32px 0; text-align: center; }
@@ -143,7 +144,7 @@ body { margin: 0; background: var(--background); color: var(--on-surface); font-
 .badge-down { background: var(--dark-error-container); color: var(--dark-error); border-color: #7f2633; }
 .badge-unknown { background: var(--surface-container); color: var(--on-surface-variant); border-color: var(--outline-variant); }
 .badge-open { background: var(--dark-secondary-container); color: var(--dark-secondary); border-color: var(--dark-secondary); }
-.badge-in-progress { background: var(--warning); color: #fff; border-color: #7a5a1d; }
+.badge-in-progress, .badge-in_progress { background: var(--warning); color: #fff; border-color: #7a5a1d; }
 .badge-resolved { background: var(--dark-tertiary-container); color: #4ade80; border-color: #1d6b4a; }
 .badge-closed { background: var(--surface-container); color: var(--on-surface-variant); border-color: var(--outline-variant); }
 .table-wrap { overflow-x: auto; }
@@ -1056,15 +1057,37 @@ mod tests {
             ".nav-link.active",
             ".notice",
             ".notice-error",
+            ".notice-warning",
             ".notice-detail",
             ".notice-info",
             ".empty",
         ] {
             assert!(BASE_CSS.contains(class), "缺少样式 {class}");
         }
-        // 已知缺口（不在此硬凑通过）：Warning 的 notice-warning 无 BASE_CSS 规则，
-        // 仅靠 .notice 基类兜底；若后续补齐规则，应把 ".notice-warning" 加入上表。
-        assert!(!BASE_CSS.contains(".notice-warning"));
+        // .notice-warning 已补齐规则（见 base_css_defines_notice_warning_rule）。
+    }
+
+    #[test]
+    fn base_css_defines_notice_warning_rule() {
+        // 回归：NoticeKind::Warning 输出 notice-warning，若 BASE_CSS 无对应规则，
+        // 调用方只能靠 .notice 基类兜底，警告与普通的视觉区分丢失。
+        assert!(
+            BASE_CSS.contains(".notice-warning"),
+            "BASE_CSS 缺少 .notice-warning 规则，与 NoticeKind::Warning.as_str() 不一致"
+        );
+    }
+
+    #[test]
+    fn base_css_defines_ticket_in_progress_badge() {
+        // 回归：ui_components::TicketStatusBadge 用 TicketStatus::as_str() 拼类名，
+        // InProgress 为 "in_progress"，若 BASE_CSS 只有 .badge-in-progress，
+        // 进行中的工单徽章与通用的 .badge 无区别。
+        use shared_types::TicketStatus;
+        let class = format!("badge-{}", TicketStatus::InProgress.as_str());
+        assert!(
+            BASE_CSS.contains(&format!(".{class}")),
+            "BASE_CSS 缺少 .{class} 规则，与 TicketStatusBadge 输出不一致"
+        );
     }
 
     #[test]
