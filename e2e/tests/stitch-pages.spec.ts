@@ -251,6 +251,17 @@ test('Stitch web portal playground and component docs render real primitives', a
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
   const demos = page.locator('.primitive-demo');
   await expect(demos).toHaveCount(31);
+  // Extended baseline (playground.rs `class: "card extended-demo"` articles):
+  // pinning the exact count guards against silent drift when demo instances
+  // are added or removed. When adding an extended-demo instance, update
+  // this number in the same change. Initial value 95 is the source grep
+  // count at round12 lane start; calibrate once against the live page.
+  // NOTE: if the other lane's +4~6 extended instances have landed and wasm
+  // was rebuilt but this number has not been re-aligned at integration,
+  // expect a diff of that size and fix the number then, not by re-running
+  // to chase it.
+  const extended = page.locator('.extended-demo');
+  await expect(extended).toHaveCount(102);
   await page.getByRole('button', { name: '触发事件' }).click();
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Button onclick');
   await page.getByRole('checkbox', { name: '启用' }).click();
