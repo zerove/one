@@ -1191,4 +1191,241 @@ mod tests {
         // offset 显式值透传、None->0 已在首断言覆盖。
         assert_eq!(pagination(Some(1), None).unwrap(), (1, 0));
     }
+
+    // ---- round16: 未覆盖状态机/分页/校验边界 ----
+
+    #[test]
+    fn open_can_close_directly_and_closed_same_status_is_idempotent() {
+        let (mut engine, ticket) = engine_with_ticket();
+        // Open -> Closed 是合法直达（区别于须经 InProgress 的 Resolved）。
+        let closed = engine
+            .update_ticket_status(&ticket.ticket_id, TicketStatus::Closed)
+            .unwrap();
+        assert_eq!(closed.status, TicketStatus::Closed);
+        assert_eq!(closed.ticket_id, ticket.ticket_id);
+        assert_eq!(closed.payload, ticket.payload);
+
+        // Closed 为终态，但同状态更新在 can_transition_to 之前短路返回原票。
+        let again = engine
+            .update_ticket_status(&ticket.ticket_id, TicketStatus::Closed)
+            .unwrap();
+        assert_eq!(again, closed);
+
+        // Closed -> InProgress_conflict 精确消息，且状态未变。
+        let expected = format!(
+            "cannot transition ticket {} from closed to in_progress",
+            ticket.ticket_id
+        );
+        match engine.update_ticket_status(&ticket.ticket_id, TicketStatus::InProgress) {
+            Err(EngineError::Conflict(message)) => assert_eq!(message, expected),
+            other => panic!("expected Conflict, got {other:?}"),
+        }
+        assert_eq!(
+            engine.get_ticket(&ticket.ticket_id).unwrap().status,
+            TicketStatus::Closed
+        );
+    }
+
+    #[test]
+    fn resolved_cannot_reopen_or_go_back_to_in_progress() {
+        let (mut engine, ticket) = engine_with_ticket();
+        engine
+            .update_ticket_status(&ticket.ticket_id, TicketStatus::InProgress)
+            .unwrap();
+        let resolved = engine
+            .update_ticket_status(&ticket.ticket_id, TicketStatus::Resolved)
+            .unwrap();
+        assert_eq!(resolved.status, TicketStatus::Resolved);
+        // 同状态幂等（非 Open 的同状态分支，未被旧用例覆盖）。
+        assert_eq!(
+            engine
+                .update_ticket_status(&ticket.ticket_id, TicketStatus::Resolved)
+                .unwrap(),
+            resolved
+        );
+
+        for (target, display) in [
+            (TicketStatus::Open, "open"),
+            (TicketStatus::InProgress, "in_progress"),
+        ] {
+            let expected = format!(
+                "cannot transition ticket {} from resolved to {display}",
+                ticket.ticket_id
+            );
+            match engine.update_ticket_status(&ticket.ticket_id, target) {
+                Err(EngineError::Conflict(message)) => assert_eq!(message, expected),
+                other => panic!("expected Conflict to {display}, got {other:?}"),
+            }
+            assert_eq!(
+                engine.get_ticket(&ticket.ticket_id).unwrap().status,
+                TicketStatus::Resolved
+            );
+        }
+        // 唯一合法出口 Resolved -> Closed。
+        assert_eq!(
+            engine
+                .update_ticket_status(&ticket.ticket_id, TicketStatus::Closed)
+                .unwrap()
+                .status,
+            TicketStatus::Closed
+        );
+    }
+
+    #[test]
+    fn list_tickets_filters_by_status_and_paginates_past_end() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine.register_service(&sample("svc-1")).unwrap();
+        let t1 = engine.create_ticket(&ticket_request("svc-1")).unwrap();
+        let t2 = engine.create_ticket(&ticket_request("svc-1")).unwrap();
+        let _t3 = engine.create_ticket(&ticket_request("svc-1")).unwrap();
+        engine
+            .update_ticket_status(&t1.ticket_id, TicketStatus::InProgress)
+            .unwrap();
+        engine
+            .update_ticket_status(&t2.ticket_id, TicketStatus::Closed)
+            .unwrap();
+
+        // 按状态过滤：Open 只剩 t3，Resolved 为 0，总数不受分页影响。
+        for (status, total) in [
+            (TicketStatus::Open, 1),
+            (TicketStatus::InProgress, 1),
+            (TicketStatus::Closed, 1),
+            (TicketStatus::Resolved, 0),
+        ] {
+            let page = engine
+                .list_tickets(Some("svc-1"), Some(status), None, None)
+                .unwrap();
+            assert_eq!(page.total, total, "status={status:?}");
+            assert_eq!(page.items.len(), total as usize, "status={status:?}");
+            assert_eq!(page.limit, DEFAULT_PAGE_LIMIT);
+            assert_eq!(page.offset, 0);
+        }
+        let open = engine
+            .list_tickets(Some("svc-1"), Some(TicketStatus::Open), None, None)
+            .unwrap();
+        assert_ne!(open.items[0].ticket_id, t1.ticket_id);
+        assert_ne!(open.items[0].ticket_id, t2.ticket_id);
+
+        // 分页：limit=1/offset=1 取第二张 Open 的下一页以外场景 ——
+        // 未过滤共 3 张，第 2 页 1 条 offset=2；offset 越界时 items 空但 total 不变。
+        let second_page = engine.list_tickets(None, None, Some(1), Some(2)).unwrap();
+        assert_eq!(second_page.total, 3);
+        assert_eq!(second_page.items.len(), 1);
+        assert_eq!(second_page.limit, 1);
+        assert_eq!(second_page.offset, 2);
+
+        let past_end = engine.list_tickets(None, None, Some(10), Some(99)).unwrap();
+        assert_eq!(past_end.total, 3);
+        assert_eq!(past_end.items.len(), 0);
+        assert_eq!(past_end.limit, 10);
+        assert_eq!(past_end.offset, 99);
+
+        // 同一 pagination() 门禁复用到 list_tickets（limit=0 精确消息）。
+        match engine.list_tickets(None, None, Some(0), None) {
+            Err(EngineError::Validation(message)) => {
+                assert_eq!(
+                    message,
+                    format!("limit must be between 1 and {MAX_PAGE_LIMIT}")
+                )
+            }
+            other => panic!("expected Validation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ticket_payload_length_boundary_is_4096_chars() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine.register_service(&sample("svc-1")).unwrap();
+
+        // 恰 4096 字符通过且原样读回。
+        let at_limit = CreateTicketRequest {
+            service_id: "svc-1".into(),
+            payload: "x".repeat(4096),
+        };
+        let ticket = engine.create_ticket(&at_limit).unwrap();
+        assert_eq!(ticket.payload.chars().count(), 4096);
+        assert_eq!(ticket.payload, at_limit.payload);
+
+        // 4097 字符拒绝，精确消息。
+        let over_limit = CreateTicketRequest {
+            payload: "x".repeat(4097),
+            ..at_limit.clone()
+        };
+        match engine.create_ticket(&over_limit) {
+            Err(EngineError::Validation(message)) => {
+                assert_eq!(message, "payload must be at most 4096 characters")
+            }
+            other => panic!("expected Validation, got {other:?}"),
+        }
+
+        // 纯空白 payload 按 trim 后为空拒绝（与空串同消息，旧用例只覆盖空串）。
+        let blank = CreateTicketRequest {
+            payload: "   \t ".into(),
+            ..at_limit
+        };
+        match engine.create_ticket(&blank) {
+            Err(EngineError::Validation(message)) => {
+                assert_eq!(message, "payload must not be empty")
+            }
+            other => panic!("expected Validation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn service_validation_latency_platform_and_char_boundaries() {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+
+        // latency 上界 600_000 通过、600_001 拒绝（精确消息）。
+        let mut at_limit = sample("svc-latency-ok");
+        at_limit.latency_ms = 600_000;
+        assert!(engine.register_service(&at_limit).unwrap());
+        let mut over = sample("svc-latency-over");
+        over.latency_ms = 600_001;
+        match engine.register_service(&over) {
+            Err(EngineError::Validation(message)) => {
+                assert_eq!(message, "latency_ms must be at most 600000")
+            }
+            other => panic!("expected Validation, got {other:?}"),
+        }
+
+        // platforms 恰 8 个通过、第 9 个拒绝（精确消息）。
+        let mut eight = sample("svc-platforms-ok");
+        eight.platforms = (0..MAX_PLATFORMS).map(|i| format!("p{i}")).collect();
+        assert!(engine.register_service(&eight).unwrap());
+        let mut nine = sample("svc-platforms-over");
+        nine.platforms = (0..MAX_PLATFORMS + 1).map(|i| format!("p{i}")).collect();
+        match engine.register_service(&nine) {
+            Err(EngineError::Validation(message)) => {
+                assert_eq!(message, "at most 8 platforms are allowed")
+            }
+            other => panic!("expected Validation, got {other:?}"),
+        }
+
+        // 重复判定归一化 trim+小写：" web " 与 "Web" 冲突，消息带原始第二个元素。
+        let mut dup = sample("svc-platforms-dup");
+        dup.platforms = vec![" web ".into(), "Web".into()];
+        match engine.register_service(&dup) {
+            Err(EngineError::Validation(message)) => {
+                assert_eq!(message, "duplicate platform: Web")
+            }
+            other => panic!("expected Validation, got {other:?}"),
+        }
+
+        // 文本上界按字符而非字节：120 个多字节字符通过、121 个拒绝。
+        let mut unicode_ok = sample("svc-unicode-ok");
+        unicode_ok.name = "\u{00e9}".repeat(MAX_NAME_CHARS);
+        assert_eq!(unicode_ok.name.len(), MAX_NAME_CHARS * 2);
+        assert!(engine.register_service(&unicode_ok).unwrap());
+        let mut unicode_over = sample("svc-unicode-over");
+        unicode_over.name = "\u{00e9}".repeat(MAX_NAME_CHARS + 1);
+        match engine.register_service(&unicode_over) {
+            Err(EngineError::Validation(message)) => {
+                assert_eq!(
+                    message,
+                    format!("name must be at most {MAX_NAME_CHARS} characters")
+                )
+            }
+            other => panic!("expected Validation, got {other:?}"),
+        }
+    }
 }
