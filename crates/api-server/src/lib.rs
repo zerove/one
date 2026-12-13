@@ -1709,4 +1709,247 @@ mod tests {
             }
         }
     }
+
+    // ---- Round14 补测：资源 CRUD / workspace sync / viewer 登出豁免 /
+    // me 匿名占位 / 登录限流的 X-Forwarded-For 维度 ----
+
+    #[tokio::test]
+    async fn resources_crud_with_location_encoding_and_delete_semantics() {
+        let app = test_app();
+        let request = UpsertResourceRequest {
+            id: "order-1".into(),
+            kind: "order".into(),
+            data: serde_json::json!({ "amount": 42 }),
+        };
+
+        // upsert 统一 200（区别于 services 的 201/200），且 Location 指向资源 URL。
+        let response = send_json(&app, Method::POST, "/api/resources", &request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("/api/resources/order-1")
+        );
+        let created: GenericResource = decode(response).await;
+        assert_eq!(created.id, "order-1");
+        assert_eq!(created.kind, "order");
+        assert_eq!(created.data, serde_json::json!({ "amount": 42 }));
+        assert!(!created.created_at.is_empty());
+        assert!(!created.updated_at.is_empty());
+
+        // Location 段需 percent-encode：空格编码为 %20，不得裸拼出含空格的头值。
+        let spaced = UpsertResourceRequest {
+            id: "my res".into(),
+            kind: "note".into(),
+            data: serde_json::json!({ "text": "hi" }),
+        };
+        let response = send_json(&app, Method::POST, "/api/resources", &spaced).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("/api/resources/my%20res")
+        );
+
+        // GET 单条与创建响应一致。
+        let response = send(&app, Method::GET, "/api/resources/order-1").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let fetched: GenericResource = decode(response).await;
+        assert_eq!(fetched, created);
+
+        // kind 过滤：命中 1 条（my res 的 kind 为 note）、未命中 0 条。
+        let response = send(&app, Method::GET, "/api/resources?kind=order").await;
+        let page: Page<GenericResource> = decode(response).await;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, "order-1");
+        let response = send(&app, Method::GET, "/api/resources?kind=missing").await;
+        let page: Page<GenericResource> = decode(response).await;
+        assert_eq!(page.total, 0);
+        assert!(page.items.is_empty());
+
+        // 同 id 再 upsert：覆盖 data，list total 不增长。
+        let updated = UpsertResourceRequest {
+            data: serde_json::json!({ "amount": 99 }),
+            ..request
+        };
+        let response = send_json(&app, Method::POST, "/api/resources", &updated).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = send(&app, Method::GET, "/api/resources?kind=order").await;
+        let page: Page<GenericResource> = decode(response).await;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].data, serde_json::json!({ "amount": 99 }));
+
+        // DELETE -> 204；删后 GET 与再次 DELETE 均 404 not_found。
+        let response = send(&app, Method::DELETE, "/api/resources/order-1").await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = send(&app, Method::GET, "/api/resources/order-1").await;
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+        let response = send(&app, Method::DELETE, "/api/resources/order-1").await;
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+
+        // 空 kind 走引擎校验 -> 400 validation_error。
+        let invalid = UpsertResourceRequest {
+            kind: String::new(),
+            ..updated
+        };
+        let response = send_json(&app, Method::POST, "/api/resources", &invalid).await;
+        assert_error(response, StatusCode::BAD_REQUEST, "validation_error").await;
+    }
+
+    #[tokio::test]
+    async fn workspace_sync_count_upserts_fixed_resource_and_returns_count() {
+        let app = test_app();
+
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({ "instances": 7 }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let synced: u32 = decode(response).await;
+        assert_eq!(synced, 7);
+
+        // 同步落盘为固定 id/kind 的 generic resource。
+        let response = send(&app, Method::GET, "/api/resources/workspace-sync").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let resource: GenericResource = decode(response).await;
+        assert_eq!(resource.id, "workspace-sync");
+        assert_eq!(resource.kind, "workspace");
+        assert_eq!(resource.data, serde_json::json!({ "instances": 7 }));
+
+        // 再次同步覆盖同一行，不新增第二条 workspace 资源。
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({ "instances": 3 }),
+        )
+        .await;
+        assert_eq!(decode::<u32>(response).await, 3);
+        let response = send(&app, Method::GET, "/api/resources?kind=workspace").await;
+        let page: Page<GenericResource> = decode(response).await;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].data, serde_json::json!({ "instances": 3 }));
+
+        // 缺 instances 字段 -> 422 invalid_json（JsonRejection 分支）。
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_json").await;
+    }
+
+    #[tokio::test]
+    async fn viewer_logout_is_exempt_from_write_permission_but_sync_is_not() {
+        let app = auth_app_with_viewer();
+        let viewer = login_token(&app, "vince", "password123").await;
+
+        // viewer 无 can_write：业务写端点 sync -> 403 forbidden。
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            Some(&viewer),
+            &serde_json::json!({ "instances": 1 }),
+        )
+        .await;
+        assert_error(response, StatusCode::FORBIDDEN, "forbidden").await;
+
+        // logout 豁免 can_write：仅需已认证 -> 204。
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/auth/logout",
+            Some(&viewer),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+        // 登出后 token 已撤销：me -> 401 unauthorized。
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/auth/me",
+            Some(&viewer),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+
+    #[tokio::test]
+    async fn me_returns_anonymous_user_when_auth_disabled_and_401_when_enabled() {
+        // enabled=false 且无 token：me handler 返回全空占位 + 默认 viewer 角色。
+        let app = test_app();
+        let response = send(&app, Method::GET, "/api/auth/me").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = decode(response).await;
+        assert_eq!(body["id"], "");
+        assert_eq!(body["username"], "");
+        assert_eq!(body["role"], "viewer");
+        assert_eq!(body["created_at"], "");
+
+        // enabled=true 且无 token：中间件在 handler 前即 401。
+        let app = auth_app();
+        let response = send(&app, Method::GET, "/api/auth/me").await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+
+    #[tokio::test]
+    async fn login_rate_limit_keys_on_forwarded_for_first_hop() {
+        async fn attempt_with_xff(
+            app: &Router,
+            xff: Option<&str>,
+            username: &str,
+            password: &str,
+        ) -> Response {
+            let mut builder = Request::builder()
+                .method(Method::POST)
+                .uri("/api/auth/login")
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(xff) = xff {
+                builder = builder.header("x-forwarded-for", xff);
+            }
+            app.clone()
+                .oneshot(
+                    builder
+                        .body(Body::from(
+                            serde_json::to_vec(
+                                &serde_json::json!({ "username": username, "password": password }),
+                            )
+                            .unwrap(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+
+        let app = auth_app_with_limiter(2, 60);
+        let xff = "203.0.113.7, 198.51.100.9";
+        // 阈值 2：前 2 次错密 401。
+        for _ in 0..2 {
+            let response = attempt_with_xff(&app, Some(xff), "root", "wrong-password").await;
+            assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        }
+        // 同一首跳 IP 维度内即便密码正确也 429（判定在 PBKDF2 前）。
+        let response = attempt_with_xff(&app, Some(xff), "root", "password123").await;
+        assert_error(response, StatusCode::TOO_MANY_REQUESTS, "too_many_requests").await;
+        // 无 XFF 时维度退化为 unknown+username，与被限首跳互不连坐：正确密码可登录。
+        let response = attempt_with_xff(&app, None, "root", "password123").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        // 换一个首跳 IP 同样不受该维度影响。
+        let response = attempt_with_xff(&app, Some("192.0.2.1"), "root", "wrong-password").await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
 }
