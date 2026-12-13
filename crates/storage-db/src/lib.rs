@@ -1610,4 +1610,215 @@ mod tests {
         assert!(!database.delete_resource("res-1").unwrap());
         assert!(!database.resource_exists("res-1").unwrap());
     }
+
+    #[test]
+    fn get_user_missing_and_upsert_updates_role_and_hash() {
+        let mut database = Database::new(":memory:").unwrap();
+        // 缺失分支：get_user / get_user_by_username 均为 None，delete 返回 false。
+        assert!(database.get_user("u1").unwrap().is_none());
+        assert!(database.get_user_by_username("alice").unwrap().is_none());
+        assert!(!database.delete_user("u1").unwrap());
+
+        database
+            .upsert_user(&sample_user("u1", "alice"), "hash-v1")
+            .unwrap();
+        let stored = database.get_user("u1").unwrap().unwrap();
+        assert_eq!(stored.username, "alice");
+        assert_eq!(stored.role, Role::Viewer);
+        assert_eq!(stored.created_at, "2026-01-01T00:00:00.000Z");
+        let (_, hash) = database.get_user_by_username("alice").unwrap().unwrap();
+        assert_eq!(hash, "hash-v1");
+
+        // 同 id upsert：username/role/password_hash 更新，created_at 保留原值且不新增行。
+        let mut updated = sample_user("u1", "alice-renamed");
+        updated.role = Role::Operator;
+        updated.created_at = "2999-01-01T00:00:00.000Z".into();
+        database.upsert_user(&updated, "hash-v2").unwrap();
+        let stored = database.get_user("u1").unwrap().unwrap();
+        assert_eq!(stored.username, "alice-renamed");
+        assert_eq!(stored.role, Role::Operator);
+        assert_eq!(stored.created_at, "2026-01-01T00:00:00.000Z");
+        assert!(database.get_user_by_username("alice").unwrap().is_none());
+        let (_, hash) = database
+            .get_user_by_username("ALICE-RENAMED")
+            .unwrap()
+            .unwrap();
+        assert_eq!(hash, "hash-v2");
+        assert_eq!(database.list_users(50, 0).unwrap().total, 1);
+        assert!(database.delete_user("u1").unwrap());
+        assert!(!database.delete_user("u1").unwrap());
+        assert!(database.get_user("u1").unwrap().is_none());
+    }
+
+    #[test]
+    fn insert_token_duplicate_and_unknown_user_are_database_errors() {
+        let mut database = Database::new(":memory:").unwrap();
+        database
+            .upsert_user(&sample_user("u1", "alice"), "hash")
+            .unwrap();
+        database
+            .insert_token("tok", "u1", "2999-01-01T00:00:00.000Z")
+            .unwrap();
+
+        // 同一明文 token 二次插入命中 digest 主键冲突，原 token 的 expires_at 不被覆盖。
+        let err = database
+            .insert_token("tok", "u1", "2000-01-01T00:00:00.000Z")
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Database(_)), "err={err:?}");
+        let (_, expires_at) = database.get_token_user("tok").unwrap().unwrap();
+        assert_eq!(expires_at, "2999-01-01T00:00:00.000Z");
+
+        // 外键指向不存在的用户 -> Database 错误，且不落行。
+        let err = database
+            .insert_token("tok-orphan", "missing-user", "2999-01-01T00:00:00.000Z")
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Database(_)), "err={err:?}");
+        assert!(database.get_token_user("tok-orphan").unwrap().is_none());
+        assert!(database.get_token_user("").unwrap().is_none());
+        // 未插入 token 的过期清理不受失败插入影响：2999 年前无过期行。
+        assert_eq!(
+            database
+                .delete_expired_tokens("2998-01-01T00:00:00.000Z")
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn invalid_user_role_and_ticket_status_are_invalid_data() {
+        let mut database = Database::new(":memory:").unwrap();
+        database
+            .conn
+            .execute(
+                "INSERT INTO app_users (id, username, password_hash, role, created_at) \
+                 VALUES ('u-bad', 'bad', 'hash', 'root', '2026-01-01T00:00:00.000Z')",
+                [],
+            )
+            .unwrap();
+        let err = database.get_user("u-bad").unwrap_err();
+        assert!(
+            matches!(&err, StorageError::InvalidData(msg) if msg == "invalid role for user u-bad"),
+            "err={err:?}"
+        );
+        let err = database.get_user_by_username("bad").unwrap_err();
+        assert!(
+            matches!(&err, StorageError::InvalidData(msg) if msg == "invalid role for user u-bad"),
+            "err={err:?}"
+        );
+
+        database
+            .upsert_service(&sample("svc-1", "Auth", "Security"))
+            .unwrap();
+        database
+            .conn
+            .execute(
+                "INSERT INTO service_tickets (ticket_id, service_id, status, payload, created_at) \
+                 VALUES ('t-bad', 'svc-1', 'broken', 'x', '2026-01-01T00:00:00.000Z')",
+                [],
+            )
+            .unwrap();
+        let err = database.get_ticket("t-bad").unwrap_err();
+        assert!(
+            matches!(&err, StorageError::InvalidData(msg) if msg == "invalid status for ticket t-bad"),
+            "err={err:?}"
+        );
+    }
+
+    #[test]
+    fn pagination_boundaries_limit_zero_and_offset_beyond_end() {
+        let mut database = Database::new(":memory:").unwrap();
+        for index in 0..3 {
+            database
+                .upsert_service(&sample(
+                    &format!("svc-{index}"),
+                    &format!("Service {index}"),
+                    "Ops",
+                ))
+                .unwrap();
+            database
+                .upsert_user(
+                    &sample_user(&format!("u{index}"), &format!("user{index}")),
+                    "hash",
+                )
+                .unwrap();
+        }
+
+        // limit=0：items 空但 total/echo 精确；offset 超末尾同样空页不报错。
+        let zero = database.get_services(None, 0, 0).unwrap();
+        assert_eq!(zero.total, 3);
+        assert!(zero.items.is_empty());
+        assert_eq!(zero.limit, 0);
+        assert_eq!(zero.offset, 0);
+
+        let beyond = database.get_services(None, 50, 3).unwrap();
+        assert_eq!(beyond.total, 3);
+        assert!(beyond.items.is_empty());
+        assert_eq!(beyond.offset, 3);
+
+        let users_zero = database.list_users(0, 0).unwrap();
+        assert_eq!(users_zero.total, 3);
+        assert!(users_zero.items.is_empty());
+        let users_beyond = database.list_users(50, 99).unwrap();
+        assert_eq!(users_beyond.total, 3);
+        assert!(users_beyond.items.is_empty());
+        assert_eq!(users_beyond.limit, 50);
+        assert_eq!(users_beyond.offset, 99);
+    }
+
+    #[test]
+    fn list_tickets_combined_filter_and_pagination_in_created_order() {
+        let mut database = Database::new(":memory:").unwrap();
+        database
+            .upsert_service(&sample("svc-1", "Auth", "Security"))
+            .unwrap();
+        database
+            .upsert_service(&sample("svc-2", "Billing", "Finance"))
+            .unwrap();
+        // 显式 created_at 使 ORDER BY created_at DESC, ticket_id 确定性可断言。
+        for (ticket_id, service_id, status, created_at) in [
+            ("t-1", "svc-1", "open", "2026-01-01T00:00:00.000Z"),
+            ("t-2", "svc-1", "closed", "2026-01-03T00:00:00.000Z"),
+            ("t-3", "svc-1", "open", "2026-01-02T00:00:00.000Z"),
+            ("t-4", "svc-2", "open", "2026-01-04T00:00:00.000Z"),
+        ] {
+            database
+                .conn
+                .execute(
+                    "INSERT INTO service_tickets \
+                     (ticket_id, service_id, status, payload, created_at) \
+                     VALUES (?1, ?2, ?3, 'p', ?4)",
+                    params![ticket_id, service_id, status, created_at],
+                )
+                .unwrap();
+        }
+
+        // service_id + status 双过滤：仅 svc-1 的 open，按 created_at 倒序为 t-3, t-1。
+        let combined = database
+            .list_tickets(Some("svc-1"), Some(TicketStatus::Open), 50, 0)
+            .unwrap();
+        assert_eq!(combined.total, 2);
+        let ids: Vec<&str> = combined
+            .items
+            .iter()
+            .map(|ticket| ticket.ticket_id.as_str())
+            .collect();
+        assert_eq!(ids, ["t-3", "t-1"]);
+
+        // 同一过滤下分页：limit=1, offset=1 取第二条，total 仍为过滤后总数。
+        let second_page = database
+            .list_tickets(Some("svc-1"), Some(TicketStatus::Open), 1, 1)
+            .unwrap();
+        assert_eq!(second_page.total, 2);
+        assert_eq!(second_page.items.len(), 1);
+        assert_eq!(second_page.items[0].ticket_id, "t-1");
+        assert_eq!(second_page.limit, 1);
+        assert_eq!(second_page.offset, 1);
+
+        // 不匹配的组合过滤为精确空页。
+        let empty = database
+            .list_tickets(Some("svc-2"), Some(TicketStatus::Closed), 50, 0)
+            .unwrap();
+        assert_eq!(empty.total, 0);
+        assert!(empty.items.is_empty());
+    }
 }
