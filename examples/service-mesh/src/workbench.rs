@@ -227,18 +227,49 @@ pub(crate) async fn copy_to_clipboard(text: &str) {
     let _ = dioxus::document::eval(&js).await;
 }
 
+/// 对剪贴板文本做双引号 JS 字符串字面量转义（Dioxus eval 走 `new Function`，
+/// 不是 inline `<script>`，`</script>` 不会 breakout；仍转义 `<` 作纵深防御）。
+/// 调用方须知：`text` 当前仅来自静态常量与用户自填输入，不得喂不可信的跨用户
+/// 共享文本；转义完备性（引号/反斜杠/行终止符/C0 控制符/U+2028/U+2029）只是
+/// 防线之一，最后保险是调用方白名单。
 fn js_quote(text: &str) -> String {
     let mut out = String::from("\"");
     for ch in text.chars() {
         match ch {
-            '\"' => out.push_str("\\\""),
+            '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            '<' => out.push_str("\\u003c"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
             c => out.push(c),
         }
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::js_quote;
+
+    #[test]
+    fn js_quote_escapes_breakout_and_controls() {
+        assert_eq!(js_quote("plain"), "\"plain\"");
+        assert_eq!(js_quote("a\"b\\c"), "\"a\\\"b\\\\c\"");
+        assert_eq!(js_quote("line\n\r\t"), "\"line\\n\\r\\t\"");
+        assert_eq!(js_quote("a\u{2028}b\u{2029}c"), "\"a\\u2028b\\u2029c\"");
+        assert_eq!(js_quote("</script><!--"), "\"\\u003c/script>\\u003c!--\"");
+        assert_eq!(
+            js_quote("nul\0esc\u{1b}del\u{7f}"),
+            "\"nul\\u0000esc\\u001bdel\\u007f\""
+        );
+        // payload 必须关在字符串字面量内，不能逃逸到引号外执行。
+        assert_eq!(js_quote("\");alert(1)//"), "\"\\\");alert(1)//\"");
+    }
 }
