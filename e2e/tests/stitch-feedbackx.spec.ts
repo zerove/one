@@ -268,12 +268,15 @@ test('ContextMenu right-click opens menu and item emits onchoose', async ({ page
   await expect(page.locator('.scaffold-side .terminal')).toContainText('ContextMenu onchoose: 生成全栈工程');
 });
 
-test('Table standard variant has no playground instance (registered gap)', async ({ page }) => {
+test('Table standard branch contract (gap closed by round12 instance)', async ({ page }) => {
   await gotoPlayground(page);
   // data.rs: non-sortable-selectable variant -> id table-standard / variant standard.
-  // playground.rs only instantiates Table with variant sortable-selectable (id table-demo),
-  // so standard branch is unobservable on playground: assert its absence here to document the gap
-  // instead of hard-testing an uninstantiated branch. Playground itself intentionally unchanged.
-  await expect(page.locator('[data-component-id="table-standard"]')).toHaveCount(0);
+  // Round12 added a standard instance to playground.rs (article "table standard variants",
+  // headers 平台/状态, caption 标准表格, 1 row), closing the round11 registered gap.
+  // Positive contract is locked in stitch-gaps.spec.ts; here lock the branch's presence
+  // alongside the pre-existing sortable-selectable instance.
+  const standard = page.locator('[data-component-id="table-standard"]');
+  await expect(standard).toHaveCount(1);
+  await expect(standard).toContainText('标准表格');
   await expect(page.locator('[data-component-id="table-sortable-selectable"]')).toHaveCount(1);
 });
