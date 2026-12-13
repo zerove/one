@@ -1428,4 +1428,109 @@ mod tests {
             .collect::<rusqlite::Result<Vec<String>>>()
             .unwrap()
     }
+
+    #[test]
+    fn delete_token_missing_and_second_delete_return_false() {
+        let mut database = Database::new(":memory:").unwrap();
+        database
+            .upsert_user(&sample_user("u1", "alice"), "hash")
+            .unwrap();
+        // 从未插入的 token：DELETE 影响 0 行 -> false。
+        assert!(!database.delete_token("never-inserted").unwrap());
+        assert!(!database.delete_token_shared("never-inserted").unwrap());
+
+        database
+            .insert_token("secret-token", "u1", "2999-01-01T00:00:00.000Z")
+            .unwrap();
+        assert!(database.delete_token("secret-token").unwrap());
+        // 重复删除：第二次影响 0 行 -> false。
+        assert!(!database.delete_token("secret-token").unwrap());
+        assert!(!database.delete_token_shared("secret-token").unwrap());
+    }
+
+    #[test]
+    fn delete_token_shared_wrong_token_returns_false_and_keeps_original() {
+        let mut database = Database::new(":memory:").unwrap();
+        database
+            .upsert_user(&sample_user("u1", "alice"), "hash")
+            .unwrap();
+        database
+            .insert_token("secret-token", "u1", "2999-01-01T00:00:00.000Z")
+            .unwrap();
+
+        // digest 比对：错一字（末尾多一字符）或改一字，摘要均不同 -> false，原 token 不受影响。
+        assert!(!database.delete_token_shared("secret-tokenX").unwrap());
+        assert!(!database.delete_token_shared("secret-tokem").unwrap());
+        assert!(database.get_token_user("secret-token").unwrap().is_some());
+
+        // 正确的 &self 版本删除成功且第二次为 false。
+        assert!(database.delete_token_shared("secret-token").unwrap());
+        assert!(!database.delete_token_shared("secret-token").unwrap());
+        assert!(database.get_token_user("secret-token").unwrap().is_none());
+    }
+
+    #[test]
+    fn delete_expired_tokens_at_exact_expiry_boundary() {
+        let mut database = Database::new(":memory:").unwrap();
+        database
+            .upsert_user(&sample_user("u1", "alice"), "hash")
+            .unwrap();
+        let now = "2026-01-01T00:00:00.000Z";
+        database.insert_token("t-eq", "u1", now).unwrap();
+        database
+            .insert_token("t-live", "u1", "2999-01-01T00:00:00.000Z")
+            .unwrap();
+
+        // WHERE expires_at <= now：恰等于 now 也被删；若实现误用 < 则此处为 0。
+        let removed = database.delete_expired_tokens(now).unwrap();
+        assert_eq!(removed, 1);
+        assert!(database.get_token_user("t-eq").unwrap().is_none());
+        assert!(database.get_token_user("t-live").unwrap().is_some());
+        // 再次以同一 now 清理：已无过期 token -> 0。
+        assert_eq!(database.delete_expired_tokens(now).unwrap(), 0);
+    }
+
+    #[test]
+    fn count_admins_zero_viewer_not_counted_and_decrement_on_delete() {
+        let mut database = Database::new(":memory:").unwrap();
+        // 空库：0 admin。
+        assert_eq!(database.count_admins().unwrap(), 0);
+
+        // 仅 viewer（sample_user 默认 Role::Viewer）：不计入。
+        database
+            .upsert_user(&sample_user("u1", "alice"), "hash")
+            .unwrap();
+        assert_eq!(database.count_admins().unwrap(), 0);
+
+        let mut admin1 = sample_user("a1", "root");
+        admin1.role = Role::Admin;
+        database.upsert_user(&admin1, "hash").unwrap();
+        let mut admin2 = sample_user("a2", "root2");
+        admin2.role = Role::Admin;
+        database.upsert_user(&admin2, "hash").unwrap();
+        assert_eq!(database.count_admins().unwrap(), 2);
+
+        // 删一个 admin 后递减；删 viewer 不影响计数。
+        assert!(database.delete_user("a1").unwrap());
+        assert_eq!(database.count_admins().unwrap(), 1);
+        assert!(database.delete_user("u1").unwrap());
+        assert_eq!(database.count_admins().unwrap(), 1);
+        assert!(database.delete_user("a2").unwrap());
+        assert_eq!(database.count_admins().unwrap(), 0);
+    }
+
+    #[test]
+    fn count_to_u64_negative_errors_and_non_negative_passthrough() {
+        assert_eq!(count_to_u64(0).unwrap(), 0);
+        assert_eq!(count_to_u64(42).unwrap(), 42);
+        assert_eq!(count_to_u64(i64::MAX).unwrap(), i64::MAX as u64);
+
+        for negative in [-1, i64::MIN] {
+            let err = count_to_u64(negative).unwrap_err();
+            assert!(
+                matches!(&err, StorageError::InvalidData(msg) if msg == "negative row count"),
+                "negative={negative} err={err:?}"
+            );
+        }
+    }
 }
