@@ -3701,6 +3701,9 @@ name = "one-cli"
 version = "0.1.0"
 dependencies = [
  "api-client",
+ "api-server",
+ "axum",
+ "core-engine",
  "serde",
  "serde_json",
  "shared-types",

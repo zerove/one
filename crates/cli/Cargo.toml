@@ -9,9 +9,21 @@ rust-version.workspace = true
 name = "one"
 path = "src/main.rs"
 
+[lib]
+name = "one_cli"
+path = "src/lib.rs"
+
 [dependencies]
 api-client = { path = "../api-client" }
 shared-types = { path = "../shared-types" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time"] }
+
+# 仅集成测依赖：真实起服 + 对照直调，不进生产依赖面。
+[dev-dependencies]
+api-client = { path = "../api-client" }
+api-server = { path = "../api-server" }
+axum = { workspace = true }
+core-engine = { path = "../core-engine" }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
