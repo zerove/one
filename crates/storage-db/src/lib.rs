@@ -1533,4 +1533,81 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn service_exists_follows_upsert_and_same_id_update() {
+        let mut database = Database::new(":memory:").unwrap();
+        // 空库：目标 id、异 id、空串均为 false。
+        assert!(!database.service_exists("svc-1").unwrap());
+        assert!(!database.service_exists("svc-other").unwrap());
+        assert!(!database.service_exists("").unwrap());
+        assert!(database.get_service("svc-1").unwrap().is_none());
+
+        database
+            .upsert_service(&sample("svc-1", "Auth", "Security"))
+            .unwrap();
+        assert!(database.service_exists("svc-1").unwrap());
+        assert!(!database.service_exists("svc-other").unwrap());
+        assert!(!database.service_exists("").unwrap());
+
+        // 同 id upsert 更新后仍为 true，且不新增行（total 仍为 1），get 验到更新值。
+        let mut updated = sample("svc-1", "Auth v2", "Security");
+        updated.status = ServiceStatus::Degraded;
+        updated.latency_ms = 250;
+        database.upsert_service(&updated).unwrap();
+        assert!(database.service_exists("svc-1").unwrap());
+        assert!(!database.service_exists("svc-other").unwrap());
+        let stored = database.get_service("svc-1").unwrap().unwrap();
+        assert_eq!(stored.name, "Auth v2");
+        assert_eq!(stored.status, ServiceStatus::Degraded);
+        assert_eq!(stored.latency_ms, 250);
+        assert_eq!(database.get_services(None, 50, 0).unwrap().total, 1);
+        // 注：storage-db 无 delete_service API，删除后为 false 的分支在
+        // resource_exists_follows_upsert_update_and_delete 中以 resource 侧覆盖。
+    }
+
+    #[test]
+    fn resource_exists_follows_upsert_update_and_delete() {
+        use shared_types::UpsertResourceRequest;
+
+        let mut database = Database::new(":memory:").unwrap();
+        // 空库：目标 id、异 id、空串均为 false。
+        assert!(!database.resource_exists("res-1").unwrap());
+        assert!(!database.resource_exists("res-other").unwrap());
+        assert!(!database.resource_exists("").unwrap());
+        assert!(database.get_resource("res-1").unwrap().is_none());
+
+        database
+            .upsert_resource(&UpsertResourceRequest {
+                id: "res-1".into(),
+                kind: "article".into(),
+                data: serde_json::json!({ "title": "Hello" }),
+            })
+            .unwrap();
+        assert!(database.resource_exists("res-1").unwrap());
+        assert!(!database.resource_exists("res-other").unwrap());
+        assert!(!database.resource_exists("").unwrap());
+
+        // 同 id upsert 更新后仍为 true，且不新增行（total 仍为 1），get 验到更新值。
+        database
+            .upsert_resource(&UpsertResourceRequest {
+                id: "res-1".into(),
+                kind: "article".into(),
+                data: serde_json::json!({ "title": "Hello v2" }),
+            })
+            .unwrap();
+        assert!(database.resource_exists("res-1").unwrap());
+        assert!(!database.resource_exists("res-other").unwrap());
+        let stored = database.get_resource("res-1").unwrap().unwrap();
+        assert_eq!(stored.data["title"], "Hello v2");
+        assert_eq!(database.list_resources(None, 50, 0).unwrap().total, 1);
+
+        // 删除后为 false；重复删除仍为 false，异 id 不受影响（仍为 false）。
+        assert!(database.delete_resource("res-1").unwrap());
+        assert!(!database.resource_exists("res-1").unwrap());
+        assert!(!database.resource_exists("res-other").unwrap());
+        assert!(database.get_resource("res-1").unwrap().is_none());
+        assert!(!database.delete_resource("res-1").unwrap());
+        assert!(!database.resource_exists("res-1").unwrap());
+    }
 }
