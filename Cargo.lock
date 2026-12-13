@@ -4928,6 +4928,7 @@ dependencies = [
  "dioxus",
  "platform",
  "shared-types",
+ "tracing",
  "ui-components",
 ]
 

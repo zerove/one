@@ -224,7 +224,9 @@ fn module_button(
 
 pub(crate) async fn copy_to_clipboard(text: &str) {
     let js = format!("navigator.clipboard.writeText({})", js_quote(text));
-    let _ = dioxus::document::eval(&js).await;
+    if let Err(e) = dioxus::document::eval(&js).await {
+        tracing::warn!("copy_to_clipboard eval failed: {e}");
+    }
 }
 
 /// 对剪贴板文本做双引号 JS 字符串字面量转义（Dioxus eval 走 `new Function`，
