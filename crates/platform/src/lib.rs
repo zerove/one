@@ -442,4 +442,64 @@ mod tests {
             Err(PlatformError::Unsupported)
         );
     }
+
+    #[test]
+    fn platform_error_messages_are_exact() {
+        assert_eq!(
+            PlatformError::Unsupported.to_string(),
+            "platform does not support opening URLs"
+        );
+        assert_eq!(
+            PlatformError::StorageUnavailable.to_string(),
+            "storage is unavailable on this platform"
+        );
+        assert_eq!(
+            PlatformError::LaunchFailed.to_string(),
+            "failed to open URL"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_platform_overwrite_empty_value_and_clone_sharing() {
+        let platform = NativePlatform::in_memory(PlatformKind::Unknown);
+        assert_eq!(platform.kind(), PlatformKind::Unknown);
+        // Overwrite replaces the previous value exactly.
+        platform.set_item("k", "v1");
+        platform.set_item("k", "v2");
+        assert_eq!(platform.get_item("k").as_deref(), Some("v2"));
+        // Empty-string value is stored (Some("")) distinct from a missing key.
+        platform.set_item("empty", "");
+        assert_eq!(platform.get_item("empty"), Some(String::new()));
+        assert!(platform.get_item("empty").is_some());
+        assert_eq!(platform.get_item("missing"), None);
+        // Clone shares the same underlying store (Arc<Mutex<..>>).
+        let clone = platform.clone();
+        clone.set_item("shared", "yes");
+        assert_eq!(platform.get_item("shared").as_deref(), Some("yes"));
+        platform.remove_item("shared");
+        assert_eq!(clone.get_item("shared"), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn handle_kind_and_session_overwrite() {
+        let handle = PlatformHandle::in_memory(PlatformKind::Mobile);
+        assert_eq!(handle.kind(), PlatformKind::Mobile);
+        assert_eq!(handle.kind().label(), "Mobile");
+        assert_eq!(SESSION_STORAGE_KEY, "app.session");
+        // Re-remembering overwrites the token; forget removes only that key.
+        remember_session(&handle, "t1");
+        remember_session(&handle, "t2");
+        assert_eq!(recall_session(&handle).as_deref(), Some("t2"));
+        handle.set_item("other", "keep");
+        forget_session(&handle);
+        assert_eq!(recall_session(&handle), None);
+        assert_eq!(handle.get_item("other").as_deref(), Some("keep"));
+        // Mobile handle inherits the Unsupported open_url behaviour.
+        assert_eq!(
+            handle.open_url("https://example.com"),
+            Err(PlatformError::Unsupported)
+        );
+    }
 }

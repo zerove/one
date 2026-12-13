@@ -414,4 +414,81 @@ mod tests {
         assert!(session.error.is_some());
         assert!(session.token.is_empty());
     }
+
+    #[test]
+    fn list_state_default_values_are_exact() {
+        let state = ListState::<ServiceItem>::default();
+        assert!(state.items.is_empty());
+        assert_eq!(state.total, 0);
+        assert_eq!(state.limit, DEFAULT_PAGE_LIMIT);
+        assert_eq!(state.limit, 50);
+        assert_eq!(state.offset, 0);
+        assert_eq!(state.state, LoadState::Idle);
+        assert!(state.warning.is_none());
+        assert!(state.error.is_none());
+        assert_eq!(LoadState::default(), LoadState::Idle);
+        assert!(!state.has_previous());
+        assert!(!state.has_next());
+    }
+
+    #[test]
+    fn list_state_zero_limit_and_apply_page_clears_error() {
+        let mut state = ListState::<ServiceItem>::default();
+        state.fail(ApiError::Transport("offline".into()));
+        assert!(state.state.is_failed());
+        assert!(state.error.is_some());
+        // apply_page must overwrite paging fields and clear warning/error.
+        state.apply_page(Page {
+            items: Vec::new(),
+            total: 25,
+            limit: 0,
+            offset: 0,
+        });
+        assert!(state.state.is_loaded());
+        assert!(state.warning.is_none());
+        assert!(state.error.is_none());
+        // limit == 0 boundary: checked_div yields None -> page 0, count clamped to 1.
+        assert_eq!(state.page_number(), 0);
+        assert_eq!(state.page_count(), 1);
+        assert!(!state.has_previous());
+        assert!(state.has_next()); // 0 + 0 < 25
+                                   // Mid-page navigation.
+        state.apply_page(Page {
+            items: Vec::new(),
+            total: 25,
+            limit: 9,
+            offset: 9,
+        });
+        assert_eq!(state.page_number(), 2);
+        assert_eq!(state.page_count(), 3);
+        assert!(state.has_previous());
+        assert!(state.has_next());
+    }
+
+    #[test]
+    fn session_default_and_sign_out_restores_placeholder() {
+        let session = Session::default();
+        assert_eq!(session.state, SessionState::SignedOut);
+        assert_eq!(session.state, SessionState::default());
+        assert!(!session.is_signed_in());
+        assert!(session.token.is_empty());
+        assert!(session.user.id.is_empty());
+        assert!(session.user.username.is_empty());
+        assert_eq!(session.user.role, Role::Viewer);
+        assert_eq!(session.user.role, Role::default());
+        assert!(session.user.created_at.is_empty());
+        assert!(session.error.is_none());
+
+        // begin() after a failure clears the error but only touches state/error.
+        let mut session = Session::signed_out();
+        session.fail(ApiError::Transport("boom".into()));
+        session.begin();
+        assert_eq!(session.state, SessionState::SigningIn);
+        assert!(session.error.is_none());
+
+        // sign_out() restores exactly the default placeholder.
+        session.sign_in(sample_login());
+        session.sign_out();
+        assert_eq!(session, Session::default());
+    }
 }
