@@ -1042,4 +1042,126 @@ mod tests {
         assert!(error.is_transport(), "got {error:?}");
         assert!(!error.is_timeout(), "got {error:?}");
     }
+
+    #[test]
+    fn endpoint_strips_all_leading_and_trailing_slashes() {
+        // base 端多个尾随斜杠与 path 端多个前导斜杠均应被归一化，不产生 `//`
+        let config = ApiConfig::new("  http://example.com///  ");
+        assert_eq!(config.base_url(), "http://example.com");
+        assert_eq!(
+            config.endpoint("///api/services"),
+            "http://example.com/api/services"
+        );
+        assert_eq!(config.endpoint("/"), "http://example.com");
+        assert_eq!(config.endpoint("///"), "http://example.com");
+        // query 透传不改写
+        assert_eq!(
+            config.endpoint("api/services?limit=1&offset=0"),
+            "http://example.com/api/services?limit=1&offset=0"
+        );
+    }
+
+    #[test]
+    fn config_slashes_only_falls_back_to_default() {
+        assert_eq!(ApiConfig::new("///").base_url(), DEFAULT_API_BASE_URL);
+        assert_eq!(ApiConfig::new("").base_url(), DEFAULT_API_BASE_URL);
+        assert_eq!(
+            ApiConfig::default().endpoint("api/x"),
+            format!("{DEFAULT_API_BASE_URL}/api/x")
+        );
+    }
+
+    #[test]
+    fn status_error_envelope_fields_truncated_and_bad_envelope_fallback() {
+        // 信封 code/message 超长同样按 200 字符截断 + "..."（按 char 计）
+        let long = "a".repeat(250);
+        let body = format!(r#"{{"error":{{"code":"{long}","message":"{long}"}}}}"#);
+        let err = status_error(503, &body);
+        match &err {
+            ApiError::Status {
+                status,
+                code,
+                message,
+            } => {
+                assert_eq!(*status, 503);
+                assert_eq!(code.as_deref().unwrap().chars().count(), 203);
+                assert!(code.as_deref().unwrap().ends_with("..."));
+                assert_eq!(message.chars().count(), 203);
+            }
+            other => panic!("expected Status, got {other:?}"),
+        }
+        assert!(err.is_retryable());
+        // 缺 message 字段的伪信封解析失败 -> 走默认 code + body 文本回退
+        let err = status_error(404, r#"{"error":{"code":"x"}}"#);
+        assert_eq!(
+            err,
+            ApiError::Status {
+                status: 404,
+                code: Some("not_found".into()),
+                message: r#"{"error":{"code":"x"}}"#.into(),
+            }
+        );
+        // 空白 body 等同空 body -> 状态文本
+        assert_eq!(
+            status_error(418, "  \n "),
+            ApiError::Status {
+                status: 418,
+                code: Some("http_error".into()),
+                message: "HTTP 418".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn default_code_and_status_text_exact_mapping() {
+        for (status, code, text) in [
+            (400, "validation_error", "HTTP 400 Bad Request"),
+            (401, "unauthorized", "HTTP 401 Unauthorized"),
+            (403, "forbidden", "HTTP 403 Forbidden"),
+            (404, "not_found", "HTTP 404 Not Found"),
+            (405, "method_not_allowed", "HTTP 405 Method Not Allowed"),
+            (409, "conflict", "HTTP 409 Conflict"),
+            (500, "internal_error", "HTTP 500 Internal Server Error"),
+            (429, "http_error", "HTTP 429 Too Many Requests"),
+            (503, "http_error", "HTTP 503 Service Unavailable"),
+        ] {
+            assert_eq!(default_code(status), code, "status {status}");
+            assert_eq!(status_text(status), text, "status {status}");
+        }
+    }
+
+    #[test]
+    fn classification_and_display_boundaries_precise() {
+        // server_error 仅 500..=599；redirect 仅 300..=399
+        assert!(!status_error_of(499).is_server_error());
+        assert!(status_error_of(500).is_server_error());
+        assert!(status_error_of(599).is_server_error());
+        assert!(!status_error_of(600).is_server_error());
+        assert!(!status_error_of(299).is_redirect());
+        assert!(status_error_of(300).is_redirect());
+        assert!(status_error_of(399).is_redirect());
+        assert!(!status_error_of(400).is_redirect());
+        // retryable 的 5xx 仅 502/503/504，501/500 不重试
+        assert!(!status_error_of(501).is_retryable());
+        // Display 精确格式
+        assert_eq!(
+            ApiError::Status {
+                status: 404,
+                code: Some("not_found".into()),
+                message: "gone".into()
+            }
+            .to_string(),
+            "server returned HTTP 404 (Some(\"not_found\")): gone"
+        );
+        assert_eq!(
+            ApiError::Decode("bad".into()).to_string(),
+            "invalid response: bad"
+        );
+        // truncate 按 char 数而非字节数，多字节字符不被切半
+        let uni = "\u{4e2d}".repeat(201);
+        let out = truncate(&uni, 200);
+        assert_eq!(out.chars().count(), 203);
+        assert!(out.ends_with("..."));
+        assert_eq!(truncate("abc", 3), "abc");
+    }
 }
