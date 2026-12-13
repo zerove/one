@@ -7,8 +7,9 @@ mod primitive_tests {
     };
     use super::super::feedback::countdown_parts;
     use super::super::form::{
-        apply_bounds, button_variant_class, credit_card_brand, days_in_month, is_leap_year,
-        password_strength_score, replace_otp_character, shift_month, weekday,
+        apply_bounds, button_variant_class, credit_card_brand, days_in_month,
+        has_uppercase_and_lowercase, is_leap_year, parse_month, password_strength_score,
+        replace_otp_character, shift_month, weekday,
     };
     use super::super::icon::{icon_path, SUPPORTED_ICONS};
     use super::super::nav::{pagination_items, wrapping_index};
@@ -292,5 +293,72 @@ mod primitive_tests {
         assert_eq!(weekday(2026, 12, 8), 2); // Tuesday
         assert_eq!(shift_month("2026-01", -1), "2025-12");
         assert_eq!(shift_month("2026-12", 1), "2027-01");
+    }
+
+    #[test]
+    fn parse_month_accepts_valid_and_rejects_malformed() {
+        assert!(parse_month("2026-12").is_some_and(|v| v == (2026, 12)));
+        assert!(parse_month("2026-1").is_some_and(|v| v == (2026, 1)));
+        assert!(parse_month("2026-13").is_none());
+        assert!(parse_month("2026-00").is_none());
+        assert!(parse_month("2026-12-01").is_none());
+        assert!(parse_month("2026/12").is_none());
+        assert!(parse_month("2026-").is_none());
+        assert!(parse_month("abc-12").is_none());
+        assert!(parse_month("-2026-12").is_none());
+    }
+
+    #[test]
+    fn uppercase_lowercase_detector_requires_both_ascii_cases() {
+        assert!(has_uppercase_and_lowercase("aB"));
+        assert!(!has_uppercase_and_lowercase("abc"));
+        assert!(!has_uppercase_and_lowercase("ABC"));
+        assert!(!has_uppercase_and_lowercase(""));
+        assert!(!has_uppercase_and_lowercase("A1!"));
+        assert!(!has_uppercase_and_lowercase("aÉ"));
+    }
+
+    #[test]
+    fn credit_card_brand_edge_prefixes_fall_back_to_card() {
+        assert_eq!(credit_card_brand(""), "Card");
+        assert_eq!(credit_card_brand("3"), "Card");
+        assert_eq!(credit_card_brand("37"), "Amex");
+        assert_eq!(credit_card_brand("35"), "Card");
+        assert_eq!(credit_card_brand("call 4242"), "Visa");
+    }
+
+    #[test]
+    fn apply_bounds_reversed_bounds_upper_wins() {
+        assert_eq!(apply_bounds(5, Some(10), Some(3)), 3);
+    }
+
+    #[test]
+    fn shift_month_falls_back_on_invalid_input() {
+        assert_eq!(shift_month("bad", 1), "2027-01");
+        assert_eq!(shift_month("2026-13", -1), "2026-11");
+    }
+
+    #[test]
+    fn countdown_parts_exact_day_boundary() {
+        assert_eq!(countdown_parts(86_400), (1, 0, 0, 0));
+    }
+
+    #[test]
+    fn button_variant_unknown_falls_back_to_primary() {
+        assert_eq!(
+            button_variant_class("unknown-variant", false),
+            "btn-primary"
+        );
+    }
+
+    #[test]
+    fn replace_otp_character_out_of_bounds_cases() {
+        assert_eq!(replace_otp_character("12", 5, ""), "12");
+        assert_eq!(replace_otp_character("12", 5, "9"), "12   9");
+    }
+
+    #[test]
+    fn password_strength_score_weakest_nonempty_is_one() {
+        assert_eq!(password_strength_score("a", 8), 1);
     }
 }
