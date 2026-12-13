@@ -880,4 +880,74 @@ mod tests {
         }
         let _ = previous_home;
     }
+
+    // ONE_PASSWORD 串行锁：同二进制测试多线程并行运行，env 用例须互斥，
+    // 且每条用例保存并恢复调用前的 ONE_PASSWORD，避免污染其他用例。
+    static ONE_PASSWORD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_one_password() -> std::sync::MutexGuard<'static, ()> {
+        ONE_PASSWORD_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[test]
+    fn password_from_flag_beats_env_both_forms() {
+        let _guard = lock_one_password();
+        let previous = env::var("ONE_PASSWORD").ok();
+        env::set_var("ONE_PASSWORD", "env-secret");
+        let spaced = password_from(&args(&["--password", "flag-secret"]));
+        let equals = password_from(&args(&["--password=flag-secret"]));
+        match previous {
+            Some(value) => env::set_var("ONE_PASSWORD", value),
+            None => env::remove_var("ONE_PASSWORD"),
+        }
+        assert_eq!(spaced, Ok("flag-secret".to_string()));
+        assert_eq!(equals, Ok("flag-secret".to_string()));
+    }
+
+    #[test]
+    fn password_from_env_when_no_flag() {
+        let _guard = lock_one_password();
+        let previous = env::var("ONE_PASSWORD").ok();
+        env::set_var("ONE_PASSWORD", "env-secret");
+        let result = password_from(&args(&[]));
+        match previous {
+            Some(value) => env::set_var("ONE_PASSWORD", value),
+            None => env::remove_var("ONE_PASSWORD"),
+        }
+        assert_eq!(result, Ok("env-secret".to_string()));
+    }
+
+    #[test]
+    fn password_from_empty_env_is_missing() {
+        let _guard = lock_one_password();
+        let previous = env::var("ONE_PASSWORD").ok();
+        env::set_var("ONE_PASSWORD", "");
+        let result = password_from(&args(&[]));
+        match previous {
+            Some(value) => env::set_var("ONE_PASSWORD", value),
+            None => env::remove_var("ONE_PASSWORD"),
+        }
+        assert_eq!(
+            result,
+            Err("missing --password (or set ONE_PASSWORD)".to_string())
+        );
+    }
+
+    #[test]
+    fn password_from_no_flag_no_env_is_missing() {
+        let _guard = lock_one_password();
+        let previous = env::var("ONE_PASSWORD").ok();
+        env::remove_var("ONE_PASSWORD");
+        let result = password_from(&args(&[]));
+        match previous {
+            Some(value) => env::set_var("ONE_PASSWORD", value),
+            None => env::remove_var("ONE_PASSWORD"),
+        }
+        assert_eq!(
+            result,
+            Err("missing --password (or set ONE_PASSWORD)".to_string())
+        );
+    }
 }
