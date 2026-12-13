@@ -58,6 +58,52 @@ test('Progress renders dark variant with progressbar state', async ({ page }) =>
   await expect(bar).toHaveAttribute('aria-valuemax', '100');
 });
 
+test('Button variants lock btn-* contract and filled vs outline on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+
+  const primary = page.locator('[data-component-id="button-primary"]');
+  await expect(primary).toHaveAttribute('data-component-variant', 'primary');
+  await expect(primary).toHaveClass(/btn-primary/);
+  const secondary = page.locator('[data-component-id="button-secondary"]');
+  await expect(secondary).toHaveAttribute('data-component-variant', 'secondary');
+  await expect(secondary).toHaveClass(/btn-outline/);
+  await expect(secondary).not.toHaveClass(/btn-primary/);
+
+  const iconButton = page.locator('[data-component-id="button-icon"]');
+  await expect(iconButton).toHaveAttribute('data-component-variant', 'icon');
+  await expect(iconButton).toHaveClass(/btn-outline/);
+  await expect(iconButton).toHaveClass(/btn-icon/);
+  await expect(iconButton.locator('svg')).toBeVisible();
+
+  const withIcon = page.locator('[data-component-id="button-with-icon"]');
+  await expect(withIcon).toHaveAttribute('data-component-variant', 'with-icon');
+  await expect(withIcon).toHaveClass(/btn-primary/);
+  await expect(withIcon.locator('svg')).toBeVisible();
+  await expect(withIcon).toContainText('运行 dx serve');
+
+  const disabled = page.locator('[data-component-id="button-primary-disabled"]');
+  await expect(disabled).toHaveAttribute('data-component-variant', 'disabled');
+  await expect(disabled).toBeDisabled();
+
+  // Computed lock for the A1 core semantics (class assertions above guard the
+  // Rust mapping; these two guard the CSS): primary must be filled, secondary
+  // must stay transparent (outline). Padding is deliberately not locked here:
+  // btn-* padding is shared viewport-sensitive chrome, unlike login's submit.
+  const primaryBg = await primary.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(primaryBg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(primaryBg).not.toBe('transparent');
+  const secondaryBg = await secondary.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(secondaryBg).toBe('rgba(0, 0, 0, 0)');
+
+  await secondary.click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Button secondary');
+  await iconButton.click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Button icon');
+  await withIcon.click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Button with-icon');
+});
+
 test('Pagination renders ellipsis and preserves edge pages', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });

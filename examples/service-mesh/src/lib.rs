@@ -28,7 +28,7 @@ pub use auth::{Login, LoginForm};
 pub use component_docs::ComponentDocs;
 pub use diagnostics::BuildDiagnostics;
 pub use order_sync::OrderAndSync;
-pub use playground::Playground;
+pub use playground::Playground as PlaygroundDemo;
 pub use portal::WebPortal;
 pub use scaffold::ScaffoldWizard;
 pub use templates::TemplateLibrary;
@@ -236,11 +236,11 @@ fn Docs() -> Element {
 }
 
 #[component]
-fn PlaygroundPage() -> Element {
+fn Playground() -> Element {
     let subtitle = rsx! { Subtitle {} };
     rsx! {
         RequireAuth {
-            Shell { title: "one Web 在线演练场".to_string(), subtitle, nav: rsx! { AppNav {} }, Playground {} }
+            Shell { title: "one Web 在线演练场".to_string(), subtitle, nav: rsx! { AppNav {} }, PlaygroundDemo {} }
         }
     }
 }

@@ -98,6 +98,20 @@ justrust run -p desktop-app --features demo
 
 E2E 会启动 release 后端（`127.0.0.1:3000`）和静态 Web 服务（`127.0.0.1:9099`，SPA `/login` fallback）；`scripts/e2e.sh` 导出 `AUTH_ENABLED=0` + `SEED_ADMIN_USERNAME=admin` + `SEED_ADMIN_PASSWORD=admin-password`。
 
+#### 手工复用路径（webServer 自启卡住时）
+
+`playwright.config.ts` 两个 `webServer` 首次健康检查无 socket 超时，本机网络栈对已关闭回环端口的 SYN 可能静默丢弃，导致只打出第一行 `pw:webserver HTTP GET` 后挂起（可用 `DEBUG=pw:webserver` 确认）。绕过办法是手动起服务再令 Playwright 复用：
+
+```bash
+cd e2e
+CORS_ORIGINS=http://127.0.0.1:9099 DATABASE_PATH=e2e-services.db BIND_ADDR=127.0.0.1:3000 AUTH_ENABLED=0 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=admin-password ../target/release/server &
+python3 -u spa_server.py 9099 ../target/dx/web-client/release/web/public &
+curl --noproxy '*' http://127.0.0.1:3000/health   # 应返回 {"status":"ok"}
+E2E_REUSE_SERVER=1 npx playwright test stitch-pages.spec.ts
+```
+
+注意：固定端口 `3000/9099` 不要并发跑两套 E2E（默认 `reuseExistingServer:false` 会快速报端口占用，误设复用则会连到对方的旧服务）；跑完手动清理后台进程。
+
 ## CLI 客户端（`one`）
 
 `crates/cli` 提供 `one` 命令：本地脚手架子命令经 `api` 模块接真实后端，与 Web/桌面共用 `api-client`。
