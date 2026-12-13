@@ -64,4 +64,27 @@ mod tests {
         );
         assert!("bogus".parse::<ServiceStatus>().is_err());
     }
+
+    #[test]
+    fn service_status_all_variants_display_default_and_trim() {
+        for (status, text) in [
+            (ServiceStatus::Healthy, "healthy"),
+            (ServiceStatus::Degraded, "degraded"),
+            (ServiceStatus::Down, "down"),
+            (ServiceStatus::Unknown, "unknown"),
+        ] {
+            assert_eq!(status.as_str(), text);
+            assert_eq!(status.to_string(), text);
+            assert_eq!(text.parse::<ServiceStatus>(), Ok(status));
+            assert_eq!(
+                format!("  {} ", text.to_uppercase()).parse::<ServiceStatus>(),
+                Ok(status)
+            );
+        }
+        assert_eq!(ServiceStatus::default(), ServiceStatus::Unknown);
+        // Serde is strict (unlike FromStr): case / unknown variants rejected.
+        assert!(serde_json::from_str::<ServiceStatus>("\"Healthy\"").is_err());
+        assert!(serde_json::from_str::<ServiceStatus>("\"bogus\"").is_err());
+        assert!("".parse::<ServiceStatus>().is_err());
+    }
 }

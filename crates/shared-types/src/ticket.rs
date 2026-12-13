@@ -132,4 +132,56 @@ mod tests {
             ticket
         );
     }
+
+    #[test]
+    fn ticket_status_display_trim_hyphen_and_self_transitions() {
+        for (status, text) in [
+            (TicketStatus::Open, "open"),
+            (TicketStatus::InProgress, "in_progress"),
+            (TicketStatus::Resolved, "resolved"),
+            (TicketStatus::Closed, "closed"),
+        ] {
+            assert_eq!(status.as_str(), text);
+            assert_eq!(status.to_string(), text);
+            // Self-transitions are never allowed by can_transition_to
+            // (idempotent updates are handled by the engine beforehand).
+            assert!(!status.can_transition_to(status));
+        }
+        assert_eq!(TicketStatus::default(), TicketStatus::Open);
+        assert_eq!(
+            "  IN-PROGRESS ".parse::<TicketStatus>(),
+            Ok(TicketStatus::InProgress)
+        );
+        assert!("".parse::<TicketStatus>().is_err());
+        // Serde is strict: hyphenated / capitalised forms rejected.
+        assert!(serde_json::from_str::<TicketStatus>("\"in-progress\"").is_err());
+        assert!(serde_json::from_str::<TicketStatus>("\"Open\"").is_err());
+    }
+
+    #[test]
+    fn ticket_requests_round_trip_and_status_is_required() {
+        let create = CreateTicketRequest {
+            service_id: "svc-9".into(),
+            payload: "latency spike".into(),
+        };
+        let json = serde_json::to_string(&create).unwrap();
+        assert_eq!(
+            serde_json::from_str::<CreateTicketRequest>(&json).unwrap(),
+            create
+        );
+
+        let update = UpdateTicketStatusRequest {
+            status: TicketStatus::InProgress,
+        };
+        let json = serde_json::to_string(&update).unwrap();
+        assert_eq!(json, r#"{"status":"in_progress"}"#);
+        assert_eq!(
+            serde_json::from_str::<UpdateTicketStatusRequest>(&json).unwrap(),
+            update
+        );
+        assert!(serde_json::from_str::<UpdateTicketStatusRequest>("{}").is_err());
+        assert!(
+            serde_json::from_str::<UpdateTicketStatusRequest>(r#"{"status":"bogus"}"#).is_err()
+        );
+    }
 }

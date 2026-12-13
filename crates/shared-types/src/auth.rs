@@ -169,4 +169,31 @@ mod tests {
             request
         );
     }
+
+    #[test]
+    fn role_display_default_trim_and_strict_serde_boundary() {
+        for (role, text) in [
+            (Role::Viewer, "viewer"),
+            (Role::Operator, "operator"),
+            (Role::Admin, "admin"),
+        ] {
+            assert_eq!(role.as_str(), text);
+            assert_eq!(role.to_string(), text);
+            assert_eq!(
+                format!(" {} ", text.to_uppercase()).parse::<Role>(),
+                Ok(role)
+            );
+        }
+        assert_eq!(Role::default(), Role::Viewer);
+        assert!("".parse::<Role>().is_err());
+        assert!(" viewerx ".parse::<Role>().is_err());
+        // Serde (rename_all = lowercase) is strict, unlike FromStr.
+        assert!(serde_json::from_str::<Role>("\"Admin\"").is_err());
+        assert!(serde_json::from_str::<Role>("\"bogus\"").is_err());
+        // Missing role in CreateUserRequest is rejected, not defaulted.
+        assert!(serde_json::from_str::<CreateUserRequest>(
+            r#"{"username":"bob","password":"secret"}"#
+        )
+        .is_err());
+    }
 }

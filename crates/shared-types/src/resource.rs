@@ -21,3 +21,51 @@ pub struct UpsertResourceRequest {
     pub kind: String,
     pub data: serde_json::Value,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generic_resource_and_upsert_round_trip_through_json() {
+        let resource = GenericResource {
+            id: "r-1".into(),
+            kind: "order".into(),
+            data: serde_json::json!({"amount": 42, "nested": {"tags": ["a", "b"]}}),
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-02T00:00:00.000Z".into(),
+        };
+        let json = serde_json::to_string(&resource).unwrap();
+        assert_eq!(
+            serde_json::from_str::<GenericResource>(&json).unwrap(),
+            resource
+        );
+
+        // Null / array payloads are valid `data` and must not be coerced.
+        let upsert = UpsertResourceRequest {
+            id: "r-2".into(),
+            kind: "article".into(),
+            data: serde_json::Value::Null,
+        };
+        let json = serde_json::to_string(&upsert).unwrap();
+        assert_eq!(
+            serde_json::from_str::<UpsertResourceRequest>(&json).unwrap(),
+            upsert
+        );
+        let array_upsert = UpsertResourceRequest {
+            id: "r-3".into(),
+            kind: "batch".into(),
+            data: serde_json::json!([1, true, "x"]),
+        };
+        let json = serde_json::to_string(&array_upsert).unwrap();
+        assert_eq!(
+            serde_json::from_str::<UpsertResourceRequest>(&json).unwrap(),
+            array_upsert
+        );
+        // Missing `data` is rejected rather than defaulted.
+        assert!(
+            serde_json::from_str::<UpsertResourceRequest>(r#"{"id":"r-4","kind":"order"}"#)
+                .is_err()
+        );
+    }
+}
