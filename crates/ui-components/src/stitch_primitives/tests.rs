@@ -361,4 +361,231 @@ mod primitive_tests {
     fn password_strength_score_weakest_nonempty_is_one() {
         assert_eq!(password_strength_score("a", 8), 1);
     }
+
+    #[test]
+    fn weekday_sunday_leap_day_and_century_boundaries() {
+        // weekday 实现 (form.rs:985-995)：Zeller 式偏移公式，返回值 0=周日..6=周六；
+        // 1/2 月先 year-=1（988-990）。期望经独立历法核对（非由公式反推）：
+        // 2023-01-01 是周日 -> 0（2026-12-08 周二=2 的既有用例未覆盖 0 端）。
+        assert_eq!(weekday(2023, 1, 1), 0);
+        // 闰年 2 月 29 日：2024-02-29 是周四 -> 4，走 year-=1 分支（month<3）。
+        assert_eq!(weekday(2024, 2, 29), 4);
+        // 闰日次日 3 月不再减年：2024-03-01 是周五 -> 5，与闰日连读锁住偏移表分界。
+        assert_eq!(weekday(2024, 3, 1), 5);
+        // 400 年整世纪闰年：2000-02-29 是周二 -> 2（year/400 项生效）。
+        assert_eq!(weekday(2000, 2, 29), 2);
+        // 100 年整世纪非闰年：1900-03-01 是周四 -> 4（year/100 项扣减）。
+        assert_eq!(weekday(1900, 3, 1), 4);
+    }
+
+    #[test]
+    fn heatmap_level_small_max_truncation() {
+        // 实现 (data.rs:331-336)：max.max(1) 后 value.clamp(0,max)，再 (value*4/max) 整除。
+        // max=100 的四分位已覆盖；小 max=3 时整除截断给出非整齐档位：1*4/3=1、2*4/3=2、3*4/3=4。
+        assert_eq!(heatmap_level(1, 3), 1);
+        assert_eq!(heatmap_level(2, 3), 2);
+        assert_eq!(heatmap_level(3, 3), 4);
+        assert_eq!(heatmap_level(0, 3), 0);
+    }
+
+    #[test]
+    fn sparkline_points_zero_size_negative_series_and_odd_single() {
+        // 单点分支 (data.rs:224-225) 用 {} 而非 {:.2}：奇数高 5.0 的中线输出 2.5 原样。
+        assert_eq!(sparkline_points(&[7.0], 10.0, 5.0), "0,2.5 10,2.5");
+        // 全负序列：min=-10 max=-2，y 公式 (247) 首点贴底 20.00、末点贴顶 0.00。
+        assert_eq!(
+            sparkline_points(&[-10.0, -2.0], 100.0, 20.0),
+            "0.00,20.00 100.00,0.00"
+        );
+        // 零宽高：x/y 乘零后全部塌到原点，两点均 0.00,0.00（246-248 无除零）。
+        assert_eq!(
+            sparkline_points(&[1.0, 2.0], 0.0, 0.0),
+            "0.00,0.00 0.00,0.00"
+        );
+    }
+
+    #[test]
+    fn metric_ring_percent_exact_fraction_and_clamp_to_half_max() {
+        // 实现 (data.rs:630-634)：max.max(1)、value.clamp(0,max) 后 value/max*100。
+        assert_eq!(metric_ring_percent(3, 8), 37.5);
+        assert_eq!(metric_ring_percent(1, 4), 25.0);
+        // value 超过 max 时先 clamp 到 max（非溢出截断）：MAX 对 MAX/2 仍为 100.0。
+        assert_eq!(metric_ring_percent(u32::MAX, u32::MAX / 2), 100.0);
+    }
+
+    #[test]
+    fn pagination_items_clamps_page_total_and_min_visible() {
+        // 实现 (nav.rs:71-107)：total.max(1)、page.clamp(1,total)、target=max_visible.max(3)。
+        // total=0 被提升为 1，单页直出（74-75 分支）。
+        assert_eq!(pagination_items(0, 0, 5), vec![Some(1)]);
+        // page 超界 clamp 到 total=5，且 total<=max_visible 时全量输出。
+        assert_eq!(
+            pagination_items(99, 5, 5),
+            (1..=5).map(Some).collect::<Vec<_>>()
+        );
+        // max_visible=0 -> target=3：selected={1,5}，补 page+1=2（87-89），与既有 max_visible=4 用例不同。
+        assert_eq!(
+            pagination_items(1, 5, 0),
+            vec![Some(1), Some(2), None, Some(5)]
+        );
+        // 末页：page<total 不成立（87）不补 page+1，靠填 candidate 补 4 -> [1,None,4,5]。
+        assert_eq!(
+            pagination_items(5, 5, 3),
+            vec![Some(1), None, Some(4), Some(5)]
+        );
+        // 中间页 target=3 时 selected={1,3,5} 不再扩散，两侧各一省略号。
+        assert_eq!(
+            pagination_items(3, 5, 3),
+            vec![Some(1), None, Some(3), None, Some(5)]
+        );
+    }
+
+    #[test]
+    fn wrapping_index_multi_step_single_and_empty() {
+        // 实现 (nav.rs:380-387)：len==0 恒 0；否则 (current+delta).rem_euclid(len)。
+        assert_eq!(wrapping_index(0, 0, -1), 0);
+        assert_eq!(wrapping_index(0, 3, 7), 1);
+        assert_eq!(wrapping_index(5, 3, -7), 1);
+        assert_eq!(wrapping_index(2, 5, -3), 4);
+        // len=1 时 rem_euclid(1) 恒 0；current 本身越界也只按模归一。
+        assert_eq!(wrapping_index(0, 1, -5), 0);
+        assert_eq!(wrapping_index(10, 3, 0), 1);
+    }
+
+    #[test]
+    fn unified_diff_lines_greedy_pairing_and_identical() {
+        // 实现 (data.rs:495-521) 是逐行对齐的贪心配对（非 LCS 最小 diff）：
+        // 不等时每轮各消费一行 old/new（510-517），故换序两行成 -a +b -b +a。
+        assert_eq!(
+            unified_diff_lines("a\nb", "b\na"),
+            vec![
+                ("-".to_string(), "a".to_string()),
+                ("+".to_string(), "b".to_string()),
+                ("-".to_string(), "b".to_string()),
+                ("+".to_string(), "a".to_string()),
+            ]
+        );
+        // 完全相同：逐行 context，无增删。
+        assert_eq!(
+            unified_diff_lines("a\nb", "a\nb"),
+            vec![
+                (" ".to_string(), "a".to_string()),
+                (" ".to_string(), "b".to_string()),
+            ]
+        );
+        // 中间插入新行 b 时，贪心先把 c 记为删除再把 c 记为新增（末尾 +c）。
+        assert_eq!(
+            unified_diff_lines("a\nc", "a\nb\nc"),
+            vec![
+                (" ".to_string(), "a".to_string()),
+                ("-".to_string(), "c".to_string()),
+                ("+".to_string(), "b".to_string()),
+                ("+".to_string(), "c".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn markdown_blocks_trimmed_markers_and_reopened_fence() {
+        // 实现 (data.rs:425-465) 先 trim 整行（442）再 strip 前缀（446-456）：
+        // "# " trim 后为 "#" 不再匹配 "# "，回退 Paragraph；"- " 同理回退 Paragraph("-")。
+        assert_eq!(
+            markdown_blocks("# \n- "),
+            vec![
+                MarkdownBlock::Paragraph("#".to_string()),
+                MarkdownBlock::Paragraph("-".to_string()),
+            ]
+        );
+        // 段落文本为 trim 后结果（458）：首尾空白去除，内部空格保留。
+        assert_eq!(
+            markdown_blocks("  hello  world  "),
+            vec![MarkdownBlock::Paragraph("hello  world".to_string())]
+        );
+        // 围栏可重开（430-436 toggle）：闭合后段落正常解析，再次开围栏收第二段代码；
+        // 带前导空白的围栏行（trim_start starts_with ```）同样开关。
+        assert_eq!(
+            markdown_blocks("```\na\n```\nmid\n  ```\nb\n```"),
+            vec![
+                MarkdownBlock::Code("a".to_string()),
+                MarkdownBlock::Paragraph("mid".to_string()),
+                MarkdownBlock::Code("b".to_string()),
+            ]
+        );
+    }
+    #[test]
+    fn sparkline_points_empty_is_empty_string() {
+        // data.rs:221-223 values.is_empty() early return before single-point branch.
+        assert_eq!(sparkline_points(&[], 100.0, 20.0), String::new());
+    }
+
+    #[test]
+    fn unified_diff_lines_both_empty_is_empty() {
+        // data.rs:495-521 both .lines() empty -> loop never runs.
+        assert_eq!(unified_diff_lines("", ""), Vec::<(String, String)>::new());
+        // "\n".lines() yields one empty line, so identical empties are one context line.
+        assert_eq!(unified_diff_lines("\n", "\n"), vec![(" ".to_string(), String::new())]);
+    }
+
+    #[test]
+    fn days_in_month_invalid_month_falls_to_30() {
+        // form.rs:975-985 match arms: 0/13 fall to `_ => 30` (no panic).
+        assert_eq!(days_in_month(2026, 0), 30);
+        assert_eq!(days_in_month(2026, 13), 30);
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2023, 2), 28);
+    }
+
+    #[test]
+    fn shift_month_negative_delta_crosses_year() {
+        // form.rs:997-1006 div_euclid/rem_euclid keeps month in 1..=12.
+        assert_eq!(shift_month("2026-01", -1), "2025-12");
+        assert_eq!(shift_month("2026-12", 1), "2027-01");
+        assert_eq!(shift_month("2026-06", 0), "2026-06");
+    }
+
+    #[test]
+    fn credit_card_brand_single_three_and_empty_fallback() {
+        // form.rs:1070-1089: "3" alone has no nth(1) -> not Amex -> Card;
+        // empty/non-digit also Card; "34" is Amex.
+        assert_eq!(credit_card_brand("3"), "Card");
+        assert_eq!(credit_card_brand(""), "Card");
+        assert_eq!(credit_card_brand("no-digits"), "Card");
+        assert_eq!(credit_card_brand("34"), "Amex");
+        assert_eq!(credit_card_brand("37"), "Amex");
+        assert_eq!(credit_card_brand("35"), "Card");
+    }
+
+    #[test]
+    fn pagination_items_page_zero_clamps_to_first() {
+        // nav.rs:73 page.clamp(1,total): 0 -> 1 (distinct from total=0 case).
+        assert_eq!(
+            pagination_items(0, 5, 5),
+            vec![Some(1), Some(2), Some(3), Some(4), Some(5)]
+        );
+        // page=0,total=1,max_visible=0 -> total<=max fails (1<=0 false), target=3 path still [1].
+        assert_eq!(pagination_items(0, 1, 0), vec![Some(1)]);
+    }
+
+    #[test]
+    fn replace_otp_character_multi_char_takes_last() {
+        // form.rs:775-789 incoming.chars().last() wins.
+        assert_eq!(replace_otp_character("12", 0, "ab"), "b2");
+        assert_eq!(replace_otp_character("", 2, "x9"), "  9");
+    }
+
+    #[test]
+    fn password_strength_score_zero_min_length_scores_nonempty() {
+        // form.rs:830-851 min_length=0: count>=0 holds (+1), count>=4 fails for "a";
+        // no upper/digit/symbol -> 1 point, clamped [1,4] stays 1.
+        assert_eq!(password_strength_score("a", 0), 1);
+        assert_eq!(password_strength_score("", 0), 0);
+    }
+
+    #[test]
+    fn metric_ring_percent_max_zero_clamps_to_one() {
+        // data.rs:630-634 max.max(1): (0,0)->0/1*100=0, (5,0)->clamped value 1 ->100.
+        assert_eq!(metric_ring_percent(0, 0), 0.0);
+        assert_eq!(metric_ring_percent(5, 0), 100.0);
+    }
+
 }
