@@ -523,7 +523,10 @@ mod primitive_tests {
         // data.rs:495-521 both .lines() empty -> loop never runs.
         assert_eq!(unified_diff_lines("", ""), Vec::<(String, String)>::new());
         // "\n".lines() yields one empty line, so identical empties are one context line.
-        assert_eq!(unified_diff_lines("\n", "\n"), vec![(" ".to_string(), String::new())]);
+        assert_eq!(
+            unified_diff_lines("\n", "\n"),
+            vec![(" ".to_string(), String::new())]
+        );
     }
 
     #[test]
@@ -587,5 +590,4 @@ mod primitive_tests {
         assert_eq!(metric_ring_percent(0, 0), 0.0);
         assert_eq!(metric_ring_percent(5, 0), 100.0);
     }
-
 }

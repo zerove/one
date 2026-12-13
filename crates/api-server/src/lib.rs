@@ -1459,7 +1459,10 @@ mod tests {
         let limiter = LoginRateLimiter::new(0, std::time::Duration::from_secs(60));
         let t0 = Instant::now();
         let key = "9.9.9.9\0zero";
-        assert!(limiter.is_allowed_at(key, t0), "无 entry 新 key 应走 None 分支放行");
+        assert!(
+            limiter.is_allowed_at(key, t0),
+            "无 entry 新 key 应走 None 分支放行"
+        );
         limiter.record_failure_at(key, t0);
         assert!(!limiter.is_allowed_at(key, t0), "count=1 < max=0 为 false");
     }
@@ -1510,7 +1513,10 @@ mod tests {
             assert!(failures.contains_key(keeper), "窗口内 keeper 应被保留");
             assert!(failures.contains_key("10.0.0.3\0trigger"));
             assert!(!failures.contains_key(victim), "窗口外 victim 应被淘汰");
-            assert!(!failures.contains_key("10.1.0.0\0filler0"), "窗口外 filler 应被淘汰");
+            assert!(
+                !failures.contains_key("10.1.0.0\0filler0"),
+                "窗口外 filler 应被淘汰"
+            );
         }
         // 行为面：被淘汰的 victim 从零计数，单次失败后仍放行（max=2），第 2 次才触限。
         limiter.record_failure_at(victim, t1);
@@ -1555,7 +1561,9 @@ mod tests {
         // not saturating-increment of the stale count.
         let limiter = LoginRateLimiter::new(3, std::time::Duration::from_secs(60));
         let t0 = Instant::now();
-        for _ in 0..3 { limiter.record_failure_at("k", t0); }
+        for _ in 0..3 {
+            limiter.record_failure_at("k", t0);
+        }
         assert!(!limiter.is_allowed_at("k", t0));
         let t1 = t0 + std::time::Duration::from_secs(61);
         limiter.record_failure_at("k", t1);
@@ -1574,12 +1582,16 @@ mod tests {
         let t0 = Instant::now();
         let failures = limiter.failures.lock().unwrap_or_else(|e| e.into_inner());
         drop(failures);
-        for _ in 0..3 { limiter.record_failure_at("k", t0); }
+        for _ in 0..3 {
+            limiter.record_failure_at("k", t0);
+        }
         // count well below MAX so still allowed; exact branch is IN-window increment.
         assert!(limiter.is_allowed_at("k", t0));
         // Poison-free saturation proof via direct entry sizing: max=3, many failures stay blocked.
         let l2 = LoginRateLimiter::new(3, std::time::Duration::from_secs(60));
-        for _ in 0..10 { l2.record_failure_at("k", t0); }
+        for _ in 0..10 {
+            l2.record_failure_at("k", t0);
+        }
         assert!(!l2.is_allowed_at("k", t0));
         l2.record_success("k");
         assert!(l2.is_allowed_at("k", t0));
@@ -1591,15 +1603,28 @@ mod tests {
         let limiter = LoginRateLimiter::new(1, std::time::Duration::from_secs(60));
         let t0 = Instant::now();
         // Seed 1030 expired (at t1) + 1 fresh entry, then one more failure at t1.
-        for i in 0..1030 { limiter.record_failure_at(&format!("old-{i}"), t0); }
+        for i in 0..1030 {
+            limiter.record_failure_at(&format!("old-{i}"), t0);
+        }
         let t1 = t0 + std::time::Duration::from_secs(61);
         limiter.record_failure_at("fresh", t1);
-        let len_before = limiter.failures.lock().unwrap_or_else(|e| e.into_inner()).len();
+        let len_before = limiter
+            .failures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len();
         // Insertion of "fresh" may itself have crossed 1024 and purged olds;
         // either way no expired old entry survives a >1024-triggering insert.
-        let has_old = limiter.failures.lock().unwrap_or_else(|e| e.into_inner())
-            .keys().any(|k| k.starts_with("old-"));
-        assert!(!has_old, "expired entries must be purged, len_before={len_before}");
+        let has_old = limiter
+            .failures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .any(|k| k.starts_with("old-"));
+        assert!(
+            !has_old,
+            "expired entries must be purged, len_before={len_before}"
+        );
         assert!(!limiter.is_allowed_at("fresh", t1));
     }
 
