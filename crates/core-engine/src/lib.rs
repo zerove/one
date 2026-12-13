@@ -1093,4 +1093,102 @@ mod tests {
         assert_eq!(resource.kind, "workspace");
         assert_eq!(resource.data["instances"], 13);
     }
+
+    // ---- round15: get_ticket / status transitions / pagination boundaries ----
+
+    fn engine_with_ticket() -> (CoreEngine, ServiceTicket) {
+        let mut engine = CoreEngine::new(":memory:").unwrap();
+        engine.register_service(&sample("svc-1")).unwrap();
+        let ticket = engine.create_ticket(&ticket_request("svc-1")).unwrap();
+        (engine, ticket)
+    }
+
+    #[test]
+    fn get_ticket_missing_returns_not_found_with_exact_message() {
+        let engine = CoreEngine::new(":memory:").unwrap();
+        match engine.get_ticket("missing-ticket") {
+            Err(EngineError::NotFound(message)) => {
+                assert_eq!(message, "ticket not found: missing-ticket")
+            }
+            other => panic!("expected NotFound, got {other:?}"),
+        }
+        // NotFound 的 Display 即内层消息（#[error("{0}")]，L33）。
+        assert_eq!(
+            engine.get_ticket("missing-ticket").unwrap_err().to_string(),
+            "ticket not found: missing-ticket"
+        );
+    }
+
+    #[test]
+    fn update_ticket_status_same_status_is_idempotent_and_unchanged() {
+        let (mut engine, ticket) = engine_with_ticket();
+        assert_eq!(ticket.status, TicketStatus::Open);
+        let again = engine
+            .update_ticket_status(&ticket.ticket_id, TicketStatus::Open)
+            .unwrap();
+        assert_eq!(again, ticket);
+        // 未写库副作用可观测：读回仍为原工单。
+        assert_eq!(engine.get_ticket(&ticket.ticket_id).unwrap(), ticket);
+    }
+
+    #[test]
+    fn update_ticket_status_illegal_transition_conflict_exact_message() {
+        let (mut engine, ticket) = engine_with_ticket();
+        // Open.can_transition_to 仅 InProgress|Closed（ticket.rs L31），
+        // Open->Resolved 非法；Display 为 open/resolved（L19-22, L39-42）。
+        let expected = format!(
+            "cannot transition ticket {} from open to resolved",
+            ticket.ticket_id
+        );
+        match engine.update_ticket_status(&ticket.ticket_id, TicketStatus::Resolved) {
+            Err(EngineError::Conflict(message)) => assert_eq!(message, expected),
+            other => panic!("expected Conflict, got {other:?}"),
+        }
+        // 拒绝后状态未被改动。
+        assert_eq!(
+            engine.get_ticket(&ticket.ticket_id).unwrap().status,
+            TicketStatus::Open
+        );
+    }
+
+    #[test]
+    fn update_ticket_status_legal_transition_reads_back_via_get_ticket() {
+        let (mut engine, ticket) = engine_with_ticket();
+        let updated = engine
+            .update_ticket_status(&ticket.ticket_id, TicketStatus::InProgress)
+            .unwrap();
+        assert_eq!(updated.status, TicketStatus::InProgress);
+        let read_back = engine.get_ticket(&ticket.ticket_id).unwrap();
+        assert_eq!(read_back.status, TicketStatus::InProgress);
+        assert_eq!(read_back.ticket_id, ticket.ticket_id);
+        assert_eq!(read_back.service_id, ticket.service_id);
+        assert_eq!(read_back.payload, ticket.payload);
+        assert_eq!(read_back.created_at, ticket.created_at);
+    }
+
+    #[test]
+    fn pagination_boundaries_exact() {
+        // 常量亲核：shared-types lib.rs L22/L24。
+        assert_eq!(DEFAULT_PAGE_LIMIT, 50);
+        assert_eq!(MAX_PAGE_LIMIT, 100);
+        // limit=None -> DEFAULT，offset=None -> 0
+        assert_eq!(pagination(None, None).unwrap(), (DEFAULT_PAGE_LIMIT, 0));
+        assert_eq!(pagination(None, None).unwrap(), (50, 0));
+        // limit=MAX 通过
+        assert_eq!(
+            pagination(Some(MAX_PAGE_LIMIT), None).unwrap(),
+            (MAX_PAGE_LIMIT, 0)
+        );
+        assert_eq!(pagination(Some(100), Some(7)).unwrap(), (100, 7));
+        // limit=0 与 MAX+1 同错精确消息
+        let expected = format!("limit must be between 1 and {MAX_PAGE_LIMIT}");
+        for bad in [0, MAX_PAGE_LIMIT + 1] {
+            match pagination(Some(bad), None) {
+                Err(EngineError::Validation(message)) => assert_eq!(message, expected),
+                other => panic!("expected Validation for limit={bad}, got {other:?}"),
+            }
+        }
+        // offset 显式值透传、None->0 已在首断言覆盖。
+        assert_eq!(pagination(Some(1), None).unwrap(), (1, 0));
+    }
 }
