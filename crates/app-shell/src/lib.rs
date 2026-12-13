@@ -853,6 +853,219 @@ pub fn Empty(message: String) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::{
+        AttributeValue, ElementId, Template, TemplateAttribute, TemplateNode, WriteMutations,
+    };
+
+    // 照 ui-components/tests/render_contract.rs 的 Collector：进程内收集
+    // class 与文本，不依赖浏览器/SSR 渲染器。
+    #[derive(Default)]
+    struct Collector {
+        classes: Vec<String>,
+        texts: Vec<String>,
+    }
+
+    fn walk_nodes(nodes: &[TemplateNode], out: &mut Collector) {
+        for node in nodes {
+            match node {
+                TemplateNode::Element {
+                    attrs, children, ..
+                } => {
+                    for attr in attrs.iter() {
+                        if let TemplateAttribute::Static { name, value, .. } = attr {
+                            if *name == "class" {
+                                out.classes.push(value.to_string());
+                            }
+                        }
+                    }
+                    walk_nodes(children, out);
+                }
+                TemplateNode::Text { text } => out.texts.push((*text).to_string()),
+                _ => {}
+            }
+        }
+    }
+
+    impl WriteMutations for Collector {
+        fn append_children(&mut self, _id: ElementId, _m: usize) {}
+        fn assign_node_id(&mut self, _path: &'static [u8], _id: ElementId) {}
+        fn create_placeholder(&mut self, _id: ElementId) {}
+        fn create_text_node(&mut self, value: &str, _id: ElementId) {
+            self.texts.push(value.to_string());
+        }
+        fn load_template(&mut self, template: Template, index: usize, _id: ElementId) {
+            walk_nodes(&template.roots[index..index + 1], self);
+        }
+        fn replace_node_with(&mut self, _id: ElementId, _m: usize) {}
+        fn replace_placeholder_with_nodes(&mut self, _path: &'static [u8], _m: usize) {}
+        fn insert_nodes_after(&mut self, _id: ElementId, _m: usize) {}
+        fn insert_nodes_before(&mut self, _id: ElementId, _m: usize) {}
+        fn set_attribute(
+            &mut self,
+            name: &'static str,
+            _ns: Option<&'static str>,
+            value: &AttributeValue,
+            _id: ElementId,
+        ) {
+            if name == "class" {
+                if let AttributeValue::Text(text) = value {
+                    self.classes.push(text.to_string());
+                }
+            }
+        }
+        fn set_node_text(&mut self, value: &str, _id: ElementId) {
+            self.texts.push(value.to_string());
+        }
+        fn create_event_listener(&mut self, _name: &'static str, _id: ElementId) {}
+        fn remove_event_listener(&mut self, _name: &'static str, _id: ElementId) {}
+        fn remove_node(&mut self, _id: ElementId) {}
+        fn push_root(&mut self, _id: ElementId) {}
+    }
+
+    fn rendered(app: fn() -> Element) -> Collector {
+        let mut dom = VirtualDom::new(app);
+        let mut collector = Collector::default();
+        dom.rebuild(&mut collector);
+        collector
+    }
+
+    fn has_class(rendered: &Collector, name: &str) -> bool {
+        rendered
+            .classes
+            .iter()
+            .flat_map(|v| v.split_whitespace())
+            .any(|t| t == name)
+    }
+
+    fn class_count(rendered: &Collector, name: &str) -> usize {
+        rendered
+            .classes
+            .iter()
+            .flat_map(|v| v.split_whitespace())
+            .filter(|t| *t == name)
+            .count()
+    }
+
+    fn has_text(rendered: &Collector, needle: &str) -> bool {
+        rendered.texts.iter().any(|t| t.contains(needle))
+    }
+
+    fn render_shell() -> Element {
+        rsx! {
+            Shell {
+                title: "总览".to_string(),
+                subtitle: rsx! { p { class: "app-subtitle", "副标题" } },
+                nav: rsx! { a { class: "nav-link active", href: "/", "首页" } },
+                p { "正文" }
+            }
+        }
+    }
+
+    #[test]
+    fn shell_renders_header_nav_and_children() {
+        let out = rendered(render_shell);
+        assert_eq!(
+            class_count(&out, "app-shell"),
+            1,
+            "classes={:?}",
+            out.classes
+        );
+        assert_eq!(class_count(&out, "app-header"), 1);
+        assert_eq!(class_count(&out, "app-nav"), 1);
+        assert!(has_class(&out, "app-subtitle"));
+        assert!(has_class(&out, "nav-link") && has_class(&out, "active"));
+        assert!(has_text(&out, "总览") && has_text(&out, "副标题"));
+        assert!(has_text(&out, "首页") && has_text(&out, "正文"));
+    }
+
+    fn render_notice_error_with_message() -> Element {
+        rsx! { Notice { kind: NoticeKind::Error, title: "保存失败".to_string(), message: Some("网络中断".to_string()) } }
+    }
+
+    #[test]
+    fn notice_error_with_message_renders_detail() {
+        let out = rendered(render_notice_error_with_message);
+        assert!(has_class(&out, "notice") && has_class(&out, "notice-error"));
+        assert!(!has_class(&out, "notice-warning"));
+        assert_eq!(class_count(&out, "notice-detail"), 1);
+        assert!(has_text(&out, "保存失败") && has_text(&out, "网络中断"));
+    }
+
+    fn render_notice_warning_without_message() -> Element {
+        rsx! { Notice { kind: NoticeKind::Warning, title: "注意".to_string(), message: None } }
+    }
+
+    #[test]
+    fn notice_warning_without_message_omits_detail() {
+        let out = rendered(render_notice_warning_without_message);
+        assert!(has_class(&out, "notice") && has_class(&out, "notice-warning"));
+        assert!(!has_class(&out, "notice-error"));
+        assert_eq!(
+            class_count(&out, "notice-detail"),
+            0,
+            "classes={:?}",
+            out.classes
+        );
+        assert!(has_text(&out, "注意"));
+        assert!(
+            !has_text(&out, "（）"),
+            "无 message 时不应渲染详情括注: {:?}",
+            out.texts
+        );
+    }
+
+    fn render_empty() -> Element {
+        rsx! { Empty { message: "暂无服务".to_string() } }
+    }
+
+    #[test]
+    fn empty_renders_message_with_empty_class() {
+        let out = rendered(render_empty);
+        assert_eq!(class_count(&out, "empty"), 1, "classes={:?}", out.classes);
+        assert!(has_text(&out, "暂无服务"));
+    }
+
+    fn render_login_screen() -> Element {
+        rsx! { LoginScreen { title: "登录".to_string(), subtitle: "欢迎回来".to_string(), p { "表单区" } } }
+    }
+
+    #[test]
+    fn login_screen_delegates_to_form_shell_classes() {
+        let out = rendered(render_login_screen);
+        for class in ["login-shell", "login-card", "login-title", "login-subtitle"] {
+            assert_eq!(
+                class_count(&out, class),
+                1,
+                "缺少 {class}: {:?}",
+                out.classes
+            );
+        }
+        assert!(has_text(&out, "登录") && has_text(&out, "欢迎回来"));
+        assert!(has_text(&out, "表单区"));
+    }
+
+    #[test]
+    fn base_css_defines_shell_and_notice_classes() {
+        for class in [
+            ".app-shell",
+            ".app-header",
+            ".app-brand",
+            ".app-subtitle",
+            ".app-nav",
+            ".nav-link",
+            ".nav-link.active",
+            ".notice",
+            ".notice-error",
+            ".notice-detail",
+            ".notice-info",
+            ".empty",
+        ] {
+            assert!(BASE_CSS.contains(class), "缺少样式 {class}");
+        }
+        // 已知缺口（不在此硬凑通过）：Warning 的 notice-warning 无 BASE_CSS 规则，
+        // 仅靠 .notice 基类兜底；若后续补齐规则，应把 ".notice-warning" 加入上表。
+        assert!(!BASE_CSS.contains(".notice-warning"));
+    }
 
     #[test]
     fn form_shell_css_classes_exist() {
