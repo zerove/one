@@ -120,6 +120,7 @@ fn empty_args_ok_prints_help() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::await_holding_lock)] // env 锁须跨 await 全程持有，否则其他用例会污染 env
 async fn services_register_then_list_roundtrip_via_run_backend() {
     let _lock = env_lock();
     let _env = EnvGuard::install();
@@ -175,6 +176,7 @@ async fn services_register_then_list_roundtrip_via_run_backend() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::await_holding_lock)] // env 锁须跨 await 全程持有，否则其他用例会污染 env
 async fn tickets_create_referencing_registered_service_via_run_backend() {
     let _lock = env_lock();
     let _env = EnvGuard::install();
