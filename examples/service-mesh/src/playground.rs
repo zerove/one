@@ -89,6 +89,10 @@ pub fn Playground() -> Element {
     let mut table_sorted_column = use_signal(String::new);
     let mut table_sort_direction = use_signal(|| "asc".to_string());
     let mut icon_tab = use_signal(|| "桌面端".to_string());
+    let mut checked_standard = use_signal(|| false);
+    let mut open_accordion_group = use_signal(|| false);
+    let mut date_error_value = use_signal(|| "2026-12-09".to_string());
+    let mut date_disabled_value = use_signal(|| "2026-12-10".to_string());
     let mut table_rows = vec![
         vec!["Desktop".to_string(), "ok".to_string()],
         vec!["Mobile".to_string(), "ok".to_string()],
@@ -866,6 +870,60 @@ pub fn Button() -> Element {
                     Input { label: "Icon".to_string(), value: text(), placeholder: "搜索".to_string(), oninput: move |value| text.set(value), icon: Some("search".to_string()) }
                     Input { label: "Disabled".to_string(), value: "disabled".to_string(), placeholder: "".to_string(), oninput: move |_| {}, disabled: Some(true) }
                     Input { label: "Readonly".to_string(), value: "readonly".to_string(), placeholder: "".to_string(), oninput: move |_| {}, readonly: Some(true) }
+                }
+                article { class: "card extended-demo",
+                    h2 { "table standard variants" }
+                    Table {
+                        headers: vec!["平台".to_string(), "状态".to_string()],
+                        rows: vec![vec!["Desktop".to_string(), "ok".to_string()]],
+                        caption: Some("标准表格".to_string()),
+                        empty_message: Some("暂无数据".to_string()),
+                        variant: Some("standard".to_string()),
+                        id: Some("table-standard-demo".to_string()),
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "accordion group variants" }
+                    Accordion {
+                        title: "Accordion Group".to_string(),
+                        open: open_accordion_group(),
+                        ontoggle: move |value| open_accordion_group.set(value),
+                        id: Some("accordion-group-demo".to_string()),
+                        variant: Some("group".to_string()),
+                        p { "组内展开内容" }
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "datepicker error variants" }
+                    DatePicker {
+                        label: "Error date".to_string(),
+                        value: date_error_value(),
+                        onchange: move |value: String| { date_error_value.set(value.clone()); last_event.set(format!("DatePicker Error onchange: {value}")); },
+                        id: Some("date-picker-error-demo".to_string()),
+                        error: Some("日期超出可选范围".to_string()),
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "datepicker disabled variants" }
+                    DatePicker {
+                        label: "Disabled date".to_string(),
+                        value: date_disabled_value(),
+                        onchange: move |value: String| { date_disabled_value.set(value.clone()); last_event.set(format!("DatePicker Disabled onchange: {value}")); },
+                        id: Some("date-picker-disabled-demo".to_string()),
+                        disabled: Some(true),
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "fileupload default variants" }
+                    FileUpload { label: "Default upload".to_string(), accept: Some(".png,.json".to_string()), multiple: Some(false), onchange: move |value| last_event.set(format!("FileUpload Default onchange: {value}")), id: Some("file-upload-default-demo".to_string()), description: Some("请选择单个文件".to_string()), error: None }
+                }
+                article { class: "card extended-demo",
+                    h2 { "fileupload error variants" }
+                    FileUpload { label: "Error upload".to_string(), accept: Some(".png,.json".to_string()), multiple: Some(false), onchange: move |value| last_event.set(format!("FileUpload Error onchange: {value}")), id: Some("file-upload-error-demo".to_string()), error: Some("文件类型不支持".to_string()) }
+                }
+                article { class: "card extended-demo",
+                    h2 { "checkbox standard variants" }
+                    Checkbox { label: "Standard unchecked".to_string(), checked: checked_standard(), onchange: move |value| { checked_standard.set(value); last_event.set(format!("Checkbox Standard onchange: {value}")); }, id: Some("checkbox-standard-demo".to_string()) }
                 }
             }
         }
