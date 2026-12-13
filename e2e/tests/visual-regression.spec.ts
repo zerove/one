@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-// Playground uses component assertions + responsive checks; full-page pixels are intentionally kept off volatile screenshots.
-const PAGES = ['/portal', '/docs', '/templates', '/diagnostics', '/workbench', '/orders', '/scaffold', '/login'];
+// Playground previously kept off volatile screenshots; now baselined at the same 0.05 threshold — see REPORT if event-terminal/clock lines jitter.
+const PAGES = ['/portal', '/docs', '/templates', '/diagnostics', '/workbench', '/orders', '/scaffold', '/login', '/playground'];
 
 // Portal-family pages mount WebSubnav; Shell pages use AppNav, and Login has no Shell.
 const READY_SELECTORS: Record<string, string> = {
@@ -13,6 +13,8 @@ const READY_SELECTORS: Record<string, string> = {
   '/orders': '.app-nav',
   '/scaffold': '.app-nav',
   '/login': '.login-card',
+  // playground.rs:130 main.playground.scaffold-shell.playground-shell is the hydrated shell; also contains .web-subnav, so compatible with portal-family ready wait.
+  '/playground': '.scaffold-shell',
 };
 const VIEWPORTS = [
   { name: 'mobile-390', width: 390, height: 844 },
@@ -64,6 +66,10 @@ for (const viewport of VIEWPORTS) {
           expect(buttonStyle.padding).toBe('10px 14px');
         }
 
+        if (path === '/playground') {
+          await expect(page.locator('.scaffold-shell')).toBeVisible({ timeout: 15_000 });
+          await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+        }
         if (path === '/templates') {
           await expect(page.locator('.templates-grid')).toBeVisible({ timeout: 15_000 });
           await expect(page.locator('.tpl-card')).toHaveCount(4, { timeout: 15_000 });
