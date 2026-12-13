@@ -75,3 +75,77 @@ test('Checkbox standard unchecked variant contract on playground', async ({ page
   await expect(checkbox).toHaveAttribute('data-component-variant', 'standard');
   await expect(checkbox.locator('input[type="checkbox"]')).not.toBeChecked();
 });
+
+test('SplitPane vertical/dark variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  // nav.rs:332-338 vertical -> stitch-split-pane vertical, split-pane-dark/vertical.
+  const pane = page.locator('[data-component-id="split-pane-dark"]');
+  await expect(pane).toHaveAttribute('data-component-type', 'split-pane');
+  await expect(pane).toHaveAttribute('data-component-variant', 'vertical');
+  await expect(pane).toHaveClass(/vertical/);
+  await expect(pane).toContainText('Vertical left');
+  await expect(pane).toContainText('Vertical right');
+  await expect(pane.locator('.split-pane-side')).toHaveCount(2);
+});
+
+test('Affix static/dark variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  // feedback.rs:228-233 sticky=false -> style empty, affix-dark/static.
+  const affix = page.locator('[data-component-id="affix-dark"]');
+  await expect(affix).toHaveAttribute('data-component-type', 'affix');
+  await expect(affix).toHaveAttribute('data-component-variant', 'static');
+  await expect(affix).toContainText('Static toolbar');
+  await expect(affix).not.toHaveAttribute('style', /top:/);
+});
+
+test('PricingCard default variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  // feedback.rs:201-213 featured=false -> pricing-card-default/default, no badge, btn-outline.
+  const card = page.locator('[data-component-id="pricing-card-default"]');
+  await expect(card).toHaveAttribute('data-component-type', 'pricing-card');
+  await expect(card).toHaveAttribute('data-component-variant', 'default');
+  await expect(card).not.toHaveClass(/featured/);
+  await expect(card).toContainText('¥0');
+  await expect(card.getByRole('button', { name: '开始使用' })).toHaveClass(/btn-outline/);
+});
+
+test('InfiniteScroll loading variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  // feedback.rs:341 loading=true wins over has_more=true: no load-more button.
+  const root = page.locator('[data-component-id="infinite-scroll-loading"]');
+  await expect(root).toHaveAttribute('data-component-type', 'infinite-scroll');
+  await expect(root).toHaveAttribute('data-component-variant', 'loading');
+  await expect(root.locator('.infinite-scroll-list p')).toHaveText(['Loading 1']);
+  await expect(root).toContainText('加载中…');
+  await expect(root.getByRole('button', { name: '加载更多' })).toHaveCount(0);
+});
+
+test('PullToRefresh loading variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  // feedback.rs:316 refreshing=true -> loading/loading, aria-busy=true, disabled.
+  const root = page.locator('[data-component-id="pull-to-refresh-loading"]');
+  await expect(root).toHaveAttribute('data-component-type', 'pull-to-refresh');
+  await expect(root).toHaveAttribute('data-component-variant', 'loading');
+  await expect(root).toHaveAttribute('aria-busy', 'true');
+  await expect(root.locator('.pull-refresh-button')).toContainText('刷新中…');
+  await expect(root.locator('.pull-refresh-button')).toBeDisabled();
+});
+
+test('ConfirmDialog default variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  // overlay.rs:405-428 closed renders empty; destructive=false -> default/default.
+  await expect(page.locator('[data-component-id="confirm-dialog-default"]')).toHaveCount(0);
+  await page.getByRole('button', { name: '打开默认 ConfirmDialog' }).click();
+  const dialog = page.locator('[data-component-id="confirm-dialog-default"]');
+  await expect(dialog).toHaveAttribute('data-component-type', 'confirm-dialog');
+  await expect(dialog).toHaveAttribute('data-component-variant', 'default');
+  await expect(dialog).toHaveAttribute('role', 'alertdialog');
+  await expect(dialog).toHaveAttribute('aria-label', '确认继续？');
+  await expect(dialog).toContainText('此操作将继续执行。');
+});

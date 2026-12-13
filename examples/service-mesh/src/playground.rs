@@ -93,6 +93,8 @@ pub fn Playground() -> Element {
     let mut open_accordion_group = use_signal(|| false);
     let mut date_error_value = use_signal(|| "2026-12-09".to_string());
     let mut date_disabled_value = use_signal(|| "2026-12-10".to_string());
+    let mut confirm_default_open = use_signal(|| false);
+    let mut pull_refreshing_held = use_signal(|| true);
     let mut table_rows = vec![
         vec!["Desktop".to_string(), "ok".to_string()],
         vec!["Mobile".to_string(), "ok".to_string()],
@@ -924,6 +926,40 @@ pub fn Button() -> Element {
                 article { class: "card extended-demo",
                     h2 { "checkbox standard variants" }
                     Checkbox { label: "Standard unchecked".to_string(), checked: checked_standard(), onchange: move |value| { checked_standard.set(value); last_event.set(format!("Checkbox Standard onchange: {value}")); }, id: Some("checkbox-standard-demo".to_string()) }
+                }
+                article { class: "card extended-demo",
+                    h2 { "splitpane vertical variants" }
+                    SplitPane { title: Some("Split Pane Vertical".to_string()), orientation: Some("vertical".to_string()), left: rsx! { p { "Vertical left" } }, right: rsx! { pre { class: "code-block", "Vertical right" } } }
+                }
+                article { class: "card extended-demo",
+                    h2 { "affix static variants" }
+                    Affix { sticky: Some(false), offset: Some("12px".to_string()), p { class: "kpi-note", "Static toolbar" } }
+                }
+                article { class: "card extended-demo",
+                    h2 { "pricingcard default variants" }
+                    PricingCard { title: "Basic".to_string(), price: "¥0".to_string(), period: Some("/ month".to_string()), description: Some("基础组件库".to_string()), features: vec!["Basic widgets".to_string()], cta_label: Some("开始使用".to_string()), featured: Some(false), onclick: Some(EventHandler::new(move |_| last_event.set("PricingCard Basic onclick".to_string()))) }
+                }
+                article { class: "card extended-demo",
+                    h2 { "infinitescroll loading variants" }
+                    InfiniteScroll { items: vec!["Loading 1".to_string()], loading: true, has_more: true, aria_label: Some("无限滚动加载".to_string()), onloadmore: move |_| {} }
+                }
+                article { class: "card extended-demo",
+                    h2 { "pulltorefresh loading variants" }
+                    PullToRefresh { refreshing: pull_refreshing_held(), onrefresh: move |_| { pull_refreshing_held.set(true); last_event.set("PullToRefresh Held onrefresh".to_string()); }, p { class: "kpi-note", "Loading refresh content" } }
+                }
+                article { class: "card extended-demo",
+                    h2 { "confirmdialog default variants" }
+                    button { class: "btn-outline", r#type: "button", onclick: move |_| confirm_default_open.set(true), "打开默认 ConfirmDialog" }
+                    ConfirmDialog {
+                        title: "确认继续？".to_string(),
+                        description: "此操作将继续执行。".to_string(),
+                        confirm_label: "确认继续".to_string(),
+                        cancel_label: Some("取消".to_string()),
+                        open: confirm_default_open(),
+                        destructive: Some(false),
+                        ontoggle: move |value| confirm_default_open.set(value),
+                        onconfirm: move |_| last_event.set("ConfirmDialog Default onconfirm".to_string()),
+                    }
                 }
             }
         }

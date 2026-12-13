@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+// Round13: the six former gap tests below are now positive contracts;
+// dedicated per-branch contracts live in stitch-gaps13.spec.ts.
 // Round12 dynamic variants: independently lock dynamic branches that earlier
 // specs only mentioned in passing. Every interactive test does its own
 // goto('/playground') to isolate shared signals (open_dropdown etc.).
@@ -45,31 +47,29 @@ test('Popover open state switches id and variant and shows panel', async ({ page
   await expect(open.getByRole('button', { name: '显示 Popover' })).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('SplitPane dark branch gap: only horizontal instance reachable, static default locked', async ({ page }) => {
+test('SplitPane dark branch: vertical instance renders dark/vertical', async ({ page }) => {
   await gotoPlayground(page);
-  // nav.rs SplitPane: vertical -> split-pane-dark/vertical exists in source,
-  // but playground:582 only instantiates orientation=horizontal. No vertical
-  // entry exists, so the dark branch is a documented gap (see REPORT), not
-  // hard-tested. Lock the reachable horizontal contract independently here.
-  const pane = page.locator('[data-component-id="split-pane-default"]');
-  await expect(pane).toHaveAttribute('data-component-variant', 'horizontal');
+  // nav.rs:337-338 vertical -> split-pane-dark/vertical, class vertical.
+  // Round13: playground now has a vertical instance ("Split Pane Vertical").
+  const pane = page.locator('[data-component-id="split-pane-dark"]');
+  await expect(pane).toHaveAttribute('data-component-variant', 'vertical');
   await expect(pane).toHaveAttribute('data-component-type', 'split-pane');
-  await expect(pane).toHaveClass(/horizontal/);
-  await expect(page.locator('[data-component-id="split-pane-dark"]')).toHaveCount(0);
+  await expect(pane).toHaveClass(/vertical/);
+  await expect(pane).toContainText('Split Pane Vertical');
+  await expect(pane).toContainText('Vertical left');
+  await expect(pane).toContainText('Vertical right');
   await expect(pane.locator('.split-pane-side')).toHaveCount(2);
 });
 
-test('Affix dark branch gap: playground fixes sticky=true, static sticky locked', async ({ page }) => {
+test('Affix dark branch: static instance renders dark/static without top style', async ({ page }) => {
   await gotoPlayground(page);
-  // feedback.rs Affix: sticky=false -> affix-dark/static. Playground:692
-  // passes sticky: Some(true) with no toggle, so affix-dark is unreachable
-  // from existing entries. Lock reachable sticky contract + dark absence.
-  const affix = page.locator('[data-component-id="affix-default"]');
-  await expect(affix).toHaveAttribute('data-component-variant', 'sticky');
+  // feedback.rs:221-233 sticky=false -> affix-dark/static, style String::new()
+  // (no top). Round13 static instance text "Static toolbar".
+  const affix = page.locator('[data-component-id="affix-dark"]');
+  await expect(affix).toHaveAttribute('data-component-variant', 'static');
   await expect(affix).toHaveAttribute('data-component-type', 'affix');
-  await expect(affix).toHaveAttribute('style', /top: 12px/);
-  await expect(affix).toContainText('Sticky toolbar');
-  await expect(page.locator('[data-component-id="affix-dark"]')).toHaveCount(0);
+  await expect(affix).toContainText('Static toolbar');
+  await expect(affix).not.toHaveAttribute('style', /top:/);
 });
 
 test('ImagePreview open state switches id to dark and shows dialog', async ({ page }) => {
@@ -128,66 +128,61 @@ test('SwipeAction open state via content click switches id to dark', async ({ pa
   await expect(page.locator('.scaffold-side .terminal')).toContainText('SwipeAction onchoose: 归档');
 });
 
-test('PullToRefresh idle contract locked; loading state is transient by source', async ({ page }) => {
+test('PullToRefresh loading branch: static refreshing instance locks loading contract', async ({ page }) => {
   await gotoPlayground(page);
-  // feedback.rs: refreshing=true -> pull-to-refresh-loading/loading,
-  // aria-busy=true, button disabled + "刷新中…". Playground onrefresh does
-  // set(true) then set(false) synchronously in the same handler, so the
-  // loading render is transient and not stably capturable. We lock the idle
-  // contract and assert the loading id never persists (no timing-fragile
-  // assertion on the transient frame). See REPORT.
-  const root = page.locator('[data-component-id="pull-to-refresh-default"]');
-  await expect(root).toHaveAttribute('data-component-variant', 'default');
+  // feedback.rs:316 refreshing=true -> pull-to-refresh-loading/loading,
+  // aria-busy=true, button disabled + "刷新中…". Round13 static
+  // refreshing=true instance makes this stably reachable (the interactive
+  // instance's transient set(true)->set(false) remains covered by idle test below via stitch-pages).
+  const root = page.locator('[data-component-id="pull-to-refresh-loading"]');
+  await expect(root).toHaveAttribute('data-component-variant', 'loading');
   await expect(root).toHaveAttribute('data-component-type', 'pull-to-refresh');
-  await expect(root).toHaveAttribute('aria-busy', 'false');
+  await expect(root).toHaveAttribute('aria-busy', 'true');
   const button = root.locator('.pull-refresh-button');
-  await expect(button).toContainText('下拉刷新 / 点击刷新');
-  await expect(button).toBeEnabled();
-  await expect(page.locator('[data-component-id="pull-to-refresh-loading"]')).toHaveCount(0);
-
-  await button.click();
-  await expect(page.locator('.scaffold-side .terminal')).toContainText('PullToRefresh onrefresh');
-  // After the synchronous set(true)->set(false), idle contract holds again.
-  await expect(root).toHaveAttribute('data-component-variant', 'default');
-  await expect(root).toHaveAttribute('aria-busy', 'false');
-  await expect(page.locator('[data-component-id="pull-to-refresh-loading"]')).toHaveCount(0);
+  await expect(button).toContainText('刷新中…');
+  await expect(button).toBeDisabled();
+  await expect(root).toContainText('Loading refresh content');
 });
 
-test('InfiniteScroll loading branch gap: playground fixes loading=false', async ({ page }) => {
+test('InfiniteScroll loading branch: static loading instance locks loading contract', async ({ page }) => {
   await gotoPlayground(page);
-  // feedback.rs: loading=true -> infinite-scroll-loading/loading + "加载中…".
-  // Playground:803 passes loading: false literally with no signal, so the
-  // loading branch is unreachable. Lock reachable default contract + absence.
-  const root = page.locator('[data-component-id="infinite-scroll-default"]');
-  await expect(root).toHaveAttribute('data-component-variant', 'default');
+  // feedback.rs:341 loading=true -> infinite-scroll-loading/loading + "加载中…",
+  // items still listed, no "加载更多" button (loading branch wins over has_more).
+  const root = page.locator('[data-component-id="infinite-scroll-loading"]');
+  await expect(root).toHaveAttribute('data-component-variant', 'loading');
   await expect(root).toHaveAttribute('data-component-type', 'infinite-scroll');
-  await expect(root.locator('.infinite-scroll-list p')).toHaveText(['Item 1', 'Item 2', 'Item 3']);
-  await expect(page.locator('[data-component-id="infinite-scroll-loading"]')).toHaveCount(0);
-  await expect(root).not.toContainText('加载中…');
+  await expect(root.locator('.infinite-scroll-list p')).toHaveText(['Loading 1']);
+  await expect(root).toContainText('加载中…');
+  await expect(root.getByRole('button', { name: '加载更多' })).toHaveCount(0);
 });
 
-test('ConfirmDialog non-destructive branch gap: playground fixes destructive=true', async ({ page }) => {
+test('ConfirmDialog non-destructive branch: default instance opens as default', async ({ page }) => {
   await gotoPlayground(page);
-  // overlay.rs ConfirmDialog: destructive=false -> confirm-dialog-default.
-  // Playground:444-448 passes destructive: Some(true); the only open entry
-  // ("打开 ConfirmDialog") therefore reaches confirm-dialog-dark. The
-  // default branch has no reachable entry: documented gap, not hard-tested.
+  // overlay.rs:405-428 !open -> empty; destructive=false -> confirm-dialog-default/default.
   await expect(page.locator('[data-component-id="confirm-dialog-default"]')).toHaveCount(0);
-  await page.getByRole('button', { name: '打开 ConfirmDialog' }).click();
-  const dark = page.locator('[data-component-id="confirm-dialog-dark"]');
-  await expect(dark).toHaveAttribute('data-component-variant', 'destructive');
-  await expect(page.locator('[data-component-id="confirm-dialog-default"]')).toHaveCount(0);
+  await page.getByRole('button', { name: '打开默认 ConfirmDialog' }).click();
+  const def = page.locator('[data-component-id="confirm-dialog-default"]');
+  await expect(def).toHaveAttribute('data-component-variant', 'default');
+  await expect(def).toHaveAttribute('data-component-type', 'confirm-dialog');
+  await expect(def).toHaveAttribute('role', 'alertdialog');
+  await expect(def).toHaveAttribute('aria-label', '确认继续？');
+  await expect(def).toContainText('此操作将继续执行。');
+  await expect(page.locator('[data-component-id="confirm-dialog-dark"]')).toHaveCount(0);
 });
 
-test('PricingCard default branch gap: playground fixes featured=true', async ({ page }) => {
+test('PricingCard default branch: non-featured renders default without badge', async ({ page }) => {
   await gotoPlayground(page);
-  // feedback.rs PricingCard: featured=false -> pricing-card-default/default.
-  // Playground:704 passes featured: Some(true); no non-featured instance
-  // exists: documented gap, not hard-tested. Lock reachable featured contract.
-  const featured = page.locator('[data-component-id="pricing-card-featured"]');
-  await expect(featured).toHaveAttribute('data-component-variant', 'featured');
-  await expect(featured).toHaveAttribute('data-component-type', 'pricing-card');
-  await expect(page.locator('[data-component-id="pricing-card-default"]')).toHaveCount(0);
+  // feedback.rs:201-213 featured=false -> pricing-card-default/default,
+  // class without "featured", no "推荐" badge, cta class btn-outline, period "/ month".
+  const def = page.locator('[data-component-id="pricing-card-default"]');
+  await expect(def).toHaveAttribute('data-component-variant', 'default');
+  await expect(def).toHaveAttribute('data-component-type', 'pricing-card');
+  await expect(def).not.toHaveClass(/featured/);
+  await expect(def).not.toContainText('推荐');
+  await expect(def).toContainText('Basic');
+  await expect(def).toContainText('¥0');
+  await expect(def).toContainText('Basic widgets');
+  await expect(def.getByRole('button', { name: '开始使用' })).toHaveClass(/btn-outline/);
 });
 
 test('Combobox dropdown opens listbox via toggle with filtered option', async ({ page }) => {
