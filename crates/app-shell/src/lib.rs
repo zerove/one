@@ -176,15 +176,15 @@ td.payload { max-width: 320px; word-break: break-word; }
 .user-row button:hover { background: var(--surface-container-high); }
 .field { display: grid; gap: 6px; }
 .field-label { color: var(--on-surface-variant); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
-.field-input { background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: var(--rounded-DEFAULT); color: var(--on-surface); padding: 10px 12px; font-size: 14px; font-family: inherit; }
+.field-input { background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: var(--rounded-DEFAULT); color: var(--on-surface); padding: 10px 12px; font-size: 14px; font-family: inherit; min-width: 0; }
 .field-input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
 .notice-info { background: var(--dark-secondary-container); border: 1px solid var(--dark-secondary); color: var(--dark-secondary); }
 .notice-message { font-weight: 600; }
 
 /* scaffold + workbench layouts */
-.scaffold-shell { display: grid; grid-template-columns: 220px 1fr 360px; gap: 0; min-height: 100vh; }
-.scaffold-side { border-right: 1px solid var(--outline-variant); padding: 16px; background: var(--surface-container-low); display: flex; flex-direction: column; gap: 12px; }
-.scaffold-main { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.scaffold-shell { display: grid; grid-template-columns: 220px minmax(0, 1fr) 360px; gap: 0; min-height: 100vh; }
+.scaffold-side { border-right: 1px solid var(--outline-variant); padding: 16px; background: var(--surface-container-low); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.scaffold-main { padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .scaffold-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .scaffold-header h1 { margin: 0; font-family: var(--font-headline); font-size: 24px; }
 .scaffold-header p { margin: 4px 0 0; color: var(--on-surface-variant); font-size: 14px; max-width: 50ch; }
@@ -434,8 +434,8 @@ button.btn-primary:disabled, button.btn-outline:disabled { opacity: 0.6; cursor:
 .component-docs-grid h2 { margin: 8px 0 0; font-size: 18px; }
 .component-docs-inspector h3 { margin: 12px 0 6px; }
 .component-docs-inspector .menu-item { padding: 6px 8px; }
-.playground-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-.primitive-demo { display: flex; flex-direction: column; gap: 12px; }
+.playground-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.primitive-demo { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .primitive-demo h2 { margin: 0; font-family: var(--font-code); font-size: 14px; color: var(--on-surface-variant); }
 
 /* Templates library (Stitch one 全栈模板 · responsive desktop + mobile) */
