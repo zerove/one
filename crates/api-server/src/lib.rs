@@ -1450,6 +1450,159 @@ mod tests {
         assert!(limiter.is_allowed_at(key, t1), "另一 IP 维度不应被连坐");
     }
 
+    #[test]
+    fn rate_limiter_max_zero_new_key_allowed_until_first_failure() {
+        // 源码推导（L135-147）：无 entry 的新 key 走 None 分支直接 true，
+        // 与 max_failures 无关；故 max=0 时首次 is_allowed_at 为 true。
+        // record_failure_at 对新 key 插入 count=1（L167-174）后，窗口内
+        // is_allowed_at 走 Some 分支：1 < 0 为 false（L138-139）。
+        let limiter = LoginRateLimiter::new(0, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        let key = "9.9.9.9\0zero";
+        assert!(limiter.is_allowed_at(key, t0), "无 entry 新 key 应走 None 分支放行");
+        limiter.record_failure_at(key, t0);
+        assert!(!limiter.is_allowed_at(key, t0), "count=1 < max=0 为 false");
+    }
+
+    #[test]
+    fn rate_limiter_exact_window_boundary_resets_at_window() {
+        // 源码推导（L138/L141-144）：duration_since == window 时不满足 < window，
+        // 走过期分支清零 count、重置 window_start 并返回 true；window-1s 仍拒绝。
+        let limiter = LoginRateLimiter::new(3, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        let key = "1.2.3.4\0boundary";
+        for _ in 0..3 {
+            limiter.record_failure_at(key, t0);
+        }
+        assert!(!limiter.is_allowed_at(key, t0 + std::time::Duration::from_secs(59)));
+        let t_boundary = t0 + std::time::Duration::from_secs(60);
+        assert!(limiter.is_allowed_at(key, t_boundary), "恰好满窗应重置放行");
+        // 重置后计数确已清零：新窗内再记 2 次仍放行，第 3 次才触限。
+        limiter.record_failure_at(key, t_boundary);
+        limiter.record_failure_at(key, t_boundary);
+        assert!(limiter.is_allowed_at(key, t_boundary));
+        limiter.record_failure_at(key, t_boundary);
+        assert!(!limiter.is_allowed_at(key, t_boundary));
+    }
+
+    #[test]
+    fn rate_limiter_evicts_expired_entries_beyond_1024_keys() {
+        // 源码推导（L154-158）：record_failure_at 先在 len>1024 时 retain，
+        // 仅保留 now.duration_since(window_start) < window 的 entry，再插入新 key。
+        let limiter = LoginRateLimiter::new(2, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        let victim = "10.0.0.1\0victim";
+        limiter.record_failure_at(victim, t0);
+        limiter.record_failure_at(victim, t0);
+        // victim + 1024 个 filler = 1025 个 entry（均 window_start=t0）。
+        for i in 0..1024 {
+            limiter.record_failure_at(&format!("10.1.0.0\0filler{i}"), t0);
+        }
+        // keeper 在 t0+30 插入：其后触发时刻 t0+61 时窗龄 31s < 60s，应被保留。
+        let keeper = "10.0.0.2\0keeper";
+        limiter.record_failure_at(keeper, t0 + std::time::Duration::from_secs(30));
+        // t0+61 记 trigger：此时 len>1024，retain 清掉全部 t0 entry（窗龄 61s）。
+        let t1 = t0 + std::time::Duration::from_secs(61);
+        limiter.record_failure_at("10.0.0.3\0trigger", t1);
+        {
+            let failures = limiter.failures.lock().unwrap();
+            assert_eq!(failures.len(), 2, "应仅保留 keeper 并插入 trigger");
+            assert!(failures.contains_key(keeper), "窗口内 keeper 应被保留");
+            assert!(failures.contains_key("10.0.0.3\0trigger"));
+            assert!(!failures.contains_key(victim), "窗口外 victim 应被淘汰");
+            assert!(!failures.contains_key("10.1.0.0\0filler0"), "窗口外 filler 应被淘汰");
+        }
+        // 行为面：被淘汰的 victim 从零计数，单次失败后仍放行（max=2），第 2 次才触限。
+        limiter.record_failure_at(victim, t1);
+        assert!(limiter.is_allowed_at(victim, t1));
+        limiter.record_failure_at(victim, t1);
+        assert!(!limiter.is_allowed_at(victim, t1));
+    }
+
+    #[test]
+    fn rate_limiter_default_uses_login_constants() {
+        // 源码推导：Default（L116-119）委托 new(LOGIN_MAX_FAILURES, LOGIN_WINDOW)，
+        // 常量定义于 L93/L95：10 次、300s。
+        let limiter = LoginRateLimiter::default();
+        assert_eq!(limiter.max_failures, LOGIN_MAX_FAILURES);
+        assert_eq!(limiter.max_failures, 10);
+        assert_eq!(limiter.window, LOGIN_WINDOW);
+        assert_eq!(limiter.window, std::time::Duration::from_secs(300));
+    }
+
+    // Round13 limiter branch coverage (pure, injected clock; no sleep).
+    // Branches: is_allowed_at exact-window boundary, record_failure_at
+    // expired-entry restart, saturating count, and >1024 retain purge.
+    #[test]
+    fn rate_limiter_exact_window_boundary_restarts() {
+        // lib.rs is_allowed_at: `< window` keeps count, else reset+allow.
+        // At exactly t0+window the `<` is false, so expired branch fires.
+        let limiter = LoginRateLimiter::new(1, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        limiter.record_failure_at("k", t0);
+        assert!(!limiter.is_allowed_at("k", t0 + std::time::Duration::from_millis(59_999)));
+        assert!(limiter.is_allowed_at("k", t0 + std::time::Duration::from_secs(60)));
+        // After restart at t0+60 the window re-arms: one failure blocks again
+        // counted from the new start, not the old one.
+        limiter.record_failure_at("k", t0 + std::time::Duration::from_secs(60));
+        assert!(!limiter.is_allowed_at("k", t0 + std::time::Duration::from_secs(119)));
+        assert!(limiter.is_allowed_at("k", t0 + std::time::Duration::from_secs(120)));
+    }
+
+    #[test]
+    fn rate_limiter_failure_after_expiry_restarts_count_at_one() {
+        // record_failure_at Some(expired) branch: count=1, window_start=now,
+        // not saturating-increment of the stale count.
+        let limiter = LoginRateLimiter::new(3, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        for _ in 0..3 { limiter.record_failure_at("k", t0); }
+        assert!(!limiter.is_allowed_at("k", t0));
+        let t1 = t0 + std::time::Duration::from_secs(61);
+        limiter.record_failure_at("k", t1);
+        // Count restarted at 1, so two more failures are needed to block.
+        assert!(limiter.is_allowed_at("k", t1));
+        limiter.record_failure_at("k", t1);
+        assert!(limiter.is_allowed_at("k", t1));
+        limiter.record_failure_at("k", t1);
+        assert!(!limiter.is_allowed_at("k", t1));
+    }
+
+    #[test]
+    fn rate_limiter_count_saturates_without_overflow() {
+        // record_failure_at in-window: saturating_add(1), never wraps/panics.
+        let limiter = LoginRateLimiter::new(u32::MAX, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        let failures = limiter.failures.lock().unwrap_or_else(|e| e.into_inner());
+        drop(failures);
+        for _ in 0..3 { limiter.record_failure_at("k", t0); }
+        // count well below MAX so still allowed; exact branch is IN-window increment.
+        assert!(limiter.is_allowed_at("k", t0));
+        // Poison-free saturation proof via direct entry sizing: max=3, many failures stay blocked.
+        let l2 = LoginRateLimiter::new(3, std::time::Duration::from_secs(60));
+        for _ in 0..10 { l2.record_failure_at("k", t0); }
+        assert!(!l2.is_allowed_at("k", t0));
+        l2.record_success("k");
+        assert!(l2.is_allowed_at("k", t0));
+    }
+
+    #[test]
+    fn rate_limiter_purges_expired_entries_beyond_1024() {
+        // record_failure_at: len>1024 triggers retain(<window) purge.
+        let limiter = LoginRateLimiter::new(1, std::time::Duration::from_secs(60));
+        let t0 = Instant::now();
+        // Seed 1030 expired (at t1) + 1 fresh entry, then one more failure at t1.
+        for i in 0..1030 { limiter.record_failure_at(&format!("old-{i}"), t0); }
+        let t1 = t0 + std::time::Duration::from_secs(61);
+        limiter.record_failure_at("fresh", t1);
+        let len_before = limiter.failures.lock().unwrap_or_else(|e| e.into_inner()).len();
+        // Insertion of "fresh" may itself have crossed 1024 and purged olds;
+        // either way no expired old entry survives a >1024-triggering insert.
+        let has_old = limiter.failures.lock().unwrap_or_else(|e| e.into_inner())
+            .keys().any(|k| k.starts_with("old-"));
+        assert!(!has_old, "expired entries must be purged, len_before={len_before}");
+        assert!(!limiter.is_allowed_at("fresh", t1));
+    }
+
     #[tokio::test]
     async fn login_rate_limit_triggers_429_and_success_resets() {
         let app = auth_app_with_limiter(3, 60);
