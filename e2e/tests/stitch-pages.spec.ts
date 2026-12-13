@@ -257,8 +257,9 @@ test('Stitch web portal playground and component docs render real primitives', a
   // this number in the same change. Initial value 95 is the source grep
   // count at round12 lane start; calibrate once against the live page.
   // Round13: +6 gaps13 instances (102 -> 108) in playground.rs tail.
+  // Round14: +1 pagination dark-mobile instance (108 -> 109) in playground.rs tail.
   const extended = page.locator('.extended-demo');
-  await expect(extended).toHaveCount(108);
+  await expect(extended).toHaveCount(109);
   await page.getByRole('button', { name: '触发事件' }).click();
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Button onclick');
   await page.getByRole('checkbox', { name: '启用' }).click();

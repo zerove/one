@@ -961,6 +961,10 @@ pub fn Button() -> Element {
                         onconfirm: move |_| last_event.set("ConfirmDialog Default onconfirm".to_string()),
                     }
                 }
+                article { class: "card extended-demo",
+                    h2 { "pagination dark-mobile variants" }
+                    Pagination { variant: Some("dark-mobile".to_string()), page: page(), total: 8, onchange: move |value| { page.set(value); last_event.set(format!("Pagination onchange: {value}")); }, page_size: Some(10), total_items: Some(48), class: Some("playground-pagination".to_string()), max_visible: Some(4) }
+                }
             }
         }
     }
