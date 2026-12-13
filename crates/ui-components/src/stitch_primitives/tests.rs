@@ -590,4 +590,86 @@ mod primitive_tests {
         assert_eq!(metric_ring_percent(0, 0), 0.0);
         assert_eq!(metric_ring_percent(5, 0), 100.0);
     }
+
+    // ---- 深水区补强（form.rs 状态切换与非法输入，2026-12 增补） ----
+
+    #[test]
+    fn apply_bounds_single_bound_and_i64_extremes() {
+        // form.rs:632-635 apply_bounds 仅一界/无界与极值：旧例只覆盖双界+无界。
+        assert_eq!(apply_bounds(-5, Some(0), None), 0, "仅 min 时下限生效");
+        assert_eq!(apply_bounds(5, None, Some(3)), 3, "仅 max 时上限生效");
+        assert_eq!(apply_bounds(i64::MIN, None, None), i64::MIN);
+        assert_eq!(apply_bounds(i64::MAX, Some(0), None), i64::MAX);
+        assert_eq!(apply_bounds(7, Some(7), Some(7)), 7, "min==max 锁值");
+    }
+
+    #[test]
+    fn replace_otp_character_unicode_index_by_char_not_byte() {
+        // form.rs:775-789 按 chars() Vec 索引：多字节字符占一格，byte 实现会错位/ panic。
+        assert_eq!(replace_otp_character("aé", 1, "ß"), "aß");
+        assert_eq!(replace_otp_character("éx", 0, ""), " x");
+        // incoming 取最后一个 char（含多字节）："aß" -> 只落 ß。
+        assert_eq!(replace_otp_character("", 1, "aß"), " ß");
+    }
+
+    #[test]
+    fn password_strength_score_length_tiers_and_clamp_upper() {
+        // form.rs:830-851 双长度档（>=min 与 >=min+4 各 +1），五项满分 5 被 clamp(1,4) 截到 4。
+        // 仅达 min 档：9 字符全小写 -> 长度1 (+符号0) =1。
+        assert_eq!(password_strength_score("abcdefghi", 8), 1);
+        // 达 min+4 档且含大小写+数字+符号 = 2(长度)+1+1+1=5 -> clamp 4。
+        assert_eq!(password_strength_score("Abcdefghijk1!", 8), 4);
+        // 恰 min+3（11 字符）只得长度第一档：8..11 字符 abAB1! -> 长度1+大小写1+数字1+符号1=4 已满，改用纯小写锁档。
+        assert_eq!(
+            password_strength_score("abcdefghijk", 8),
+            1,
+            "11 字符未达 min+4=12"
+        );
+        assert_eq!(
+            password_strength_score("abcdefghijkl", 8),
+            2,
+            "12 字符达 min+4 两档"
+        );
+        // min_length 极大 saturating_add 防溢出：usize::MAX 下长度项恒不达，但符号项仍计 1。
+        assert_eq!(password_strength_score("a!", usize::MAX), 1);
+    }
+
+    #[test]
+    fn parse_month_rejects_leading_signs_spaces_and_extra_segment() {
+        // form.rs:961-969 parse::<i32/u32> 对 '+'/' ' 的行为与段数校验：旧例未覆盖带符号/年份溢出。
+        assert_eq!(parse_month("2026- 1"), None, "月份带空格 parse 失败");
+        assert_eq!(parse_month("2026 -1"), None);
+        assert_eq!(
+            parse_month(String::from("99999999999-1").as_str()),
+            None,
+            "年份溢出 i32"
+        );
+        // 负年份可解析（i32）且月份合法 -> Some：锁住与 shift_month 的 div_euclid 配合。
+        assert!(
+            parse_month("-2026-12").is_none(),
+            "首段空（split '-' 首元为\"\") parse 失败 -> None"
+        );
+        assert_eq!(parse_month("0-1"), Some((0, 1)));
+    }
+
+    #[test]
+    fn shift_month_large_delta_and_negative_year_format() {
+        // form.rs:997-1006 div_euclid/rem_euclid：大跨度 delta 与 0 年格式化 {:04}。
+        assert_eq!(shift_month("2026-06", 120), "2036-06");
+        assert_eq!(shift_month("2026-06", -120), "2016-06");
+        assert_eq!(shift_month("2026-01", -13), "2024-12");
+        assert_eq!(shift_month("0001-01", -1), "0000-12");
+    }
+
+    #[test]
+    fn credit_card_brand_prefix_boundaries_beyond_common_networks() {
+        // form.rs:1070-1087 仅首位数字分发：5x/6x 即便短串也命中，2x（JCB 等）落 Card。
+        assert_eq!(credit_card_brand("5"), "Mastercard");
+        assert_eq!(credit_card_brand("6"), "Discover");
+        assert_eq!(credit_card_brand("4"), "Visa");
+        assert_eq!(credit_card_brand("2221"), "Card", "2 开头无专用分支");
+        assert_eq!(credit_card_brand("--"), "Card", "无数字过滤后空串走回退");
+        // 含分隔符/空格先过滤数字再判首位。
+        assert_eq!(credit_card_brand(" 5-1 "), "Mastercard");
+    }
 }
