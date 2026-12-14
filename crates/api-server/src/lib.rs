@@ -2706,4 +2706,443 @@ mod tests {
             response.headers()
         );
     }
+
+    // ---- Round26 补测：工单完整迁移链 / 资源改 kind 覆盖 / sync 大数边界 /
+    // users 分页边界与删除成功 / 登出后业务路由复用 / me 坏 token 双模式 /
+    // 逐路由 401 与逐路径 405 矩阵 ----
+
+    #[tokio::test]
+    async fn ticket_full_transition_chain_and_same_status_idempotent() {
+        let app = test_app();
+        register_sample(&app, &sample("svc-1")).await;
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/tickets",
+            &CreateTicketRequest {
+                service_id: "svc-1".into(),
+                payload: "chain".into(),
+            },
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let ticket: ServiceTicket = decode(response).await;
+        let uri = format!("/api/tickets/{}", ticket.ticket_id);
+        let patch = |app: &Router, status: TicketStatus| {
+            let app2 = app.clone();
+            let uri2 = uri.clone();
+            async move {
+                send_json(
+                    &app2,
+                    Method::PATCH,
+                    &uri2,
+                    &UpdateTicketStatusRequest { status },
+                )
+                .await
+            }
+        };
+        // 同状态 PATCH 幂等：open->open 直接回原单，不走迁移表。
+        let response = patch(&app, TicketStatus::Open).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(decode::<ServiceTicket>(response).await, ticket);
+        // 合法链 open->in_progress->resolved->closed，每步精确回读状态。
+        for next in [
+            TicketStatus::InProgress,
+            TicketStatus::Resolved,
+            TicketStatus::Closed,
+        ] {
+            let response = patch(&app, next).await;
+            assert_eq!(response.status(), StatusCode::OK, "to={next}");
+            let updated: ServiceTicket = decode(response).await;
+            assert_eq!(updated.status, next);
+            assert_eq!(updated.ticket_id, ticket.ticket_id);
+            assert_eq!(updated.service_id, "svc-1");
+            assert_eq!(updated.payload, "chain");
+            assert_eq!(updated.created_at, ticket.created_at);
+        }
+        // closed 为终态：再迁移到 open -> 409 conflict；closed->closed 仍幂等 200。
+        let response = patch(&app, TicketStatus::Open).await;
+        assert_error(response, StatusCode::CONFLICT, "conflict").await;
+        let response = patch(&app, TicketStatus::Closed).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            decode::<ServiceTicket>(response).await.status,
+            TicketStatus::Closed
+        );
+        // 回退迁移非法：新建单走 open->in_progress 后回 open -> 409，且状态未被改动。
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/tickets",
+            &CreateTicketRequest {
+                service_id: "svc-1".into(),
+                payload: "back".into(),
+            },
+        )
+        .await;
+        let ticket2: ServiceTicket = decode(response).await;
+        let uri2 = format!("/api/tickets/{}", ticket2.ticket_id);
+        let response = send_json(
+            &app,
+            Method::PATCH,
+            &uri2,
+            &UpdateTicketStatusRequest {
+                status: TicketStatus::InProgress,
+            },
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = send_json(
+            &app,
+            Method::PATCH,
+            &uri2,
+            &UpdateTicketStatusRequest {
+                status: TicketStatus::Open,
+            },
+        )
+        .await;
+        // 精确错误消息：引擎 Conflict 透传 from/to。
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body: serde_json::Value = decode(response).await;
+        assert_eq!(body["error"]["code"], "conflict");
+        assert_eq!(
+            body["error"]["message"],
+            format!(
+                "cannot transition ticket {} from in_progress to open",
+                ticket2.ticket_id
+            )
+        );
+        let response = send(&app, Method::GET, &uri2).await;
+        assert_eq!(
+            decode::<ServiceTicket>(response).await.status,
+            TicketStatus::InProgress
+        );
+    }
+
+    #[tokio::test]
+    async fn resource_upsert_overwrites_kind_and_preserves_created_at() {
+        let app = test_app();
+        let first = UpsertResourceRequest {
+            id: "res-kind".into(),
+            kind: "order".into(),
+            data: serde_json::json!({ "amount": 42 }),
+        };
+        let response = send_json(&app, Method::POST, "/api/resources", &first).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let created: GenericResource = decode(response).await;
+        // 同 id 改 kind 再 upsert：kind 与 data 均覆盖，created_at 不变（ON CONFLICT 只更新 kind/data/updated_at）。
+        let second = UpsertResourceRequest {
+            id: "res-kind".into(),
+            kind: "invoice".into(),
+            data: serde_json::json!({ "amount": 99 }),
+        };
+        let response = send_json(&app, Method::POST, "/api/resources", &second).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|v| v.to_str().ok()),
+            Some("/api/resources/res-kind")
+        );
+        let updated: GenericResource = decode(response).await;
+        assert_eq!(updated.id, "res-kind");
+        assert_eq!(updated.kind, "invoice");
+        assert_eq!(updated.data, serde_json::json!({ "amount": 99 }));
+        assert_eq!(updated.created_at, created.created_at);
+        // 旧 kind 过滤归零、新 kind 恰 1 条且为覆盖后数据。
+        let response = send(&app, Method::GET, "/api/resources?kind=order").await;
+        let page: Page<GenericResource> = decode(response).await;
+        assert_eq!(page.total, 0);
+        assert!(page.items.is_empty());
+        let response = send(&app, Method::GET, "/api/resources?kind=invoice").await;
+        let page: Page<GenericResource> = decode(response).await;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0], updated);
+    }
+
+    #[tokio::test]
+    async fn sync_u32_max_and_overflow_and_empty_body() {
+        let app = test_app();
+        // u32 上限原样返回并落盘（引擎无额外上限校验）。
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({ "instances": 4_294_967_295u64 }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(decode::<u32>(response).await, u32::MAX);
+        let response = send(&app, Method::GET, "/api/resources/workspace-sync").await;
+        let resource: GenericResource = decode(response).await;
+        assert_eq!(
+            resource.data,
+            serde_json::json!({ "instances": 4_294_967_295u64 })
+        );
+        // 超出 u32：serde 反序列化失败 -> 422 invalid_json。
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({ "instances": 4_294_967_296u64 }),
+        )
+        .await;
+        assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_json").await;
+        // 空体（带 application/json 头）：JsonRejection -> 400 invalid_json。
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/workspace/sync")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_error(response, StatusCode::BAD_REQUEST, "invalid_json").await;
+        // 上述失败请求均未改动已落盘的计数。
+        let response = send(&app, Method::GET, "/api/resources/workspace-sync").await;
+        let resource: GenericResource = decode(response).await;
+        assert_eq!(
+            resource.data,
+            serde_json::json!({ "instances": 4_294_967_295u64 })
+        );
+    }
+
+    #[tokio::test]
+    async fn users_pagination_boundaries_and_delete_success() {
+        let app = auth_app_with_viewer();
+        let admin = login_token(&app, "root", "password123").await;
+        let get_users = |uri: &'static str| {
+            let app2 = app.clone();
+            let admin2 = admin.clone();
+            async move {
+                app2.clone()
+                    .oneshot(
+                        Request::builder()
+                            .method(Method::GET)
+                            .uri(uri)
+                            .header(header::AUTHORIZATION, format!("Bearer {admin2}"))
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+        // limit=1 两页各 1 条、互不重复，total 恒 2。
+        let response = get_users("/api/users?limit=1&offset=0").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let page1: Page<User> = decode(response).await;
+        assert_eq!(page1.total, 2);
+        assert_eq!(page1.limit, 1);
+        assert_eq!(page1.offset, 0);
+        assert_eq!(page1.items.len(), 1);
+        let response = get_users("/api/users?limit=1&offset=1").await;
+        let page2: Page<User> = decode(response).await;
+        assert_eq!(page2.total, 2);
+        assert_eq!(page2.limit, 1);
+        assert_eq!(page2.offset, 1);
+        assert_eq!(page2.items.len(), 1);
+        assert_ne!(page1.items[0].id, page2.items[0].id);
+        // offset 达总量后为空页但 total 不变；u32 上限 offset 同样空页（不溢出）。
+        for uri in [
+            "/api/users?limit=1&offset=2",
+            "/api/users?offset=4294967295",
+        ] {
+            let response = get_users(uri).await;
+            assert_eq!(response.status(), StatusCode::OK, "uri={uri}");
+            let page: Page<User> = decode(response).await;
+            assert_eq!(page.total, 2, "uri={uri}");
+            assert!(page.items.is_empty(), "uri={uri}");
+        }
+        // limit 上限 100 合法；0 与 101 -> 400 validation_error 且消息精确。
+        let response = get_users("/api/users?limit=100").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let page: Page<User> = decode(response).await;
+        assert_eq!(page.limit, 100);
+        assert_eq!(page.total, 2);
+        for uri in ["/api/users?limit=0", "/api/users?limit=101"] {
+            let response = get_users(uri).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "uri={uri}");
+            let body: serde_json::Value = decode(response).await;
+            assert_eq!(body["error"]["code"], "validation_error", "uri={uri}");
+            assert_eq!(
+                body["error"]["message"], "limit must be between 1 and 100",
+                "uri={uri}"
+            );
+        }
+        // 删除成功：DELETE 已存在的非管理员 -> 204，列表减一，再删同一 id -> 404。
+        let response = get_users("/api/users?limit=100").await;
+        let all: Page<User> = decode(response).await;
+        let vince_ids: Vec<String> = all
+            .items
+            .iter()
+            .filter(|u| u.username == "vince")
+            .map(|u| u.id.clone())
+            .collect();
+        assert_eq!(vince_ids.len(), 1);
+        if let Some(vince_id) = vince_ids.first() {
+            let response = send_auth(
+                &app,
+                Method::DELETE,
+                &format!("/api/users/{vince_id}"),
+                Some(&admin),
+                &serde_json::json!({}),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+            let response = get_users("/api/users?limit=100").await;
+            let page: Page<User> = decode(response).await;
+            assert_eq!(page.total, 1);
+            assert_eq!(page.items[0].username, "root");
+            let response = send_auth(
+                &app,
+                Method::DELETE,
+                &format!("/api/users/{vince_id}"),
+                Some(&admin),
+                &serde_json::json!({}),
+            )
+            .await;
+            assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+        }
+    }
+
+    #[tokio::test]
+    async fn logout_token_reuse_on_business_routes_is_401() {
+        let app = auth_app();
+        let token = login_token(&app, "root", "password123").await;
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/services",
+            Some(&token),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/auth/logout",
+            Some(&token),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        // 登出后同一 token 调业务读/写路由均在中间件被拒（区别于既有用例只验 /me）。
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/services",
+            Some(&token),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/services",
+            Some(&token),
+            &sample("svc-1"),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        // 再次 logout 同一 token：中间件先行亦 401（handler 幂等分支在 enabled 时不可达）。
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/auth/logout",
+            Some(&token),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+
+    #[tokio::test]
+    async fn me_with_bogus_token_enabled_401_disabled_anonymous() {
+        // enabled：坏 token（与过期 token 同路径，engine.authenticate 失败）-> 401 信封。
+        // 注：HTTP 层无时钟注入，真实"过期"由 core-engine authenticate 过期用例覆盖，此处补 api 层坏 token 格。
+        let app = auth_app();
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/auth/me",
+            Some("bogus-token"),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        // disabled：坏 token 走 handler 的 authenticate 失败分支 -> 匿名占位用户 200（无 token 格已覆盖，此处补坏 token 格）。
+        let app = test_app();
+        let response = send_auth(
+            &app,
+            Method::GET,
+            "/api/auth/me",
+            Some("bogus-token"),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = decode(response).await;
+        assert_eq!(body["id"], "");
+        assert_eq!(body["username"], "");
+        assert_eq!(body["role"], "viewer");
+        assert_eq!(body["created_at"], "");
+    }
+
+    #[tokio::test]
+    async fn every_protected_route_without_token_is_401_and_wrong_methods_405() {
+        let app = auth_app();
+        // (方法, URI) 除 /health 与 POST /api/auth/login 外的全部路由，无 token 一律 401。
+        for (method, uri) in [
+            (Method::POST, "/api/workspace/sync"),
+            (Method::GET, "/api/services"),
+            (Method::POST, "/api/services"),
+            (Method::GET, "/api/services/svc-1"),
+            (Method::GET, "/api/tickets"),
+            (Method::POST, "/api/tickets"),
+            (Method::GET, "/api/tickets/t-1"),
+            (Method::PATCH, "/api/tickets/t-1"),
+            (Method::GET, "/api/resources"),
+            (Method::POST, "/api/resources"),
+            (Method::GET, "/api/resources/r-1"),
+            (Method::DELETE, "/api/resources/r-1"),
+            (Method::POST, "/api/auth/logout"),
+            (Method::GET, "/api/auth/me"),
+            (Method::GET, "/api/users"),
+            (Method::POST, "/api/users"),
+            (Method::DELETE, "/api/users/u-1"),
+        ] {
+            let response = send_auth(&app, method.clone(), uri, None, &serde_json::json!({})).await;
+            assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        }
+        // 已知路径的未注册方法（auth 关闭直达 fallback）：逐路径 405 method_not_allowed 信封。
+        let app = test_app();
+        for (method, uri) in [
+            (Method::PUT, "/api/tickets"),
+            (Method::DELETE, "/api/tickets"),
+            (Method::POST, "/api/tickets/t-1"),
+            (Method::PUT, "/api/resources"),
+            (Method::PUT, "/api/resources/r-1"),
+            (Method::GET, "/api/workspace/sync"),
+            (Method::DELETE, "/api/workspace/sync"),
+            (Method::POST, "/api/users/u-1"),
+            (Method::POST, "/api/auth/me"),
+            (Method::PUT, "/api/auth/logout"),
+        ] {
+            let response = send(&app, method, uri).await;
+            assert_error(
+                response,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method_not_allowed",
+            )
+            .await;
+        }
+    }
 }
