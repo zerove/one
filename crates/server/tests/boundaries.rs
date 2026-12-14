@@ -489,3 +489,346 @@ async fn sigterm_graceful_shutdown_releases_port() {
     );
     remove_db_files(&db);
 }
+
+// ---- r23: exact-assertion boundary additions ----
+// Existing tests above assert `is_err()` / verbatim env passthrough.
+// The tests below pin exact error strings / kinds and the remaining
+// env variants (non-UTF8, password trim asymmetry, IPv6, user@host).
+
+fn io_error_of<'a>(err: &'a (dyn std::error::Error + 'static)) -> Option<&'a std::io::Error> {
+    err.downcast_ref::<std::io::Error>()
+}
+
+#[cfg(unix)]
+#[test]
+fn from_env_non_utf8_db_bind_seed_all_fall_back_exactly() {
+    use std::os::unix::ffi::OsStringExt;
+    let _lock = lock_env();
+    let _guard = EnvGuard::new(&ALL_KEYS);
+    let bad = std::ffi::OsString::from_vec(vec![0xff, 0xfe]);
+    // DATABASE_PATH / BIND_ADDR non-UTF8: env_or_default treats Err(NotUnicode)
+    // exactly like unset -> compiled-in defaults (not empty, not lossy).
+    std::env::set_var("DATABASE_PATH", bad.clone());
+    std::env::set_var("BIND_ADDR", bad.clone());
+    let cfg = ServerConfig::from_env();
+    assert_eq!(
+        cfg.database_path, "services.db",
+        "non-UTF8 DATABASE_PATH must use default"
+    );
+    assert_eq!(
+        cfg.bind_addr, "127.0.0.1:3000",
+        "non-UTF8 BIND_ADDR must use default"
+    );
+    // SEED non-UTF8 in either half -> None (exact), even if the other half is valid.
+    std::env::set_var("SEED_ADMIN_USERNAME", bad.clone());
+    std::env::set_var("SEED_ADMIN_PASSWORD", "password-ok");
+    assert_eq!(
+        ServerConfig::from_env().seed_admin,
+        None,
+        "non-UTF8 username must not seed"
+    );
+    std::env::set_var("SEED_ADMIN_USERNAME", "root");
+    std::env::set_var("SEED_ADMIN_PASSWORD", bad);
+    assert_eq!(
+        ServerConfig::from_env().seed_admin,
+        None,
+        "non-UTF8 password must not seed"
+    );
+}
+
+#[test]
+fn from_env_missing_empty_and_whitespace_db_bind_exact() {
+    let _lock = lock_env();
+    let _guard = EnvGuard::new(&["DATABASE_PATH", "BIND_ADDR"]);
+    // Missing both -> exact defaults.
+    std::env::remove_var("DATABASE_PATH");
+    std::env::remove_var("BIND_ADDR");
+    let cfg = ServerConfig::from_env();
+    assert_eq!(
+        (cfg.database_path.as_str(), cfg.bind_addr.as_str()),
+        ("services.db", "127.0.0.1:3000")
+    );
+    // Empty both -> empty verbatim (set-but-empty never falls back).
+    std::env::set_var("DATABASE_PATH", "");
+    std::env::set_var("BIND_ADDR", "");
+    let cfg = ServerConfig::from_env();
+    assert_eq!(
+        (cfg.database_path.as_str(), cfg.bind_addr.as_str()),
+        ("", "")
+    );
+    // Whitespace verbatim in both (no trimming at env layer).
+    std::env::set_var("DATABASE_PATH", " \t");
+    std::env::set_var("BIND_ADDR", " 127.0.0.1:0 ");
+    let cfg = ServerConfig::from_env();
+    assert_eq!(
+        (cfg.database_path.as_str(), cfg.bind_addr.as_str()),
+        (" \t", " 127.0.0.1:0 ")
+    );
+    // Malformed host/port text passes through verbatim; failure is prepare's job.
+    std::env::set_var("BIND_ADDR", "999.999.999.999:99999");
+    assert_eq!(ServerConfig::from_env().bind_addr, "999.999.999.999:99999");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_seed_validation_exact_error_messages() {
+    // Messages are EngineError::Validation rendered as `invalid service: {0}`
+    // (core-engine validate_username/validate_password), surfaced via prepare '?'.
+    let long_user = "a".repeat(65);
+    let long_pw = "p".repeat(129);
+    let cases: Vec<(&str, &str, &str)> = vec![
+        (
+            "ab",
+            "password-ok",
+            "invalid service: username must be at least 3 characters",
+        ),
+        (
+            "  ab  ",
+            "password-ok",
+            "invalid service: username must be at least 3 characters",
+        ),
+        (
+            long_user.as_str(),
+            "password-ok",
+            "invalid service: username must be at most 64 characters",
+        ),
+        (
+            "bad user",
+            "password-ok",
+            "invalid service: username may only contain [A-Za-z0-9_.-]",
+        ),
+        (
+            "user@host",
+            "password-ok",
+            "invalid service: username may only contain [A-Za-z0-9_.-]",
+        ),
+        (
+            "ok-user",
+            "short7!",
+            "invalid service: password must be at least 8 characters",
+        ),
+        (
+            "ok-user",
+            long_pw.as_str(),
+            "invalid service: password must be at most 128 characters",
+        ),
+        (
+            "   ",
+            "password-ok",
+            "invalid service: username must be at least 3 characters",
+        ),
+    ];
+    for (u, pw, expected) in cases {
+        let db = temp_db_path("seedexact");
+        let cfg = config_for(&db, Some((u, pw)));
+        let err = prepare_server(&cfg)
+            .await
+            .expect_err("seed must fail prepare");
+        assert_eq!(
+            err.to_string(),
+            expected,
+            "seed user={u:?} pw_len={}",
+            pw.chars().count()
+        );
+        remove_db_files(&db);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_seed_password_not_trimmed_but_username_trimmed() {
+    // Username is trimmed by validate_username; password is length-checked
+    // and hashed verbatim (no trim anywhere in core-engine).
+    let db = temp_db_path("pwtrim");
+    let (addr, handle) =
+        start_server(&config_for(&db, Some(("  pwtrim-admin  ", " pass-1234 ")))).await;
+    // Stored username is the trimmed form.
+    let (s1, b1) = login_status_and_body(addr, "pwtrim-admin", " pass-1234 ").await;
+    assert_eq!(s1, 200, "verbatim (untrimmed) password must login: {b1}");
+    assert!(
+        b1.contains("\"username\":\"pwtrim-admin\""),
+        "trimmed stored username: {b1}"
+    );
+    // The trimmed password is a DIFFERENT credential: proves no trim on password.
+    let (s2, _) = login_status_and_body(addr, "pwtrim-admin", "pass-1234").await;
+    assert_eq!(s2, 401, "trimmed password must not login");
+    // Login-side username lookup also trims (get_user_by_username trims).
+    let (s3, _) = login_status_and_body(addr, "  pwtrim-admin  ", " pass-1234 ").await;
+    assert_eq!(s3, 200);
+    stop_server(handle).await;
+    remove_db_files(&db);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_seed_trim_only_whitespace_variants() {
+    // Leading/trailing tab/newline/NBSP around an otherwise valid username
+    // trim to the stored name; interior whitespace still fails validation.
+    for (seed_user, login_user, expected_status) in [
+        ("\ttrim-tab\n", "trim-tab", 200u16),
+        ("\u{a0}trim-nbsp\u{a0}", "trim-nbsp", 200),
+        ("trim interior", "trim interior", 0), // prepare must Err; marker
+    ] {
+        let db = temp_db_path("trimvar");
+        let cfg = config_for(&db, Some((seed_user, "trim-secret-123")));
+        if expected_status == 0 {
+            let err = prepare_server(&cfg)
+                .await
+                .expect_err("interior space must fail");
+            assert_eq!(
+                err.to_string(),
+                "invalid service: username may only contain [A-Za-z0-9_.-]"
+            );
+            remove_db_files(&db);
+            continue;
+        }
+        let (addr, handle) = start_server(&cfg).await;
+        let (status, body) = login_status_and_body(addr, login_user, "trim-secret-123").await;
+        assert_eq!(status, expected_status, "seed={seed_user:?}: {body}");
+        assert!(
+            body.contains(&format!("\"username\":\"{login_user}\"")),
+            "body: {body}"
+        );
+        stop_server(handle).await;
+        remove_db_files(&db);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_malformed_bind_exact_io_error() {
+    // TcpListener::bind parse failures surface as std::io::Error InvalidInput
+    // whose Display is the stdlib addr-parser message.
+    for (bind, needle) in [
+        ("127.0.0.1:65536", "invalid port value"),
+        ("127.0.0.1:abc", "invalid port value"),
+        ("not-an-addr", "invalid socket address"),
+        ("", "invalid socket address"),
+    ] {
+        let db = temp_db_path("bindexact");
+        let mut cfg = config_for(&db, None);
+        cfg.bind_addr = bind.to_string();
+        let err = prepare_server(&cfg)
+            .await
+            .expect_err("malformed bind must fail");
+        let io = io_error_of(&*err)
+            .unwrap_or_else(|| panic!("bind={bind:?} err must be io::Error, got {err:?}"));
+        assert_eq!(io.kind(), std::io::ErrorKind::InvalidInput, "bind={bind:?}");
+        assert!(
+            io.to_string().contains(needle),
+            "bind={bind:?} io={io} must contain {needle:?}"
+        );
+        remove_db_files(&db);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_occupied_port_exact_addr_in_use() {
+    let db = temp_db_path("occupied");
+    let cfg = config_for(&db, None);
+    let (listener, _app) = prepare_server(&cfg).await.expect("first bind");
+    let addr = listener.local_addr().expect("local addr");
+    let mut cfg2 = config_for(&db, None);
+    cfg2.bind_addr = addr.to_string();
+    let err = prepare_server(&cfg2)
+        .await
+        .expect_err("occupied port must fail");
+    let io = io_error_of(&*err).expect("occupied err must be io::Error");
+    assert_eq!(
+        io.kind(),
+        std::io::ErrorKind::AddrInUse,
+        "occupied port kind"
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        io.raw_os_error(),
+        Some(98),
+        "linux EADDRINUSE=98, got {io:?}"
+    );
+    drop(listener);
+    remove_db_files(&db);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_ipv6_loopback_bind_succeeds() {
+    // Host variant not covered before: bracketed IPv6 loopback with :0.
+    let db = temp_db_path("ipv6");
+    let mut cfg = config_for(&db, None);
+    cfg.bind_addr = "[::1]:0".to_string();
+    match prepare_server(&cfg).await {
+        Ok((listener, _)) => {
+            let addr = listener.local_addr().expect("v6 addr");
+            assert!(addr.ip().is_ipv6(), "expected IPv6, got {addr}");
+            assert_eq!(addr.ip(), std::net::IpAddr::from([0,0,0,0,0,0,0,1]));
+            assert_ne!(addr.port(), 0);
+        }
+        Err(e) => panic!("IPv6 loopback bind must succeed on this host, got {e} (environmental IPv6 absence would be a defect of the host, not the code)"),
+    }
+    remove_db_files(&db);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_db_path_parent_is_file_and_empty_path_exact() {
+    // Parent component is a regular file -> storage error naming the path.
+    let parent = temp_db_path("parentfile");
+    std::fs::write(&parent, b"not a dir").expect("write parent file");
+    let bad = parent.join("child.db");
+    let cfg = config_for(&bad, None);
+    let err = prepare_server(&cfg)
+        .await
+        .expect_err("db under a file must fail");
+    let msg = err.to_string();
+    assert!(
+        msg.starts_with("database error:"),
+        "parent-is-file msg must be storage Database variant: {msg}"
+    );
+    // Exact rusqlite extended message (observed): path-qualified SQLITE_CANTOPEN.
+    assert_eq!(
+        msg,
+        format!(
+            "database error: unable to open database file: {}",
+            bad.display()
+        )
+    );
+    let _ = std::fs::remove_file(&parent);
+    // Empty path: SQLite treats "" as a temporary ephemeral database, so
+    // prepare SUCCEEDS and persists nothing. Pin this behavior exactly;
+    // flagged as a defect candidate in the lane report (set-but-empty
+    // DATABASE_PATH silently loses all data across restarts).
+    let db2 = temp_db_path("emptyephem");
+    let mut cfg2 = config_for(&db2, Some(("ephem-admin", "ephem-secret-123")));
+    cfg2.database_path = String::new();
+    let (listener, app) = prepare_server(&cfg2)
+        .await
+        .expect("empty db path currently succeeds (ephemeral SQLite)");
+    let addr = listener.local_addr().expect("addr");
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let (s1, _) = login_status_and_body(addr, "ephem-admin", "ephem-secret-123").await;
+    assert_eq!(s1, 200, "ephemeral db still serves within the process");
+    stop_server(handle).await;
+    assert!(
+        !db2.exists(),
+        "empty DATABASE_PATH must not create the temp file (ephemeral)"
+    );
+    remove_db_files(&db2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_db_in_missing_dir_exact_storage_error() {
+    let missing = std::env::temp_dir().join(format!(
+        "one-server-missingdir-{}/no.db",
+        std::process::id()
+    ));
+    let cfg = config_for(&missing, None);
+    let err = prepare_server(&cfg)
+        .await
+        .expect_err("missing dir must fail");
+    let msg = err.to_string();
+    // rusqlite/SQLite: unable to open database file (SQLITE_CANTOPEN)
+    assert!(
+        msg.starts_with("database error:"),
+        "missing-dir msg prefix: {msg}"
+    );
+    assert!(
+        msg.contains("unable to open database file"),
+        "missing-dir msg cause: {msg}"
+    );
+}
