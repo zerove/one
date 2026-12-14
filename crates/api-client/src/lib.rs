@@ -10,10 +10,14 @@ use std::time::Duration;
 
 pub const DEFAULT_API_BASE_URL: &str = "http://127.0.0.1:3000";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
-/// 连接超时上限（原生端 ClientBuilder）：须小于 `AUTH_TIMEOUT`，停服时
-/// 连接失败应快速归类为连接错误，而不是等总超时后像后端忙。
+/// 连接超时上限（原生端 ClientBuilder）：须显著小于 `REQUEST_TIMEOUT`，
+/// 停服时连接失败应快速归类为连接错误，而不是等总超时后像后端忙。
+/// Round 26 实证：与总超时同为 5s 时高负载下总超时竞速先触发，
+/// reqwest 报 `(is_connect=false, is_timeout=true)` 误归 Timeout；
+/// 拉开到 2s 后连接阶段超时由 connect_timeout 先行报 TimedOut+connect
+/// 来源，`classify_transport` 的 is_connect 优先规则才生效。
 #[cfg(not(target_arch = "wasm32"))]
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// 登录/恢复会话专用超时：服务端 PBKDF2 校验在机器高负载下可达数秒，
 /// 用全局 5s 会把成功登录误报为连不上后端，故 login/me 放长到 30s。
 const AUTH_TIMEOUT: Duration = Duration::from_secs(30);

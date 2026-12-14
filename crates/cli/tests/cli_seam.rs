@@ -354,7 +354,7 @@ fn invalid_resources_data_json_exact_message_shape() {
     ));
     assert!(
         matches!(&err, Err(s) if s.starts_with("cannot reach backend (")
-            || s.starts_with("backend busy (")),
+            && s.ends_with("; is `one server` running?")),
         "valid JSON must reach transport stage, got: {err:?}"
     );
 }
@@ -486,8 +486,7 @@ async fn api_base_flag_beats_env_and_env_used_without_flag() {
         Err(e) => e,
     };
     assert!(
-        (err.starts_with("cannot reach backend (") && err.ends_with("is `one server` running?"))
-            || (err.starts_with("backend busy (") && err.ends_with("retry shortly")),
+        err.starts_with("cannot reach backend (") && err.ends_with("; is `one server` running?"),
         "expected connect-failure mapping for dead env base, got: {err}"
     );
 
