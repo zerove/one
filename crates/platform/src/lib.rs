@@ -90,7 +90,11 @@ pub struct NativePlatform {
 #[cfg(not(target_arch = "wasm32"))]
 impl NativePlatform {
     pub fn new(kind: PlatformKind) -> Self {
-        let path = state_path();
+        Self::from_path(kind, state_path())
+    }
+
+    /// 按显式路径构造（`new` 的实现，供测试用临时目录覆盖落盘/恢复路径）。
+    fn from_path(kind: PlatformKind, path: Option<PathBuf>) -> Self {
         let store = path
             .as_ref()
             .and_then(|path| fs::read_to_string(path).ok())
@@ -501,5 +505,264 @@ mod tests {
             handle.open_url("https://example.com"),
             Err(PlatformError::Unsupported)
         );
+    }
+
+    // --- Added coverage (exact-value assertions) ---
+    // Untestable here, deliberately not written as tests:
+    // * `NativePlatform::new` file recovery across instances: `state_path()`
+    //   derives from APPDATA/HOME/XDG_DATA_HOME env, so the path is not
+    //   controllable without mutating process-global env in parallel tests.
+    // * Desktop `open_url` on Linux: spawns `xdg-open` (or Err Unsupported
+    //   when absent) - outcome depends on host binaries, flaky by nature.
+    // * `PlatformHandle::desktop()/mobile()` storage persistence: they go
+    //   through `NativePlatform::new` (same env-controlled path); only their
+    //   `kind()` is asserted below.
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn session_helpers_exact_round_trip_overwrite_and_forget() {
+        let handle = PlatformHandle::in_memory(PlatformKind::Desktop);
+        // Forget before any remember is a no-op leaving None.
+        forget_session(&handle);
+        assert_eq!(recall_session(&handle), None);
+        remember_session(&handle, "tok-abc-123");
+        assert_eq!(recall_session(&handle).as_deref(), Some("tok-abc-123"));
+        assert_eq!(
+            handle.get_item(SESSION_STORAGE_KEY).as_deref(),
+            Some("tok-abc-123")
+        );
+        assert_eq!(
+            handle.load(SESSION_STORAGE_KEY).as_deref(),
+            Some("tok-abc-123")
+        );
+        // Overwrite replaces exactly, no appending/concatenation.
+        remember_session(&handle, "tok-xyz-999");
+        assert_eq!(recall_session(&handle).as_deref(), Some("tok-xyz-999"));
+        forget_session(&handle);
+        assert_eq!(recall_session(&handle), None);
+        assert_eq!(handle.get_item(SESSION_STORAGE_KEY), None);
+        // Second forget stays None (idempotent).
+        forget_session(&handle);
+        assert_eq!(recall_session(&handle), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn load_save_aliases_are_equivalent_to_get_set() {
+        let platform = NativePlatform::in_memory(PlatformKind::Desktop);
+        // save -> get_item and load agree; set_item -> load agrees.
+        platform.save("k1", "v1");
+        assert_eq!(platform.get_item("k1").as_deref(), Some("v1"));
+        assert_eq!(platform.load("k1").as_deref(), Some("v1"));
+        platform.set_item("k2", "v2");
+        assert_eq!(platform.load("k2").as_deref(), Some("v2"));
+        assert_eq!(platform.get_item("k2").as_deref(), Some("v2"));
+        // Alias overwrite and missing-key equivalence.
+        platform.save("k1", "v1-new");
+        assert_eq!(platform.load("k1").as_deref(), Some("v1-new"));
+        assert_eq!(platform.load("missing"), platform.get_item("missing"));
+        assert_eq!(platform.load("missing"), None);
+        // Same equivalence through PlatformHandle.
+        let handle = PlatformHandle::in_memory(PlatformKind::Unknown);
+        handle.save("hk", "hv");
+        assert_eq!(handle.get_item("hk").as_deref(), Some("hv"));
+        handle.set_item("hk2", "hv2");
+        assert_eq!(handle.load("hk2").as_deref(), Some("hv2"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn remove_missing_key_has_no_side_effects() {
+        let platform = NativePlatform::in_memory(PlatformKind::Desktop);
+        platform.set_item("keep", "1");
+        platform.set_item("also-keep", "2");
+        platform.remove_item("does-not-exist");
+        assert_eq!(platform.get_item("keep").as_deref(), Some("1"));
+        assert_eq!(platform.get_item("also-keep").as_deref(), Some("2"));
+        assert_eq!(platform.get_item("does-not-exist"), None);
+        platform.remove_item("does-not-exist");
+        assert_eq!(platform.get_item("keep").as_deref(), Some("1"));
+        // Removing a present key leaves siblings intact.
+        platform.remove_item("keep");
+        assert_eq!(platform.get_item("keep"), None);
+        assert_eq!(platform.get_item("also-keep").as_deref(), Some("2"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn distinct_in_memory_instances_do_not_share_store() {
+        // Two separately constructed in_memory instances: independent stores.
+        // (Contrast: Clone of one instance shares its Arc store - covered by
+        // native_platform_overwrite_empty_value_and_clone_sharing.)
+        let a = NativePlatform::in_memory(PlatformKind::Desktop);
+        let b = NativePlatform::in_memory(PlatformKind::Desktop);
+        a.set_item("k", "from-a");
+        assert_eq!(a.get_item("k").as_deref(), Some("from-a"));
+        assert_eq!(b.get_item("k"), None);
+        b.set_item("k", "from-b");
+        assert_eq!(a.get_item("k").as_deref(), Some("from-a"));
+        assert_eq!(b.get_item("k").as_deref(), Some("from-b"));
+        a.remove_item("k");
+        assert_eq!(a.get_item("k"), None);
+        assert_eq!(b.get_item("k").as_deref(), Some("from-b"));
+        // Same isolation for two in_memory handles (incl. session helpers).
+        let h1 = PlatformHandle::in_memory(PlatformKind::Desktop);
+        let h2 = PlatformHandle::in_memory(PlatformKind::Desktop);
+        remember_session(&h1, "only-h1");
+        assert_eq!(recall_session(&h1).as_deref(), Some("only-h1"));
+        assert_eq!(recall_session(&h2), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn platform_handle_constructor_kinds_are_exact() {
+        assert_eq!(
+            PlatformHandle::in_memory(PlatformKind::Desktop).kind(),
+            PlatformKind::Desktop
+        );
+        assert_eq!(
+            PlatformHandle::in_memory(PlatformKind::Mobile).kind(),
+            PlatformKind::Mobile
+        );
+        assert_eq!(
+            PlatformHandle::in_memory(PlatformKind::Web).kind(),
+            PlatformKind::Web
+        );
+        assert_eq!(
+            PlatformHandle::in_memory(PlatformKind::Unknown).kind(),
+            PlatformKind::Unknown
+        );
+        // desktop()/mobile() construct via NativePlatform::new (file-backed);
+        // only kind() is asserted - no storage writes made here.
+        assert_eq!(PlatformHandle::desktop().kind(), PlatformKind::Desktop);
+        assert_eq!(PlatformHandle::mobile().kind(), PlatformKind::Mobile);
+        assert_eq!(PlatformHandle::desktop().kind().label(), "Desktop");
+        assert_eq!(PlatformHandle::mobile().kind().label(), "Mobile");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn detect_kind_matches_non_wasm_branch() {
+        // Implementation: detect() is Web only under cfg(wasm32); on native
+        // it delegates to native(Desktop). Assert per the cfg actually taken.
+        let detected = PlatformHandle::detect();
+        if cfg!(target_arch = "wasm32") {
+            assert_eq!(detected.kind(), PlatformKind::Web);
+        } else {
+            assert_eq!(detected.kind(), PlatformKind::Desktop);
+            assert_eq!(detected.kind().label(), "Desktop");
+        }
+    }
+
+    #[test]
+    fn platform_kind_labels_and_error_display_are_exact() {
+        assert_eq!(PlatformKind::Web.label(), "Web");
+        assert_eq!(PlatformKind::Desktop.label(), "Desktop");
+        assert_eq!(PlatformKind::Mobile.label(), "Mobile");
+        assert_eq!(PlatformKind::Unknown.label(), "Unknown");
+        assert_eq!(
+            format!("{}", PlatformError::Unsupported),
+            "platform does not support opening URLs"
+        );
+        assert_eq!(
+            format!("{}", PlatformError::StorageUnavailable),
+            "storage is unavailable on this platform"
+        );
+        assert_eq!(
+            format!("{}", PlatformError::LaunchFailed),
+            "failed to open URL"
+        );
+        // The three variants are pairwise distinct errors.
+        assert_ne!(
+            PlatformError::Unsupported,
+            PlatformError::StorageUnavailable
+        );
+        assert_ne!(PlatformError::Unsupported, PlatformError::LaunchFailed);
+        assert_ne!(
+            PlatformError::StorageUnavailable,
+            PlatformError::LaunchFailed
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn mobile_platform_open_url_is_unsupported_exact() {
+        // Guarded branch: Mobile returns Unsupported before any spawn, on
+        // both NativePlatform and its handle. Desktop open_url is NOT tested
+        // (spawn xdg-open / Err depends on host; see registry comment above).
+        let native = NativePlatform::in_memory(PlatformKind::Mobile);
+        let err = native.open_url("https://example.com").unwrap_err();
+        assert_eq!(err, PlatformError::Unsupported);
+        assert_eq!(err.to_string(), "platform does not support opening URLs");
+        let handle = PlatformHandle::in_memory(PlatformKind::Mobile);
+        assert_eq!(
+            handle.open_url("https://example.com"),
+            Err(PlatformError::Unsupported)
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn file_backed_platform_persists_and_recovers_across_instances() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested/dir/ui-state.json");
+        {
+            let a = NativePlatform::from_path(PlatformKind::Desktop, Some(path.clone()));
+            a.set_item("k", "v1");
+            a.set_item(SESSION_STORAGE_KEY, "tok-disk");
+            // persist creates parent dirs and writes JSON map synchronously.
+            let text = std::fs::read_to_string(&path).unwrap();
+            let parsed: std::collections::HashMap<String, String> =
+                serde_json::from_str(&text).unwrap();
+            assert_eq!(parsed.get("k").map(|x| x.as_str()), Some("v1"));
+            a.remove_item("k");
+        }
+        // New instance on same path recovers (k removed, token kept).
+        let b = NativePlatform::from_path(PlatformKind::Desktop, Some(path.clone()));
+        assert_eq!(b.get_item("k"), None);
+        assert_eq!(b.get_item(SESSION_STORAGE_KEY).as_deref(), Some("tok-disk"));
+        // Two live instances: own in-memory copies diverge; last persist wins on disk,
+        // and neither sees the other's in-memory write until reconstructed.
+        let c = NativePlatform::from_path(PlatformKind::Desktop, Some(path.clone()));
+        c.set_item("only-c", "c");
+        assert_eq!(b.get_item("only-c"), None, "instances do not share store");
+        b.set_item("only-b", "b"); // b persists its snapshot (without only-c)
+        let d = NativePlatform::from_path(PlatformKind::Desktop, Some(path));
+        assert_eq!(d.get_item("only-b").as_deref(), Some("b"));
+        assert_eq!(
+            d.get_item("only-c"),
+            None,
+            "later persist with stale snapshot overwrites file"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn file_backed_platform_corrupt_or_wrong_shape_falls_back_to_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, content) in [
+            ("garbage.json", "{not json"),
+            ("array.json", "[1,2,3]"),
+            ("wrongvals.json", "{\"k\":42}"),
+            ("empty.json", ""),
+            ("null.json", "null"),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, content).unwrap();
+            let p = NativePlatform::from_path(PlatformKind::Unknown, Some(path.clone()));
+            assert_eq!(
+                p.get_item("k"),
+                None,
+                "{name} must fall back to empty store"
+            );
+            // Recovered-empty instance is writable and overwrites corrupt content.
+            p.set_item("k", name);
+            let q = NativePlatform::from_path(PlatformKind::Unknown, Some(path));
+            assert_eq!(q.get_item("k").as_deref(), Some(name));
+        }
+        // Missing file also starts empty (no panic).
+        let missing = dir.path().join("absent/ui-state.json");
+        let p = NativePlatform::from_path(PlatformKind::Desktop, Some(missing));
+        assert_eq!(p.get_item("anything"), None);
     }
 }

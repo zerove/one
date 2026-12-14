@@ -274,3 +274,62 @@ async fn temp_database_path_takes_effect_and_persists_across_restarts() {
 
     remove_db_files(&db);
 }
+
+// ---- round21: prepare_server 配置边界 ----
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_bind_addr_fails_prepare() {
+    let db = temp_db_path("badbind");
+    let mut cfg = config_for(&db, None);
+    cfg.bind_addr = "999.999.999.999:99999".to_string();
+    assert!(
+        prepare_server(&cfg).await.is_err(),
+        "invalid bind addr must error"
+    );
+    remove_db_files(&db);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn database_path_in_missing_dir_fails_prepare() {
+    // 父目录不存在：CoreEngine::new 建库应报错而非静默成功（prepare 返回 Err）。
+    let db = std::env::temp_dir().join(format!(
+        "one-server-it-missing-dir-{}/no.db",
+        std::process::id()
+    ));
+    let cfg = config_for(&db, None);
+    assert!(
+        prepare_server(&cfg).await.is_err(),
+        "db in missing dir must error"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn second_bind_on_same_port_fails() {
+    let db = temp_db_path("sameport");
+    let (addr, handle) = start_server(&config_for(&db, None)).await;
+    let mut cfg2 = config_for(&db, None);
+    cfg2.bind_addr = addr.to_string();
+    // 端口已被占用（addr 已 bind），第二次 bind 必失败（不走重试助手）。
+    assert!(
+        prepare_server(&cfg2).await.is_err(),
+        "occupied port must error"
+    );
+    stop_server(handle).await;
+    remove_db_files(&db);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auth_disabled_allows_anonymous_me_and_protected_read() {
+    let db = temp_db_path("noauth");
+    let mut cfg = config_for(&db, None);
+    cfg.auth = AuthConfig { enabled: false };
+    let (addr, handle) = start_server(&cfg).await;
+    // 无 token 读受保护端点：鉴权关闭全部放行。
+    let (status, _h, body) = http_request(addr, "GET", "/api/auth/me", None, None).await;
+    assert_eq!(status, 200, "anonymous me when auth disabled: {body}");
+    assert_eq!(json_str(&body, "username").as_deref(), Some(""));
+    let (status2, _h2, _b2) = http_request(addr, "GET", "/api/services?limit=10", None, None).await;
+    assert_eq!(status2, 200);
+    stop_server(handle).await;
+    remove_db_files(&db);
+}

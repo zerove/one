@@ -1952,4 +1952,516 @@ mod tests {
         let response = attempt_with_xff(&app, Some("192.0.2.1"), "root", "wrong-password").await;
         assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
     }
+
+    // ---- Round15 补测：纯函数边界 / 缺失资源 404 / logout 双层语义 /
+    // sync 未认证 / 错误方法打已知路径 / login_client_ip 优先级 / CORS 预检 ----
+
+    #[test]
+    fn pure_predicates_cover_write_users_and_logout_boundaries() {
+        // is_write_method: 仅 POST/PATCH/DELETE 为写。
+        for method in [Method::POST, Method::PATCH, Method::DELETE] {
+            assert!(is_write_method(&method), "{method} 应为写方法");
+        }
+        for method in [Method::GET, Method::PUT, Method::HEAD, Method::OPTIONS] {
+            assert!(!is_write_method(&method), "{method} 不应为写方法");
+        }
+        // is_users_path: 精确集合或前缀（含尾斜杠子路径），近似前缀不算。
+        assert!(is_users_path("/api/users"));
+        assert!(is_users_path("/api/users/abc-123"));
+        assert!(is_users_path("/api/users/"));
+        assert!(!is_users_path("/api/usersx"));
+        assert!(!is_users_path("/api/user"));
+        assert!(!is_users_path("/api/auth/me"));
+        assert!(!is_users_path(""));
+        // is_auth_logout_path: 方法与路径须同时命中。
+        assert!(is_auth_logout_path(&Method::POST, "/api/auth/logout"));
+        assert!(!is_auth_logout_path(&Method::GET, "/api/auth/logout"));
+        assert!(!is_auth_logout_path(&Method::POST, "/api/auth/login"));
+        assert!(!is_auth_logout_path(&Method::POST, "/api/auth/logout/"));
+    }
+
+    #[test]
+    fn bearer_parsing_rejects_malformed_authorization_headers() {
+        fn headers_with(value: &str) -> HeaderMap {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::AUTHORIZATION, value.parse().unwrap());
+            headers
+        }
+        // 合法（含大小写不敏感 scheme、token 前后空白被 trim）。
+        assert_eq!(
+            bearer_token_header(&headers_with("Bearer abc123")).as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(
+            bearer_token_header(&headers_with("bearer  spaced  ")).as_deref(),
+            Some("spaced")
+        );
+        // 畸形：Basic scheme、无值、仅空白 token、无空格分隔、缺失头。
+        assert_eq!(bearer_token_header(&headers_with("Basic x")), None);
+        assert_eq!(bearer_token_header(&headers_with("Bearer ")), None);
+        assert_eq!(bearer_token_header(&headers_with("Bearer   ")), None);
+        assert_eq!(bearer_token_header(&headers_with("Bearer")), None);
+        assert_eq!(bearer_token_header(&HeaderMap::new()), None);
+        // bearer_token(&Request) 与 header 版同语义（auth_middleware 走此路）。
+        let request = Request::builder()
+            .header(header::AUTHORIZATION, "Basic x")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(bearer_token(&request), None);
+        let request = Request::builder()
+            .header(header::AUTHORIZATION, "BEARER tok-1")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(bearer_token(&request).as_deref(), Some("tok-1"));
+        let request = Request::builder().body(Body::empty()).unwrap();
+        assert_eq!(bearer_token(&request), None);
+    }
+
+    #[test]
+    fn parse_ticket_status_boundaries_and_error_code() {
+        assert_eq!(parse_ticket_status(None).unwrap(), None);
+        for (raw, expected) in [
+            ("open", TicketStatus::Open),
+            ("in_progress", TicketStatus::InProgress),
+            ("resolved", TicketStatus::Resolved),
+            ("closed", TicketStatus::Closed),
+        ] {
+            assert_eq!(parse_ticket_status(Some(raw)).unwrap(), Some(expected));
+        }
+        // FromStr 归一化（trim/小写/连字符转下划线）透传到此：均合法。
+        assert_eq!(
+            parse_ticket_status(Some("  IN-PROGRESS ")).unwrap(),
+            Some(TicketStatus::InProgress)
+        );
+        // 非法值（含空串）-> invalid_ticket_status + 400。
+        for raw in ["bogus", "", "opened"] {
+            match parse_ticket_status(Some(raw)) {
+                Err(ApiError::Client {
+                    status,
+                    code,
+                    message,
+                }) => {
+                    assert_eq!(status, StatusCode::BAD_REQUEST, "raw={raw:?}");
+                    assert_eq!(code, "invalid_ticket_status", "raw={raw:?}");
+                    assert!(message.contains(raw), "消息应回显非法值: {message}");
+                }
+                other => panic!("raw={raw:?} 应为 invalid_ticket_status 400, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn login_client_ip_priority_and_empty_fallbacks() {
+        fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(*name, value.parse().unwrap());
+            }
+            map
+        }
+        // 1) ConnectInfo 最高优先，压过伪造的 XFF。
+        let connect = ConnectInfo("198.51.100.23:443".parse::<SocketAddr>().unwrap());
+        assert_eq!(
+            login_client_ip(
+                &headers(&[("x-forwarded-for", "203.0.113.1")]),
+                Some(&connect)
+            ),
+            "198.51.100.23"
+        );
+        // 2) 无 ConnectInfo：XFF 首跳（trim 后）优先于 X-Real-IP。
+        assert_eq!(
+            login_client_ip(
+                &headers(&[
+                    ("x-forwarded-for", " 203.0.113.7 , 70.41.3.18"),
+                    ("x-real-ip", "192.0.2.9"),
+                ]),
+                None
+            ),
+            "203.0.113.7"
+        );
+        // 3) XFF 首跳为空（仅逗号/空白）-> 落到 X-Real-IP；再缺失 -> "unknown"。
+        assert_eq!(
+            login_client_ip(
+                &headers(&[
+                    ("x-forwarded-for", " , 70.41.3.18"),
+                    ("x-real-ip", "192.0.2.9")
+                ]),
+                None
+            ),
+            "192.0.2.9"
+        );
+        assert_eq!(
+            login_client_ip(&headers(&[("x-forwarded-for", " , ")]), None),
+            "unknown"
+        );
+        assert_eq!(login_client_ip(&HeaderMap::new(), None), "unknown");
+    }
+
+    #[tokio::test]
+    async fn missing_service_and_ticket_are_404_not_found_envelope() {
+        let app = test_app();
+        let response = send(&app, Method::GET, "/api/services/no-such-svc").await;
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+        let response = send(&app, Method::GET, "/api/tickets/no-such-ticket").await;
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+        // PATCH 不存在工单同样 404（区别于已建工单的非法流转 409）。
+        let response = send_json(
+            &app,
+            Method::PATCH,
+            "/api/tickets/no-such-ticket",
+            &UpdateTicketStatusRequest {
+                status: TicketStatus::Closed,
+            },
+        )
+        .await;
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+    }
+
+    #[tokio::test]
+    async fn delete_missing_user_is_404_and_viewer_is_forbidden() {
+        // 鉴权关闭：delete_user 不存在用户 -> 引擎 NotFound -> 404 not_found。
+        let app = test_app();
+        let response = send(&app, Method::DELETE, "/api/users/no-such-user").await;
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+        // 鉴权开启：viewer 命中 is_users_path 且无 can_manage_users，
+        // 中间件先于 handler 返回 403（即便目标用户不存在亦不泄露存在性）。
+        let app = auth_app_with_viewer();
+        let viewer = login_token(&app, "vince", "password123").await;
+        let response = send_auth(
+            &app,
+            Method::DELETE,
+            "/api/users/no-such-user",
+            Some(&viewer),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::FORBIDDEN, "forbidden").await;
+    }
+
+    #[tokio::test]
+    async fn logout_without_or_with_bad_token_depends_on_auth_mode() {
+        // auth enabled：中间件先行——无 token / 坏 token 在 handler 前即 401，
+        // handler 本身的「无 token 也 204」分支在该模式下不可达。
+        let app = auth_app();
+        let response = send(&app, Method::POST, "/api/auth/logout").await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/auth/logout",
+            Some("bogus-token"),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        // auth disabled：中间件全放行，handler 无 token 直接 204；坏 token 时
+        // engine.logout 删不存在 token 亦成功（幂等），同样 204。
+        let app = test_app();
+        let response = send(&app, Method::POST, "/api/auth/logout").await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/auth/logout",
+            Some("bogus-token"),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/auth/logout",
+            Some("Basic x"),
+            &serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn sync_count_requires_auth_and_write_when_enabled() {
+        let app = auth_app();
+        // 未认证 -> 401（中间件先于 handler；非 handler 内校验）。
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({ "instances": 1 }),
+        )
+        .await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        // admin 已认证且具写权限 -> 200 并返回同步数（viewer 的 403 已由既有用例覆盖）。
+        let admin = login_token(&app, "root", "password123").await;
+        let response = send_auth(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            Some(&admin),
+            &serde_json::json!({ "instances": 5 }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(decode::<u32>(response).await, 5);
+    }
+
+    #[tokio::test]
+    async fn known_path_wrong_method_uses_method_not_allowed_envelope() {
+        // 已有 PUT 不在任何路由注册中：打已知路径应命中
+        // method_not_allowed_fallback -> 405 method_not_allowed 信封
+        //（区别于未知路径的 fallback route_not_found 404，已有测覆盖 GET 版）。
+        let app = test_app();
+        let response = send(&app, Method::PUT, "/api/services").await;
+        assert_error(
+            response,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+        )
+        .await;
+        let response = send(&app, Method::DELETE, "/api/auth/me").await;
+        assert_error(
+            response,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+        )
+        .await;
+        // CORS 预检：tower-http CorsLayer 为最外层，允许的默认 Origin 应被回显，
+        // 且在 auth enabled 下也无需 token（疑点登记中注明依赖默认 origins/env）。
+        let app = auth_app();
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/api/services")
+                    .header(header::ORIGIN, "http://localhost:3000")
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|value| value.to_str().ok()),
+            Some("http://localhost:3000")
+        );
+    }
+
+    // ---- round21 剩余面补测 ----
+
+    #[tokio::test]
+    async fn cors_disallowed_origin_preflight_gets_no_allow_origin_header() {
+        let app = auth_app();
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/api/services")
+                    .header(header::ORIGIN, "https://evil.example.com")
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        // CORS 为最外层：不允许的 Origin 预检不回 ACAO（tower-http 语义），
+        // 且不因缺 token 被鉴权中间件拦成 401。
+        assert_ne!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "disallowed origin must not receive ACAO: {:?}",
+            response.headers()
+        );
+    }
+
+    #[tokio::test]
+    async fn lowercase_bearer_scheme_authenticates_via_middleware() {
+        let app = auth_app();
+        let token = login_token(&app, "root", "password123").await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/auth/me")
+                    .header(header::AUTHORIZATION, format!("bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = decode(response).await;
+        assert_eq!(body["username"], "root");
+        // 双空格 + token 后空白：split_once(' ') 后 trim 应容忍。
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/auth/me")
+                    .header(header::AUTHORIZATION, format!("Bearer   {token}  "))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn trailing_slash_and_head_health_and_wrong_method_on_login() {
+        let app = test_app();
+        // 尾斜杠不是已注册路由 -> fallback 404 not_found。
+        let response = send(&app, Method::GET, "/api/services/").await;
+        assert_error(response, StatusCode::NOT_FOUND, "not_found").await;
+        // HEAD /health：axum get 自动支持 HEAD -> 200 空体。
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::HEAD)
+                    .uri("/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        // GET /api/auth/login（auth 关闭）：方法不匹配 -> 405 信封。
+        let response = send(&app, Method::GET, "/api/auth/login").await;
+        assert_error(
+            response,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn sync_missing_instances_field_is_invalid_json_envelope() {
+        let app = test_app();
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({}),
+        )
+        .await;
+        // axum 对缺字段的 JsonRejection 返回 422（非 400），json_rejection 透传 status。
+        assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_json").await;
+        // instances 为负数/浮点：serde u32 解析失败同样 422 invalid_json。
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({"instances":-1}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_json").await;
+        let response = send_json(
+            &app,
+            Method::POST,
+            "/api/workspace/sync",
+            &serde_json::json!({"instances":1.5}),
+        )
+        .await;
+        assert_error(response, StatusCode::UNPROCESSABLE_ENTITY, "invalid_json").await;
+    }
+
+    #[tokio::test]
+    async fn create_user_duplicate_conflict_and_users_invalid_query() {
+        let app = auth_app();
+        let admin = login_token(&app, "root", "password123").await;
+        let dup =
+            serde_json::json!({ "username": "root", "password": "password123", "role": "viewer" });
+        let response = send_auth(&app, Method::POST, "/api/users", Some(&admin), &dup).await;
+        assert_error(response, StatusCode::CONFLICT, "conflict").await;
+        // admin 带无效分页参数查 users -> invalid_query（中间件通过后 handler 拒绝）。
+        let response = send(&app, Method::GET, &format!("/api/users?limit=abc")).await;
+        // 无 token 先被中间件 401；带 admin token 才到 handler 的 invalid_query。
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/api/users?limit=abc")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_error(response, StatusCode::BAD_REQUEST, "invalid_query").await;
+    }
+
+    #[tokio::test]
+    async fn tickets_filtered_by_service_and_status_combined() {
+        let app = test_app();
+        register_sample(&app, &sample("svc-1")).await;
+        register_sample(&app, &sample("svc-2")).await;
+        for svc in ["svc-1", "svc-2"] {
+            let response = send_json(
+                &app,
+                Method::POST,
+                "/api/tickets",
+                &CreateTicketRequest {
+                    service_id: svc.into(),
+                    payload: "p".into(),
+                },
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::CREATED);
+        }
+        let page_test = |uri: &str| {
+            let app2 = app.clone();
+            let uri2 = uri.to_string();
+            async move { decode::<Page<ServiceTicket>>(send(&app2, Method::GET, &uri2).await).await }
+        };
+        assert_eq!(page_test("/api/tickets").await.total, 2);
+        let p1 = page_test("/api/tickets?service_id=svc-1").await;
+        assert_eq!(p1.total, 1);
+        assert_eq!(p1.items[0].service_id, "svc-1");
+        // status=open 命中全部（新建即 open），组合过滤仍为 1。
+        assert_eq!(
+            page_test("/api/tickets?service_id=svc-1&status=open")
+                .await
+                .total,
+            1
+        );
+        assert_eq!(
+            page_test("/api/tickets?service_id=svc-1&status=closed")
+                .await
+                .total,
+            0
+        );
+        assert_eq!(page_test("/api/tickets?status=closed").await.total, 0);
+    }
+
+    #[tokio::test]
+    async fn malformed_update_ticket_body_is_invalid_json() {
+        let app = test_app();
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::PATCH)
+                    .uri("/api/tickets/any")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{oops"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_error(response, StatusCode::BAD_REQUEST, "invalid_json").await;
+    }
 }

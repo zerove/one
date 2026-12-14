@@ -491,4 +491,317 @@ mod tests {
         session.sign_out();
         assert_eq!(session, Session::default());
     }
+
+    // ---- load_services / load_tickets (FakePageClient) ----
+
+    fn sample_service() -> ServiceItem {
+        ServiceItem {
+            id: "svc-1".into(),
+            name: "Auth".into(),
+            category: "Security".into(),
+            platforms: vec!["web".into()],
+            status: shared_types::ServiceStatus::Healthy,
+            latency_ms: 12,
+            description: "Authentication".into(),
+        }
+    }
+
+    fn sample_ticket() -> ServiceTicket {
+        ServiceTicket {
+            ticket_id: "t-1".into(),
+            service_id: "svc-1".into(),
+            status: shared_types::TicketStatus::Open,
+            payload: "{}".into(),
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+        }
+    }
+
+    // Clone wraps shared state so tests can inspect recorded calls after &client use.
+    #[derive(Clone)]
+    struct FakePageClient {
+        services: Result<Page<ServiceItem>, ApiError>,
+        tickets: Result<Page<ServiceTicket>, ApiError>,
+        calls: std::sync::Arc<std::sync::Mutex<Vec<(u32, u32)>>>,
+    }
+    impl FakePageClient {
+        fn ok_services() -> Self {
+            Self {
+                services: Ok(Page {
+                    items: vec![sample_service()],
+                    total: 10,
+                    limit: 9,
+                    offset: 18,
+                }),
+                tickets: Err(ApiError::Transport("not used".into())),
+                calls: Default::default(),
+            }
+        }
+        fn ok_tickets() -> Self {
+            Self {
+                services: Err(ApiError::Transport("not used".into())),
+                tickets: Ok(Page {
+                    items: vec![sample_ticket()],
+                    total: 1,
+                    limit: 9,
+                    offset: 0,
+                }),
+                calls: Default::default(),
+            }
+        }
+        fn failing() -> Self {
+            Self {
+                services: Err(ApiError::Status {
+                    status: 503,
+                    code: Some("UNAVAILABLE".into()),
+                    message: "down".into(),
+                }),
+                tickets: Err(ApiError::Decode("bad json".into())),
+                calls: Default::default(),
+            }
+        }
+        fn recorded(&self) -> Vec<(u32, u32)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+    impl PageClient for FakePageClient {
+        fn list_services(
+            &self,
+            limit: u32,
+            offset: u32,
+        ) -> impl Future<Output = Result<Page<ServiceItem>, ApiError>> {
+            self.calls.lock().unwrap().push((limit, offset));
+            let r = self.services.clone();
+            async move { r }
+        }
+        fn list_tickets(
+            &self,
+            limit: u32,
+            offset: u32,
+        ) -> impl Future<Output = Result<Page<ServiceTicket>, ApiError>> {
+            self.calls.lock().unwrap().push((limit, offset));
+            let r = self.tickets.clone();
+            async move { r }
+        }
+    }
+
+    #[tokio::test]
+    async fn load_services_success_applies_page() {
+        let client = FakePageClient::ok_services();
+        // Request paging (9,0) vs page reporting (9,18): apply_page wins.
+        let state = load_services(&client, 9, 0).await;
+        assert_eq!(client.recorded(), vec![(9, 0)]);
+        assert_eq!(state.state, LoadState::Loaded);
+        assert_eq!(state.items, vec![sample_service()]);
+        assert_eq!(state.total, 10);
+        assert_eq!(state.limit, 9);
+        assert_eq!(state.offset, 18);
+        assert!(state.error.is_none() && state.warning.is_none());
+        assert_eq!(state.page_number(), 3); // 18/9+1, unclamped beyond total
+        assert_eq!(state.page_count(), 2);
+        assert!(state.has_previous() && !state.has_next());
+    }
+
+    #[tokio::test]
+    async fn load_tickets_success_applies_page() {
+        let client = FakePageClient::ok_tickets();
+        let state = load_tickets(&client, 9, 0).await;
+        assert_eq!(client.recorded(), vec![(9, 0)]);
+        assert_eq!(state.state, LoadState::Loaded);
+        assert_eq!(state.items, vec![sample_ticket()]);
+        assert_eq!((state.total, state.limit, state.offset), (1, 9, 0));
+        assert!(state.error.is_none() && state.warning.is_none());
+        assert_eq!(state.page_number(), 1);
+        assert_eq!(state.page_count(), 1);
+        assert!(!state.has_previous() && !state.has_next());
+    }
+
+    #[tokio::test]
+    async fn load_services_failure_marks_failed() {
+        let client = FakePageClient::failing();
+        let state = load_services(&client, 9, 0).await;
+        assert_eq!(state.state, LoadState::Failed);
+        assert_eq!(
+            state.error,
+            Some(ApiError::Status {
+                status: 503,
+                code: Some("UNAVAILABLE".into()),
+                message: "down".into()
+            })
+        );
+        assert_eq!(
+            state.warning.as_deref(),
+            Some("server returned HTTP 503 (Some(\"UNAVAILABLE\")): down")
+        );
+        // fail() retains begin() paging, total stays default 0, items empty.
+        assert!(state.items.is_empty());
+        assert_eq!((state.total, state.limit, state.offset), (0, 9, 0));
+    }
+
+    #[tokio::test]
+    async fn load_tickets_failure_marks_failed() {
+        let client = FakePageClient::failing();
+        let state = load_tickets(&client, 5, 10).await;
+        assert_eq!(client.recorded(), vec![(5, 10)]);
+        assert_eq!(state.state, LoadState::Failed);
+        assert_eq!(state.error, Some(ApiError::Decode("bad json".into())));
+        assert_eq!(state.warning.as_deref(), Some("invalid response: bad json"));
+        assert!(state.items.is_empty());
+        assert_eq!((state.total, state.limit, state.offset), (0, 5, 10));
+        assert_eq!(state.page_number(), 3); // unclamped on failed state
+    }
+
+    #[test]
+    fn list_state_exact_division_last_page_has_no_next() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.apply_page(Page {
+            items: vec![],
+            total: 18,
+            limit: 9,
+            offset: 9,
+        });
+        assert_eq!(s.page_count(), 2);
+        assert_eq!(s.page_number(), 2);
+        assert!(!s.has_next()); // 9+9 == 18 -> false
+        assert!(s.has_previous());
+        s.apply_page(Page {
+            items: vec![],
+            total: 18,
+            limit: 9,
+            offset: 0,
+        });
+        assert!(s.has_next());
+        assert!(!s.has_previous());
+    }
+
+    #[test]
+    fn list_state_offset_beyond_total_unclamped() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.apply_page(Page {
+            items: vec![],
+            total: 5,
+            limit: 9,
+            offset: 99,
+        });
+        assert_eq!(s.page_number(), 12); // 99/9+1, NOT clamped to page_count=1
+        assert_eq!(s.page_count(), 1);
+        assert!(s.has_previous());
+        assert!(!s.has_next());
+        // Non-multiple offset truncates.
+        s.apply_page(Page {
+            items: vec![],
+            total: 100,
+            limit: 9,
+            offset: 10,
+        });
+        assert_eq!(s.page_number(), 2);
+    }
+
+    #[test]
+    fn list_state_apply_page_replaces_items_and_begin_keeps_data() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.apply_page(Page {
+            items: vec![sample_service(), sample_service()],
+            total: 20,
+            limit: 9,
+            offset: 0,
+        });
+        assert_eq!(s.items.len(), 2);
+        s.begin(9, 9);
+        // begin() only sets limit/offset/state: items/total/error/warning kept.
+        assert_eq!(s.state, LoadState::Loading);
+        assert_eq!(s.items.len(), 2);
+        assert_eq!(s.total, 20);
+        // apply_page replaces, not appends.
+        s.apply_page(Page {
+            items: vec![sample_service()],
+            total: 20,
+            limit: 9,
+            offset: 9,
+        });
+        assert_eq!(s.items.len(), 1);
+        assert_eq!(s.offset, 9);
+        // fail then begin: error/warning NOT cleared (deviation from task guess).
+        s.fail(ApiError::Transport("offline".into()));
+        s.begin(9, 0);
+        assert_eq!(s.state, LoadState::Loading);
+        assert_eq!(s.error, Some(ApiError::Transport("offline".into())));
+        assert_eq!(s.warning.as_deref(), Some("connection failed: offline"));
+        assert_eq!(s.items.len(), 1);
+        assert_eq!(s.total, 20);
+    }
+
+    #[test]
+    fn session_begin_after_sign_in_keeps_token_and_user() {
+        let mut s = Session::signed_out();
+        s.sign_in(sample_login());
+        s.begin();
+        assert_eq!(s.state, SessionState::SigningIn);
+        assert!(!s.is_signed_in());
+        // begin() clears only error; token/user retained (deviation: stale creds visible).
+        assert_eq!(s.token, "tok-123");
+        assert_eq!(s.user.username, "alice");
+        assert_eq!(s.user.role, Role::Operator);
+        assert!(s.error.is_none());
+    }
+
+    // Lock current impl behavior: page_count() (total + limit - 1) overflows
+    // and panics in debug builds when total == u64::MAX. Deviation registered
+    // in report; saturating arithmetic would be an impl fix, out of scope here.
+    #[test]
+    #[should_panic(expected = "attempt to add with overflow")]
+    fn page_count_extreme_total_overflows_in_debug() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.apply_page(Page {
+            items: vec![],
+            total: u64::MAX,
+            limit: 50,
+            offset: 0,
+        });
+        let _ = s.page_count();
+    }
+
+    #[test]
+    #[should_panic(expected = "attempt to add with overflow")]
+    fn page_number_extreme_offset_overflows_in_debug() {
+        let mut s = ListState::<ServiceItem>::default();
+        // offset=u32::MAX, limit=1: page_number computes MAX/1 + 1, overflowing u32.
+        s.apply_page(Page {
+            items: vec![],
+            total: 1,
+            limit: 1,
+            offset: u32::MAX,
+        });
+        let _ = s.page_number();
+    }
+
+    #[test]
+    fn session_fail_preserves_token_and_user_only_state_changes() {
+        let mut s = Session::signed_out();
+        s.sign_in(sample_login());
+        s.fail(ApiError::Transport("boom".into()));
+        assert_eq!(s.state, SessionState::Failed);
+        // fail() 只写 state/error：token/user 不清（与 sign_out 对照）。
+        assert_eq!(s.token, "tok-123");
+        assert_eq!(s.user.username, "alice");
+        assert!(!s.is_signed_in());
+        // sign_out from Failed clears everything back to default.
+        s.sign_out();
+        assert_eq!(s, Session::default());
+    }
+
+    #[tokio::test]
+    async fn load_services_and_tickets_request_params_pass_through() {
+        // 假客户端记录请求参数应已由成功用例间接证明 total/items 映射；
+        // 此条补 tickets 失败时 begin 的 limit/offset 保留在 state 上。
+        let state = load_tickets(&FakePageClient::failing(), 7, 14).await;
+        assert_eq!(state.state, LoadState::Failed);
+        assert_eq!(state.limit, 7);
+        assert_eq!(state.offset, 14);
+        assert!(state.items.is_empty());
+        assert_eq!(state.total, 0);
+        assert_eq!(state.page_number(), 3); // 14/7+1
+        let state2 = load_services(&FakePageClient::failing(), 0, 0).await;
+        assert_eq!(state2.page_number(), 0);
+        assert_eq!(state2.page_count(), 1);
+    }
 }
