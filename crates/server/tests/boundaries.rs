@@ -441,40 +441,87 @@ async fn from_env_truthy_auth_variant_still_requires_token() {
     remove_db_files(&db);
 }
 #[cfg(unix)]
+fn sigterm_log_tail(log_path: &std::path::Path) -> String {
+    match std::fs::read_to_string(log_path) {
+        Ok(content) => {
+            let lines: Vec<&str> = content.lines().collect();
+            let start = lines.len().saturating_sub(20);
+            if lines.is_empty() {
+                format!("<empty log at {}>", log_path.display())
+            } else {
+                format!(
+                    "last {} of {} lines from {}:\n{}",
+                    lines.len() - start,
+                    lines.len(),
+                    log_path.display(),
+                    lines[start..].join("\n")
+                )
+            }
+        }
+        Err(e) => format!("<unreadable log at {}: {e}>", log_path.display()),
+    }
+}
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sigterm_graceful_shutdown_releases_port() {
     use std::process::Stdio;
     let db = temp_db_path("sigterm");
+    // Subprocess output goes to a log file next to the db (unique via the
+    // same counter) instead of Stdio::null, so a startup timeout under
+    // heavy load is diagnosable: the tail shows how far startup got.
+    let log_path = db.with_extension("sigterm-server.log");
+    let _ = std::fs::remove_file(&log_path);
+    let log_file = std::fs::File::create(&log_path).expect("create sigterm server log");
+    let log_err = log_file.try_clone().expect("clone sigterm server log");
     let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("probe");
     let port = probe.local_addr().expect("probe addr").port();
     drop(probe);
     let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_server"))
-        .env("DATABASE_PATH", &db)
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_server"));
+    cmd.env("DATABASE_PATH", &db)
         .env("BIND_ADDR", addr.to_string())
         .env("AUTH_ENABLED", "0")
         .env_remove("SEED_ADMIN_USERNAME")
         .env_remove("SEED_ADMIN_PASSWORD")
         .env("RUST_LOG", "info")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn server binary");
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(log_err));
+    let mut child = cmd.spawn().expect("spawn server binary");
     let pid = child.id();
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    // Cold start + db create + seed can exceed 15s under heavy machine load
+    // (load 20-65 observed). Listen deadline is therefore 60s; the poll also
+    // watches try_wait so a genuine early exit still fails fast. At the old
+    // 15s threshold the log tail is dumped once (eprintln, no failure) so CI
+    // logs show progress; the final verdict uses the 60s deadline.
+    let start = tokio::time::Instant::now();
+    let deadline = start + std::time::Duration::from_secs(60);
+    let mut dumped_progress = false;
     loop {
         if TcpStream::connect(addr).await.is_ok() {
             break;
         }
         if let Some(status) = child.try_wait().expect("try_wait") {
-            panic!("server exited early {status}");
+            panic!(
+                "server exited early {status}; {}",
+                sigterm_log_tail(&log_path)
+            );
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "server did not listen in 15s"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let now = tokio::time::Instant::now();
+        if !dumped_progress && now >= start + std::time::Duration::from_secs(15) {
+            dumped_progress = true;
+            eprintln!(
+                "sigterm server not listening after 15s (deadline 60s); {}",
+                sigterm_log_tail(&log_path)
+            );
+        }
+        if now >= deadline {
+            let tail = sigterm_log_tail(&log_path);
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("server did not listen in 60s; {tail}");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
     assert_eq!(http_get_status(addr, "/health").await, 200);
     let kill = std::process::Command::new("kill")
@@ -482,10 +529,26 @@ async fn sigterm_graceful_shutdown_releases_port() {
         .status()
         .expect("kill");
     assert!(kill.success());
-    let waited = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+    // Exit deadline mirrors the 60s listen deadline: under heavy load
+    // (load 40-55 observed) the SIGTERM-to-exit path is scheduling-bound
+    // even though the log line appears instantly (worst locally observed
+    // ~12s), so the old fixed 15s window flaked. Progress is dumped once
+    // at 15s so a genuine hang is still diagnosable from CI logs.
+    let exit_start = tokio::time::Instant::now();
+    let mut dumped_exit_progress = false;
+    let waited = tokio::time::timeout(std::time::Duration::from_secs(60), async {
         loop {
             if let Some(s) = child.try_wait().expect("try_wait after SIGTERM") {
                 return s;
+            }
+            if !dumped_exit_progress
+                && tokio::time::Instant::now() >= exit_start + std::time::Duration::from_secs(15)
+            {
+                dumped_exit_progress = true;
+                eprintln!(
+                    "sigterm server not exited after 15s (deadline 60s); {}",
+                    sigterm_log_tail(&log_path)
+                );
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
@@ -494,8 +557,10 @@ async fn sigterm_graceful_shutdown_releases_port() {
     let status = match waited {
         Ok(s) => s,
         Err(_) => {
+            let tail = sigterm_log_tail(&log_path);
             let _ = child.kill();
-            panic!("no exit in 15s after SIGTERM");
+            let _ = child.wait();
+            panic!("no exit in 60s after SIGTERM; {tail}");
         }
     };
     assert!(status.success(), "graceful exit must succeed, got {status}");
@@ -504,6 +569,7 @@ async fn sigterm_graceful_shutdown_releases_port() {
         "port must be released"
     );
     remove_db_files(&db);
+    let _ = std::fs::remove_file(&log_path);
 }
 
 // ---- r23: exact-assertion boundary additions ----

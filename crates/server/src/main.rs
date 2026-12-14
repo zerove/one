@@ -1,5 +1,7 @@
 use server::{prepare_server, ServerConfig};
 use std::error::Error;
+use std::time::Duration;
+use tokio::sync::watch;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 #[tokio::main]
@@ -15,9 +17,48 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config = ServerConfig::from_env();
     let (listener, app) = prepare_server(&config).await?;
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // Bounded graceful drain. axum's graceful shutdown waits indefinitely
+    // for already-accepted connections to finish, so a client that opens a
+    // TCP connection and never sends a complete request (verified locally:
+    // >10s hang, exit only after the socket closed) would block SIGTERM
+    // exit forever. The watch channel lets main start a drain deadline the
+    // moment the signal fires; connections still open after the deadline
+    // are aborted and the process exits.
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    });
+    let mut graceful_rx = shutdown_rx.clone();
+    let mut serve = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = graceful_rx.wait_for(|signalled| *signalled).await;
+            })
+            .await
+    });
+
+    tokio::select! {
+        result = &mut serve => {
+            result??;
+        }
+        signalled = shutdown_rx.wait_for(|signalled| *signalled) => {
+            if signalled.is_ok() {
+                match tokio::time::timeout(Duration::from_secs(10), &mut serve).await {
+                    Ok(result) => {
+                        result??;
+                    }
+                    Err(_) => {
+                        tracing::warn!(
+                            "graceful drain timed out after 10s; aborting open connections"
+                        );
+                        serve.abort();
+                        let _ = serve.await;
+                    }
+                }
+            }
+        }
+    }
 
     Ok(())
 }
