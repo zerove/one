@@ -861,4 +861,363 @@ mod tests {
         assert_eq!(state2.page_number(), 0);
         assert_eq!(state2.page_count(), 1);
     }
+
+    // ---- Round 26: 未覆盖不变量组合精确锁定 ----
+
+    fn assert_empty_user(user: &User) {
+        assert_eq!(*user, Session::default().user);
+        assert!(user.id.is_empty());
+        assert!(user.username.is_empty());
+        assert_eq!(user.role, Role::default());
+        assert!(user.created_at.is_empty());
+    }
+
+    fn sample_login_bob() -> LoginResponse {
+        LoginResponse {
+            token: "tok-456".into(),
+            user: User {
+                id: "u-2".into(),
+                username: "bob".into(),
+                role: Role::Viewer,
+                created_at: "2026-02-02T00:00:00.000Z".into(),
+            },
+            expires_at: "2026-02-02T08:00:00.000Z".into(),
+        }
+    }
+
+    fn page(total: u64, limit: u32, offset: u32) -> Page<ServiceItem> {
+        Page {
+            items: Vec::new(),
+            total,
+            limit,
+            offset,
+        }
+    }
+
+    #[test]
+    fn load_state_predicates_are_exclusive_matrix() {
+        // Each LoadState satisfies exactly its own predicate and no other.
+        let cases = [
+            (LoadState::Idle, true, false, false, false),
+            (LoadState::Loading, false, true, false, false),
+            (LoadState::Loaded, false, false, true, false),
+            (LoadState::Failed, false, false, false, true),
+        ];
+        for (state, idle, loading, loaded, failed) in cases {
+            assert_eq!(state.is_idle(), idle);
+            assert_eq!(state.is_loading(), loading);
+            assert_eq!(state.is_loaded(), loaded);
+            assert_eq!(state.is_failed(), failed);
+        }
+        assert_eq!(LoadState::default(), LoadState::Idle);
+    }
+
+    #[test]
+    fn list_state_limit_one_boundaries_exact() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.apply_page(page(1, 1, 0));
+        assert_eq!((s.page_number(), s.page_count()), (1, 1));
+        assert!(!s.has_previous());
+        assert!(!s.has_next()); // 0+1 == total
+        s.apply_page(page(2, 1, 0));
+        assert_eq!((s.page_number(), s.page_count()), (1, 2));
+        assert!(s.has_next()); // 0+1 < 2
+        s.apply_page(page(2, 1, 1));
+        assert_eq!((s.page_number(), s.page_count()), (2, 2));
+        assert!(s.has_previous());
+        assert!(!s.has_next()); // 1+1 == 2
+                                // offset==total with limit=1: raw=2+1=3 clamped to count=2.
+        s.apply_page(page(2, 1, 2));
+        assert_eq!(s.page_number(), 2);
+        assert!(!s.has_next());
+    }
+
+    #[test]
+    fn list_state_limit_zero_with_offset_exact() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.apply_page(page(25, 0, 5));
+        assert_eq!(s.page_number(), 0);
+        assert_eq!(s.page_count(), 1);
+        assert!(s.has_previous()); // offset>0 regardless of limit
+        assert!(s.has_next()); // 5+0 < 25
+        s.apply_page(page(25, 0, 25));
+        assert_eq!(s.page_number(), 0);
+        assert!(!s.has_next()); // 25+0 == total
+        assert!(s.has_previous());
+        // total==0 guard dominates even when offset+limit < hypothetical total.
+        s.apply_page(page(0, 0, 0));
+        assert!(!s.has_next() && !s.has_previous());
+        s.apply_page(page(0, 9, 10));
+        assert_eq!((s.page_number(), s.page_count()), (1, 1));
+        assert!(s.has_previous());
+        assert!(!s.has_next());
+    }
+
+    #[test]
+    fn list_state_non_multiple_offset_and_offset_eq_total_exact() {
+        let mut s = ListState::<ServiceItem>::default();
+        // offset=10, limit=9, total=100: truncating division -> page 2 of 12.
+        s.apply_page(page(100, 9, 10));
+        assert_eq!((s.page_number(), s.page_count()), (2, 12));
+        assert!(s.has_previous() && s.has_next()); // 10+9 < 100
+                                                   // offset=17 still page 2; offset=18 exactly page 3.
+        s.apply_page(page(100, 9, 17));
+        assert_eq!(s.page_number(), 2);
+        s.apply_page(page(100, 9, 18));
+        assert_eq!(s.page_number(), 3);
+        // offset == total == 20: raw 20/9+1=3, count=ceil(20/9)=3.
+        s.apply_page(page(20, 9, 20));
+        assert_eq!((s.page_number(), s.page_count()), (3, 3));
+        assert!(!s.has_next()); // 20+9 > 20
+        assert!(s.has_previous());
+        // offset=19 (inside last page) also page 3, still no next (19+9>20).
+        s.apply_page(page(20, 9, 19));
+        assert_eq!(s.page_number(), 3);
+        assert!(!s.has_next());
+        // offset=11: 11+9==20 -> no next, page_number 11/9+1=2.
+        s.apply_page(page(20, 9, 11));
+        assert_eq!(s.page_number(), 2);
+        assert!(!s.has_next());
+    }
+
+    #[test]
+    fn list_state_u32_max_combinations_do_not_overflow() {
+        let mut s = ListState::<ServiceItem>::default();
+        // limit=offset=u32::MAX, total=u64::MAX: count=(2^64-1)/(2^32-1)=4294967297 -> saturates.
+        s.apply_page(page(u64::MAX, u32::MAX, u32::MAX));
+        assert_eq!(s.page_count(), u32::MAX);
+        assert_eq!(s.page_number(), 2); // MAX/MAX+1, clamped to saturated count
+        assert!(s.has_previous());
+        assert!(s.has_next()); // u64 sum 8589934590 < u64::MAX (u32 sum would overflow)
+                               // limit=u32::MAX, offset=0, total=u64::MAX.
+        s.apply_page(page(u64::MAX, u32::MAX, 0));
+        assert_eq!(s.page_count(), u32::MAX);
+        assert_eq!(s.page_number(), 1);
+        assert!(!s.has_previous());
+        assert!(s.has_next());
+        // Exact fit: total=u32::MAX as u64, limit=1 -> count==u32::MAX exactly, not beyond.
+        s.apply_page(page(u64::from(u32::MAX), 1, 0));
+        assert_eq!(s.page_count(), u32::MAX);
+        assert_eq!(s.page_number(), 1);
+        assert!(s.has_next());
+        // total=u32::MAX+1, limit=1, offset=u32::MAX: count saturates, raw saturates,
+        // and offset+limit as u64 == total exactly -> no next.
+        s.apply_page(page(u64::from(u32::MAX) + 1, 1, u32::MAX));
+        assert_eq!(s.page_count(), u32::MAX);
+        assert_eq!(s.page_number(), u32::MAX);
+        assert!(s.has_previous());
+        assert!(!s.has_next());
+        // Huge limit/offset but tiny total: clamped to the single page.
+        s.apply_page(page(10, u32::MAX, u32::MAX));
+        assert_eq!((s.page_number(), s.page_count()), (1, 1));
+        assert!(!s.has_next());
+    }
+
+    #[test]
+    fn list_state_begin_apply_begin_field_by_field() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.begin(9, 0);
+        assert_eq!(s.state, LoadState::Loading);
+        assert!(s.items.is_empty());
+        assert_eq!((s.total, s.limit, s.offset), (0, 9, 0));
+        assert!(s.warning.is_none() && s.error.is_none());
+        s.apply_page(Page {
+            items: vec![sample_service(), sample_service()],
+            total: 100,
+            limit: 9,
+            offset: 0,
+        });
+        assert_eq!(s.state, LoadState::Loaded);
+        assert_eq!(s.items.len(), 2);
+        assert_eq!((s.total, s.limit, s.offset), (100, 9, 0));
+        assert!(s.has_next());
+        // Second begin: items/total retained verbatim, limit/offset/state replaced.
+        s.begin(5, 10);
+        assert_eq!(s.state, LoadState::Loading);
+        assert_eq!(s.items, vec![sample_service(), sample_service()]);
+        assert_eq!((s.total, s.limit, s.offset), (100, 5, 10));
+        assert!(s.warning.is_none() && s.error.is_none());
+        // fail after begin: paging/items/total retained, error+warning set exactly.
+        s.fail(ApiError::Transport("offline".into()));
+        assert_eq!(s.state, LoadState::Failed);
+        assert_eq!(s.error, Some(ApiError::Transport("offline".into())));
+        assert_eq!(s.warning.as_deref(), Some("connection failed: offline"));
+        assert_eq!(s.items.len(), 2);
+        assert_eq!((s.total, s.limit, s.offset), (100, 5, 10));
+        // Second fail replaces error/warning, still does not touch data/paging.
+        s.fail(ApiError::Decode("bad json".into()));
+        assert_eq!(s.error, Some(ApiError::Decode("bad json".into())));
+        assert_eq!(s.warning.as_deref(), Some("invalid response: bad json"));
+        assert_eq!((s.total, s.limit, s.offset), (100, 5, 10));
+        // begin after fail clears error/warning only (plus limit/offset/state).
+        s.begin(0, 7);
+        assert_eq!(s.state, LoadState::Loading);
+        assert!(s.error.is_none() && s.warning.is_none());
+        assert_eq!(s.items.len(), 2);
+        assert_eq!((s.total, s.limit, s.offset), (100, 0, 7));
+        assert_eq!(s.page_number(), 0);
+        assert!(s.has_previous() && s.has_next()); // 7+0 < 100
+    }
+
+    #[test]
+    fn list_state_double_begin_and_apply_total_change() {
+        let mut s = ListState::<ServiceItem>::default();
+        // Double begin without apply: only the last limit/offset survives.
+        s.begin(9, 0);
+        s.begin(5, 10);
+        assert_eq!(s.state, LoadState::Loading);
+        assert_eq!((s.limit, s.offset, s.total), (5, 10, 0));
+        assert!(s.items.is_empty());
+        s.apply_page(page(100, 9, 0));
+        assert!(s.has_next());
+        // total shrinks via apply_page: pagination derives from the new total.
+        s.apply_page(page(9, 9, 0));
+        assert_eq!((s.page_number(), s.page_count()), (1, 1));
+        assert!(!s.has_next()); // 0+9 == 9
+                                // total grows again; items replaced (empty page), error/warning stay None.
+        s.fail(ApiError::Transport("x".into()));
+        s.apply_page(Page {
+            items: vec![sample_service()],
+            total: 1000,
+            limit: 9,
+            offset: 990,
+        });
+        assert_eq!(s.state, LoadState::Loaded);
+        assert!(s.error.is_none() && s.warning.is_none());
+        assert_eq!(s.items, vec![sample_service()]);
+        assert_eq!(s.page_number(), 111); // 990/9+1, count=ceil(1000/9)=112
+        assert_eq!(s.page_count(), 112);
+        assert!(s.has_next()); // 990+9=999 < 1000
+                               // One row later the window crosses total: no next, still page 112.
+        s.apply_page(page(1000, 9, 999));
+        assert_eq!((s.page_number(), s.page_count()), (112, 112));
+        assert!(!s.has_next()); // 999+9 > 1000
+        assert!(s.has_previous());
+    }
+
+    #[test]
+    fn session_full_lifecycle_field_by_field() {
+        let mut s = Session::signed_out();
+        // signed_out: exact placeholder.
+        assert_eq!(s.state, SessionState::SignedOut);
+        assert!(s.token.is_empty());
+        assert_empty_user(&s.user);
+        assert!(s.error.is_none());
+        assert!(!s.is_signed_in());
+        // begin from SignedOut.
+        s.begin();
+        assert_eq!(s.state, SessionState::SigningIn);
+        assert!(s.token.is_empty());
+        assert_empty_user(&s.user);
+        assert!(s.error.is_none());
+        // sign_in: exact token/user, error cleared.
+        s.sign_in(sample_login());
+        assert_eq!(s.state, SessionState::SignedIn);
+        assert_eq!(s.token, "tok-123");
+        assert_eq!(s.user, sample_login().user);
+        assert!(s.error.is_none() && s.is_signed_in());
+        // begin from SignedIn clears credentials.
+        s.begin();
+        assert_eq!(s.state, SessionState::SigningIn);
+        assert!(s.token.is_empty());
+        assert_empty_user(&s.user);
+        assert!(s.error.is_none());
+        // fail from SigningIn: exact error stored, credentials stay empty.
+        s.fail(ApiError::Status {
+            status: 401,
+            code: Some("UNAUTHORIZED".into()),
+            message: "bad credentials".into(),
+        });
+        assert_eq!(s.state, SessionState::Failed);
+        assert!(s.token.is_empty());
+        assert_empty_user(&s.user);
+        assert_eq!(
+            s.error,
+            Some(ApiError::Status {
+                status: 401,
+                code: Some("UNAUTHORIZED".into()),
+                message: "bad credentials".into()
+            })
+        );
+        assert!(!s.is_signed_in());
+        // sign_in from Failed with a different user replaces everything.
+        s.sign_in(sample_login_bob());
+        assert_eq!(s.state, SessionState::SignedIn);
+        assert_eq!(s.token, "tok-456");
+        assert_eq!(s.user, sample_login_bob().user);
+        assert!(s.error.is_none());
+        // sign_out: back to exact default placeholder.
+        s.sign_out();
+        assert_eq!(s, Session::default());
+        assert_eq!(s.state, SessionState::SignedOut);
+    }
+
+    #[test]
+    fn session_relogin_and_idempotent_transitions() {
+        let mut s = Session::signed_out();
+        // sign_out from SignedOut is idempotent.
+        s.sign_out();
+        assert_eq!(s, Session::default());
+        // fail from SignedOut.
+        s.fail(ApiError::Transport("boom".into()));
+        assert_eq!(s.state, SessionState::Failed);
+        assert_eq!(s.error, Some(ApiError::Transport("boom".into())));
+        assert_empty_user(&s.user);
+        // double begin from Failed keeps SigningIn + cleared error.
+        s.begin();
+        s.begin();
+        assert_eq!(s.state, SessionState::SigningIn);
+        assert!(s.error.is_none() && s.token.is_empty());
+        // sign_out from SigningIn.
+        s.sign_out();
+        assert_eq!(s, Session::default());
+        // Direct re-login from SignedIn (no begin) replaces token/user.
+        s.sign_in(sample_login());
+        s.sign_in(sample_login_bob());
+        assert_eq!(s.token, "tok-456");
+        assert_eq!(s.user.username, "bob");
+        assert_eq!(s.user.role, Role::Viewer);
+        assert!(s.is_signed_in());
+        // fail from SignedIn clears the new credentials too.
+        s.fail(ApiError::Decode("bad json".into()));
+        assert_eq!(s.state, SessionState::Failed);
+        assert!(s.token.is_empty());
+        assert_empty_user(&s.user);
+        assert_eq!(s.error, Some(ApiError::Decode("bad json".into())));
+    }
+
+    #[test]
+    fn session_is_signed_in_only_in_signed_in_state() {
+        let mut s = Session::signed_out();
+        assert!(!s.is_signed_in()); // SignedOut
+        s.begin();
+        assert!(!s.is_signed_in()); // SigningIn
+        s.sign_in(sample_login());
+        assert!(s.is_signed_in()); // SignedIn
+        s.fail(ApiError::Transport("x".into()));
+        assert!(!s.is_signed_in()); // Failed
+        assert_eq!(SessionState::default(), SessionState::SignedOut);
+    }
+
+    #[test]
+    fn session_expires_at_is_discarded_no_expiry_check() {
+        // Lock current semantics: Session has no expiry field and sign_in
+        // performs no expires_at check (even past/empty values sign in).
+        // Two responses differing only in expires_at yield equal Sessions.
+        let mut past = sample_login();
+        past.expires_at = "1970-01-01T00:00:00.000Z".into();
+        let mut empty_expiry = sample_login();
+        empty_expiry.expires_at = String::new();
+        let mut a = Session::signed_out();
+        a.sign_in(past);
+        let mut b = Session::signed_out();
+        b.sign_in(empty_expiry);
+        let mut c = Session::signed_out();
+        c.sign_in(sample_login());
+        assert_eq!(a, b);
+        assert_eq!(a, c);
+        assert!(a.is_signed_in());
+        assert_eq!(a.token, "tok-123");
+        assert_eq!(a.user.username, "alice");
+    }
 }
