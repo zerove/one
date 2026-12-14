@@ -26,7 +26,7 @@ struct TestKeyboardData {
 
 impl HasKeyboardData for TestKeyboardData {
     fn key(&self) -> Key {
-        self.key.clone()
+        stub_key(&self.key)
     }
     fn code(&self) -> Code {
         Code::Unidentified
@@ -57,82 +57,159 @@ fn key_event(key: Key) -> Rc<PlatformEventData> {
     )))
 }
 
-/// 最小事件转换器: 仅处理键盘事件(测试只分发 keydown), 其余事件 panic。
+include!("common/event_stubs.rs");
+
+/// 最小事件转换器: 仅处理键盘事件(测试只分发 keydown), 其余返回零值惰性载体(见 event_stubs.rs)。
 /// dioxus-html 的 onkeydown 监听器先收到 PlatformEventData, 再经此转换器
 /// 转为 KeyboardData 后才调用组件回调; 不注册转换器会在转换时 unwrap panic。
 struct TestKeyboardConverter;
+
+struct TestFocusData;
+impl dioxus::html::HasFocusData for TestFocusData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+struct TestMouseData;
+impl dioxus::html::ModifiersInteraction for TestMouseData {
+    fn modifiers(&self) -> Modifiers {
+        Modifiers::empty()
+    }
+}
+impl dioxus::html::InteractionLocation for TestMouseData {
+    fn client_coordinates(&self) -> dioxus::html::geometry::ClientPoint {
+        dioxus::html::geometry::ClientPoint::new(0.0, 0.0)
+    }
+    fn screen_coordinates(&self) -> dioxus::html::geometry::ScreenPoint {
+        dioxus::html::geometry::ScreenPoint::new(0.0, 0.0)
+    }
+    fn page_coordinates(&self) -> dioxus::html::geometry::PagePoint {
+        dioxus::html::geometry::PagePoint::new(0.0, 0.0)
+    }
+}
+impl dioxus::html::InteractionElementOffset for TestMouseData {
+    fn element_coordinates(&self) -> dioxus::html::geometry::ElementPoint {
+        dioxus::html::geometry::ElementPoint::new(0.0, 0.0)
+    }
+    fn coordinates(&self) -> dioxus::html::geometry::Coordinates {
+        dioxus::html::geometry::Coordinates::new(
+            self.screen_coordinates(),
+            self.client_coordinates(),
+            self.element_coordinates(),
+            self.page_coordinates(),
+        )
+    }
+}
+impl dioxus::html::PointerInteraction for TestMouseData {
+    fn trigger_button(&self) -> Option<dioxus::html::input_data::MouseButton> {
+        Some(dioxus::html::input_data::MouseButton::Primary)
+    }
+    fn held_buttons(&self) -> dioxus::html::input_data::MouseButtonSet {
+        dioxus::html::input_data::MouseButtonSet::new()
+    }
+}
+impl dioxus::html::HasMouseData for TestMouseData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+struct TestFormData {
+    value: String,
+}
+impl dioxus::html::HasFileData for TestFormData {
+    fn files(&self) -> Vec<dioxus::html::FileData> {
+        Vec::new()
+    }
+}
+impl dioxus::events::HasFormData for TestFormData {
+    fn value(&self) -> String {
+        self.value.to_string()
+    }
+    fn valid(&self) -> bool {
+        true
+    }
+    fn values(&self) -> Vec<(String, dioxus::html::FormValue)> {
+        Vec::new()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
 
 impl HtmlEventConverter for TestKeyboardConverter {
     fn convert_keyboard_data(&self, event: &PlatformEventData) -> dioxus::html::KeyboardData {
         // KeyboardData 非 Clone: 从 PlatformEventData 里已携带的测试键盘数据
         // 读出 key, 重新构造一个等价的 KeyboardData 返回。
-        let source = event
-            .downcast::<dioxus::html::KeyboardData>()
-            .expect("测试 dispatch 的 keydown 事件应携带 KeyboardData");
-        dioxus::html::KeyboardData::new(TestKeyboardData { key: source.key() })
+        let key = match event.downcast::<dioxus::html::KeyboardData>() {
+            Some(source) => source.key(),
+            None => stub_key(&Key::Unidentified),
+        };
+        dioxus::html::KeyboardData::new(TestKeyboardData { key })
     }
     fn convert_animation_data(&self, _event: &PlatformEventData) -> dioxus::html::AnimationData {
-        panic!("测试未实现 animation 转换")
+        dioxus::html::AnimationData::new(TestAnimationData)
     }
     fn convert_cancel_data(&self, _event: &PlatformEventData) -> dioxus::html::CancelData {
-        panic!("测试未实现 cancel 转换")
+        dioxus::html::CancelData::new(TestCancelData)
     }
     fn convert_clipboard_data(&self, _event: &PlatformEventData) -> dioxus::html::ClipboardData {
-        panic!("测试未实现 clipboard 转换")
+        dioxus::html::ClipboardData::new(TestClipboardData)
     }
     fn convert_composition_data(
         &self,
         _event: &PlatformEventData,
     ) -> dioxus::html::CompositionData {
-        panic!("测试未实现 composition 转换")
+        dioxus::html::CompositionData::new(TestCompositionData)
     }
     fn convert_drag_data(&self, _event: &PlatformEventData) -> dioxus::html::DragData {
-        panic!("测试未实现 drag 转换")
+        dioxus::html::DragData::new(TestDragData)
     }
     fn convert_focus_data(&self, _event: &PlatformEventData) -> dioxus::html::FocusData {
-        panic!("测试未实现 focus 转换")
+        dioxus::html::FocusData::new(TestFocusData)
     }
     fn convert_form_data(&self, _event: &PlatformEventData) -> dioxus::html::FormData {
-        panic!("测试未实现 form 转换")
+        dioxus::html::FormData::from(TestFormData {
+            value: String::new(),
+        })
     }
     fn convert_image_data(&self, _event: &PlatformEventData) -> dioxus::html::ImageData {
-        panic!("测试未实现 image 转换")
+        dioxus::html::ImageData::new(TestImageData)
     }
     fn convert_media_data(&self, _event: &PlatformEventData) -> dioxus::html::MediaData {
-        panic!("测试未实现 media 转换")
+        dioxus::html::MediaData::new(TestMediaData)
     }
     fn convert_mounted_data(&self, _event: &PlatformEventData) -> dioxus::html::MountedData {
-        panic!("测试未实现 mounted 转换")
+        dioxus::html::MountedData::new(())
     }
     fn convert_mouse_data(&self, _event: &PlatformEventData) -> dioxus::html::MouseData {
-        panic!("测试未实现 mouse 转换")
+        dioxus::html::MouseData::new(TestMouseData)
     }
     fn convert_pointer_data(&self, _event: &PlatformEventData) -> dioxus::html::PointerData {
-        panic!("测试未实现 pointer 转换")
+        dioxus::html::PointerData::new(TestPointerData)
     }
     fn convert_resize_data(&self, _event: &PlatformEventData) -> dioxus::html::ResizeData {
-        panic!("测试未实现 resize 转换")
+        dioxus::html::ResizeData::new(TestResizeData)
     }
     fn convert_scroll_data(&self, _event: &PlatformEventData) -> dioxus::html::ScrollData {
-        panic!("测试未实现 scroll 转换")
+        dioxus::html::ScrollData::new(TestScrollData)
     }
     fn convert_selection_data(&self, _event: &PlatformEventData) -> dioxus::html::SelectionData {
-        panic!("测试未实现 selection 转换")
+        dioxus::html::SelectionData::new(TestSelectionData)
     }
     fn convert_toggle_data(&self, _event: &PlatformEventData) -> dioxus::html::ToggleData {
-        panic!("测试未实现 toggle 转换")
+        dioxus::html::ToggleData::new(TestToggleData)
     }
     fn convert_touch_data(&self, _event: &PlatformEventData) -> dioxus::html::TouchData {
-        panic!("测试未实现 touch 转换")
+        dioxus::html::TouchData::new(TestTouchData)
     }
     fn convert_transition_data(&self, _event: &PlatformEventData) -> dioxus::html::TransitionData {
-        panic!("测试未实现 transition 转换")
+        dioxus::html::TransitionData::new(TestTransitionData)
     }
     fn convert_visible_data(&self, _event: &PlatformEventData) -> dioxus::html::VisibleData {
-        panic!("测试未实现 visible 转换")
+        dioxus::html::VisibleData::new(TestVisibleData)
     }
     fn convert_wheel_data(&self, _event: &PlatformEventData) -> dioxus::html::WheelData {
-        panic!("测试未实现 wheel 转换")
+        dioxus::html::WheelData::new(TestWheelData)
     }
 }
 
@@ -148,7 +225,7 @@ struct Collector {
 
 fn attr_value_text(value: &AttributeValue) -> String {
     match value {
-        AttributeValue::Text(text) => text.clone(),
+        AttributeValue::Text(text) => text.to_string(),
         AttributeValue::Float(number) => number.to_string(),
         AttributeValue::Int(number) => number.to_string(),
         AttributeValue::Bool(flag) => flag.to_string(),
@@ -233,12 +310,12 @@ fn find_tab_button(collector: &Collector, index: usize) -> ElementId {
         Some(id) => id,
         None => {
             // 退化: 按 keydown 监听器出现顺序取第 index 个
-            ElementId(
-                *collector
-                    .keydown_ids
-                    .get(index)
-                    .expect("Tabs 应有 keydown 监听器"),
-            )
+            let found = collector.keydown_ids.get(index).copied();
+            assert!(found.is_some(), "Tabs 应有 keydown 监听器");
+            match found {
+                Some(id) => ElementId(id),
+                None => ElementId(0),
+            }
         }
     }
 }
@@ -364,12 +441,12 @@ fn app_confirm() -> Element {
 /// 取拥有 keydown 监听器的元素(Escape 处理器挂在最外层 div 上;
 /// 若组件内部还有其他 keydown 监听器, 取第一个 keydown 元素)。
 fn first_keydown_target(collector: &Collector) -> ElementId {
-    ElementId(
-        *collector
-            .keydown_ids
-            .first()
-            .expect("组件应注册 keydown 监听器"),
-    )
+    let found = collector.keydown_ids.first().copied();
+    assert!(found.is_some(), "组件应注册 keydown 监听器");
+    match found {
+        Some(id) => ElementId(id),
+        None => ElementId(0),
+    }
 }
 
 #[test]

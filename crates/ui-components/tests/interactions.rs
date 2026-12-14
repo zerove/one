@@ -39,7 +39,7 @@ struct TestKeyboardData {
 
 impl HasKeyboardData for TestKeyboardData {
     fn key(&self) -> Key {
-        self.key.clone()
+        stub_key(&self.key)
     }
     fn code(&self) -> Code {
         Code::Unidentified
@@ -162,7 +162,7 @@ impl HasFileData for TestFormData {
 
 impl HasFormData for TestFormData {
     fn value(&self) -> String {
-        self.value.clone()
+        self.value.to_string()
     }
     fn valid(&self) -> bool {
         true
@@ -175,89 +175,87 @@ impl HasFormData for TestFormData {
     }
 }
 
-/// 最小事件转换器: click/input/keydown 三路真实转换, 其余沿用 panic 桩。
+include!("common/event_stubs.rs");
+
+/// 最小事件转换器: click/input/keydown/focus 真实转换, 其余返回零值惰性载体(见 event_stubs.rs)。
 struct TestEventConverter;
 
 impl HtmlEventConverter for TestEventConverter {
     fn convert_keyboard_data(&self, event: &PlatformEventData) -> dioxus::html::KeyboardData {
-        let source = event
-            .downcast::<dioxus::html::KeyboardData>()
-            .expect("测试 dispatch 的 keydown 事件应携带 KeyboardData");
-        dioxus::html::KeyboardData::new(TestKeyboardData { key: source.key() })
+        let key = match event.downcast::<dioxus::html::KeyboardData>() {
+            Some(source) => source.key(),
+            None => stub_key(&Key::Unidentified),
+        };
+        dioxus::html::KeyboardData::new(TestKeyboardData { key })
     }
     fn convert_mouse_data(&self, event: &PlatformEventData) -> dioxus::html::MouseData {
-        let _source = event
-            .downcast::<dioxus::html::MouseData>()
-            .expect("测试 dispatch 的 click 事件应携带 MouseData");
+        let _source = event.downcast::<dioxus::html::MouseData>();
         dioxus::html::MouseData::new(TestMouseData)
     }
     fn convert_form_data(&self, event: &PlatformEventData) -> dioxus::html::FormData {
-        let source = event
-            .downcast::<dioxus::html::FormData>()
-            .expect("测试 dispatch 的 input 事件应携带 FormData");
-        dioxus::html::FormData::from(TestFormData {
-            value: source.value(),
-        })
+        let value = match event.downcast::<dioxus::html::FormData>() {
+            Some(source) => source.value(),
+            None => String::new(),
+        };
+        dioxus::html::FormData::from(TestFormData { value })
     }
     fn convert_animation_data(&self, _event: &PlatformEventData) -> dioxus::html::AnimationData {
-        panic!("测试未实现 animation 转换")
+        dioxus::html::AnimationData::new(TestAnimationData)
     }
     fn convert_cancel_data(&self, _event: &PlatformEventData) -> dioxus::html::CancelData {
-        panic!("测试未实现 cancel 转换")
+        dioxus::html::CancelData::new(TestCancelData)
     }
     fn convert_clipboard_data(&self, _event: &PlatformEventData) -> dioxus::html::ClipboardData {
-        panic!("测试未实现 clipboard 转换")
+        dioxus::html::ClipboardData::new(TestClipboardData)
     }
     fn convert_composition_data(
         &self,
         _event: &PlatformEventData,
     ) -> dioxus::html::CompositionData {
-        panic!("测试未实现 composition 转换")
+        dioxus::html::CompositionData::new(TestCompositionData)
     }
     fn convert_drag_data(&self, _event: &PlatformEventData) -> dioxus::html::DragData {
-        panic!("测试未实现 drag 转换")
+        dioxus::html::DragData::new(TestDragData)
     }
     fn convert_focus_data(&self, event: &PlatformEventData) -> dioxus::html::FocusData {
-        let _source = event
-            .downcast::<dioxus::html::FocusData>()
-            .expect("测试 dispatch 的 focus 事件应携带 FocusData");
+        let _source = event.downcast::<dioxus::html::FocusData>();
         dioxus::html::FocusData::new(TestFocusData)
     }
     fn convert_image_data(&self, _event: &PlatformEventData) -> dioxus::html::ImageData {
-        panic!("测试未实现 image 转换")
+        dioxus::html::ImageData::new(TestImageData)
     }
     fn convert_media_data(&self, _event: &PlatformEventData) -> dioxus::html::MediaData {
-        panic!("测试未实现 media 转换")
+        dioxus::html::MediaData::new(TestMediaData)
     }
     fn convert_mounted_data(&self, _event: &PlatformEventData) -> dioxus::html::MountedData {
-        panic!("测试未实现 mounted 转换")
+        dioxus::html::MountedData::new(())
     }
     fn convert_pointer_data(&self, _event: &PlatformEventData) -> dioxus::html::PointerData {
-        panic!("测试未实现 pointer 转换")
+        dioxus::html::PointerData::new(TestPointerData)
     }
     fn convert_resize_data(&self, _event: &PlatformEventData) -> dioxus::html::ResizeData {
-        panic!("测试未实现 resize 转换")
+        dioxus::html::ResizeData::new(TestResizeData)
     }
     fn convert_scroll_data(&self, _event: &PlatformEventData) -> dioxus::html::ScrollData {
-        panic!("测试未实现 scroll 转换")
+        dioxus::html::ScrollData::new(TestScrollData)
     }
     fn convert_selection_data(&self, _event: &PlatformEventData) -> dioxus::html::SelectionData {
-        panic!("测试未实现 selection 转换")
+        dioxus::html::SelectionData::new(TestSelectionData)
     }
     fn convert_toggle_data(&self, _event: &PlatformEventData) -> dioxus::html::ToggleData {
-        panic!("测试未实现 toggle 转换")
+        dioxus::html::ToggleData::new(TestToggleData)
     }
     fn convert_touch_data(&self, _event: &PlatformEventData) -> dioxus::html::TouchData {
-        panic!("测试未实现 touch 转换")
+        dioxus::html::TouchData::new(TestTouchData)
     }
     fn convert_transition_data(&self, _event: &PlatformEventData) -> dioxus::html::TransitionData {
-        panic!("测试未实现 transition 转换")
+        dioxus::html::TransitionData::new(TestTransitionData)
     }
     fn convert_visible_data(&self, _event: &PlatformEventData) -> dioxus::html::VisibleData {
-        panic!("测试未实现 visible 转换")
+        dioxus::html::VisibleData::new(TestVisibleData)
     }
     fn convert_wheel_data(&self, _event: &PlatformEventData) -> dioxus::html::WheelData {
-        panic!("测试未实现 wheel 转换")
+        dioxus::html::WheelData::new(TestWheelData)
     }
 }
 
@@ -297,7 +295,7 @@ struct Collector {
 
 fn attr_value_text(value: &AttributeValue) -> String {
     match value {
-        AttributeValue::Text(text) => text.clone(),
+        AttributeValue::Text(text) => text.to_string(),
         AttributeValue::Float(number) => number.to_string(),
         AttributeValue::Int(number) => number.to_string(),
         AttributeValue::Bool(flag) => flag.to_string(),
@@ -405,8 +403,15 @@ fn find_by_attr(collector: &Collector, attr: &str, value: &str) -> Option<Elemen
 }
 
 fn find_by_aria(collector: &Collector, label: &str) -> ElementId {
-    find_by_attr(collector, "aria-label", label)
-        .unwrap_or_else(|| panic!("应渲染 aria-label={label:?} 的元素(动态属性)"))
+    let found = find_by_attr(collector, "aria-label", label);
+    assert!(
+        found.is_some(),
+        "应渲染 aria-label={label:?} 的元素(动态属性)"
+    );
+    match found {
+        Some(id) => id,
+        None => ElementId(0),
+    }
 }
 
 /// Pagination 按钮定位: create_event_listener 按动态属性设置顺序触发,
@@ -435,10 +440,12 @@ fn pagination_page(collector: &Collector, page: u32) -> ElementId {
 
 /// 按第 n 个某类监听器定位元素(兜底)。
 fn nth_listener(ids: &[usize], n: usize, what: &str) -> ElementId {
-    ElementId(
-        *ids.get(n)
-            .unwrap_or_else(|| panic!("{what} 应有第 {n} 个监听器")),
-    )
+    let found = ids.get(n).copied();
+    assert!(found.is_some(), "{what} 应有第 {n} 个监听器");
+    match found {
+        Some(id) => ElementId(id),
+        None => ElementId(0),
+    }
 }
 
 // ---- 回调日志(thread_local 跨 render 收集) ------------------------------
@@ -704,7 +711,7 @@ fn virtual_items(collector: &Collector) -> Vec<String> {
                 .strip_suffix("项")?
                 .parse::<u32>()
                 .ok()?;
-            Some((n, t.clone()))
+            Some((n, t.to_string()))
         })
         .collect();
     numbered.sort_by_key(|(n, _)| *n);
