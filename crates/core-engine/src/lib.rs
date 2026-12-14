@@ -391,12 +391,29 @@ fn now_unix() -> (i64, u32) {
     }
 }
 
+/// 非法输入的回退输出：纪元起点。格式化字段宽度是固定的
+/// （`%04` 年、`%03` 毫秒），越界值会加宽字段、破坏
+/// "字符串比较即可判过期" 的字典序契约，故不用加宽输出，
+/// 也不 panic（内部工具函数 panic 会中断调用方），回退纪元。
+const ISO8601_EPOCH_FALLBACK: &str = "1970-01-01T00:00:00.000Z";
+
 /// unix 秒 + 毫秒 -> `YYYY-MM-DDTHH:MM:SS.mmmZ`（UTC）。
+///
+/// 内部调用方契约：`secs` 来自 `now_unix`（或其加 TTL），均为当期，
+/// `millis` 来自 `subsec_millis()`（恒 < 1000）。非法输入
+/// （`millis >= 1000`，或换算后年份不在 `0..=9999`）回退为
+/// [`ISO8601_EPOCH_FALLBACK`]，不 panic、不加宽字段。
 fn iso8601_from_unix(secs: i64, millis: u32) -> String {
+    if millis >= 1000 {
+        return ISO8601_EPOCH_FALLBACK.to_string();
+    }
     const DAY: i64 = 86_400;
     let days = secs.div_euclid(DAY);
     let tod = secs.rem_euclid(DAY);
     let (year, month, day) = civil_from_days(days);
+    if !(0..=9999).contains(&year) {
+        return ISO8601_EPOCH_FALLBACK.to_string();
+    }
     let hour = tod / 3600;
     let minute = (tod % 3600) / 60;
     let second = tod % 60;
@@ -2060,13 +2077,38 @@ mod tests {
             iso8601_from_unix(253_402_300_799, 0),
             "9999-12-31T23:59:59.000Z"
         );
-        // No normalization or range guard: millis >= 1000 and year >= 10000
-        // simply widen the fields ({millis:03} / {year:04} are minimum widths).
-        // Internal callers pass subsec_millis() (< 1000) and current-era years.
-        assert_eq!(iso8601_from_unix(0, 1000), "1970-01-01T00:00:00.1000Z");
+        // Normalization (round-25): millis >= 1000 or year outside 0..=9999
+        // falls back to the epoch string instead of widening fields
+        // ({millis:03} / {year:04} are minimum widths, which would break the
+        // fixed-width lexicographic ordering contract). Internal callers
+        // pass subsec_millis() (< 1000) and current-era years, so the
+        // fallback is unreachable from production paths.
+        assert_eq!(iso8601_from_unix(0, 1000), ISO8601_EPOCH_FALLBACK);
+        assert_eq!(iso8601_from_unix(0, 1999), ISO8601_EPOCH_FALLBACK);
+        assert_eq!(iso8601_from_unix(0, 999), "1970-01-01T00:00:00.999Z");
         assert_eq!(
             iso8601_from_unix(253_402_300_800, 0),
-            "10000-01-01T00:00:00.000Z"
+            ISO8601_EPOCH_FALLBACK
+        );
+        // Year boundaries: 0000-01-01 and 9999-12-31 are the extreme valid
+        // outputs; one second before year 0 falls back.
+        assert_eq!(
+            iso8601_from_unix(-62_167_219_200, 0),
+            "0000-01-01T00:00:00.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(253_402_214_400, 0),
+            "9999-12-31T00:00:00.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(-62_167_219_201, 0),
+            ISO8601_EPOCH_FALLBACK
+        );
+        // 1969 (negative secs, small magnitude) and a pre-epoch 1900 date round-trip.
+        assert_eq!(iso8601_from_unix(-1, 999), "1969-12-31T23:59:59.999Z");
+        assert_eq!(
+            iso8601_from_unix(-2_208_988_800, 0),
+            "1900-01-01T00:00:00.000Z"
         );
     }
 

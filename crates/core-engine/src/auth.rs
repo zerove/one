@@ -78,7 +78,7 @@ impl ParsedHash {
         if scheme != PASSWORD_HASH_SCHEME {
             return None;
         }
-        let iterations: u32 = parts.next()?.parse().ok()?;
+        let iterations = parse_canonical_iterations(parts.next()?)?;
         if iterations == 0 {
             return None;
         }
@@ -97,6 +97,25 @@ impl ParsedHash {
             hash,
         })
     }
+}
+
+/// 规范十进制严格解析迭代数。
+///
+/// 理由：本模块产出的迭代数永远是无符号十进制的规范形式
+/// （`hash_password` 用 `{}` 格式化 `u32`，无 `+`、无前导零、无空白），
+/// 因此带 `+`、前导零、空白或非数字的串只可能来自外部/手工构造，
+/// 不应被 `u32::parse` 的宽松语义（接受 leading `+` 与前导零）放行。
+/// `iterations == 1` 是合法 PBKDF2 成本（测试构造低迭代哈希依赖它），
+/// 保留接受；`0` 由首字符检查拒绝，调用方的 `== 0` 检查作双保险。
+fn parse_canonical_iterations(text: &str) -> Option<u32> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || bytes[0] == b'0' {
+        return None;
+    }
+    if !bytes.iter().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok()
 }
 
 /// 常量时间比较，避免按字节短路泄露信息。
@@ -204,10 +223,11 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
 }
 
 fn hex_val(byte: u8) -> Option<u8> {
+    // 只接受小写 a-f：`to_hex` 产出恒为小写，大写只可能来自外部/手工串，
+    // 按规范形式严格拒绝（verify 返回 false）。
     match byte {
         b'0'..=b'9' => Some(byte - b'0'),
         b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
         _ => None,
     }
 }
@@ -301,7 +321,8 @@ mod tests {
     fn hex_roundtrip() {
         assert_eq!(to_hex(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
         assert_eq!(from_hex("000fa5ff"), Some(vec![0x00, 0x0f, 0xa5, 0xff]));
-        assert_eq!(from_hex("000FA5FF"), Some(vec![0x00, 0x0f, 0xa5, 0xff]));
+        // Round-25: only lowercase hex is accepted (to_hex emits lowercase only).
+        assert_eq!(from_hex("000FA5FF"), None);
         assert_eq!(from_hex("abc"), None);
         assert_eq!(from_hex("zz"), None);
     }
@@ -335,8 +356,8 @@ mod tests {
             format!("pbkdf2-sha256$1${salt}${hash} "), // trailing space in hash
             format!("pbkdf2-sha256$1${salt}${}", "g".repeat(64)), // non-hex hash
         ];
-        // Note the '+1' case above: Rust's u32 FromStr accepts a leading '+', so it is
-        // NOT malformed structurally; it verifies false only because the digest differs.
+        // Note the '+1' case above: round-25 canonical parsing rejects a leading
+        // '+' outright (previously Rust's u32 FromStr accepted it as 1).
         // Every case here must be false; none may panic.
         for encoded in &cases {
             assert!(
@@ -344,20 +365,20 @@ mod tests {
                 "must reject: {encoded:?}"
             );
         }
-        // The '+1' encoding with the *correct* digest verifies, pinning the parse quirk.
+        // The '+1' encoding with the *correct* digest is also rejected (round-25).
         let mut plus = valid.clone();
         plus = plus.replacen("$1$", "$+1$", 1);
         assert!(
-            verify_password("correct-password", &plus),
-            "u32 parse accepts '+1': {plus}"
+            !verify_password("correct-password", &plus),
+            "canonical iterations reject '+1': {plus}"
         );
-        // Uppercase hex decodes identically to lowercase.
+        // Uppercase hex is rejected (round-25: lowercase-only decoding).
         let upper = valid
             .to_ascii_uppercase()
             .replacen("PBKDF2-SHA256", PASSWORD_HASH_SCHEME, 1);
         assert!(
-            verify_password("correct-password", &upper),
-            "uppercase hex: {upper}"
+            !verify_password("correct-password", &upper),
+            "uppercase hex rejected: {upper}"
         );
         // Empty password is a valid PBKDF2 input and round-trips.
         let empty_pw = hash_password_with_iterations("", 1);
@@ -478,8 +499,8 @@ mod tests {
         assert_eq!(from_hex("0g"), None);
         assert_eq!(from_hex("g0"), None);
         assert_eq!(from_hex("  "), None);
-        // Mixed-case hex decodes to the same bytes.
-        assert_eq!(from_hex("aBcDeF"), Some(vec![0xab, 0xcd, 0xef]));
+        // Mixed-case hex is rejected (round-25: lowercase-only decoding).
+        assert_eq!(from_hex("aBcDeF"), None);
         assert_eq!(to_hex(&[0xab, 0xcd, 0xef]), "abcdef");
         assert!(constant_time_eq(&[], &[]));
         assert!(constant_time_eq(&[0u8; 32], &[0u8; 32]));
@@ -511,5 +532,70 @@ mod tests {
             assert!(verify_password(&pw, &enc), "len={len}");
             assert!(!verify_password(&format!("{pw}x"), &enc), "len={len}");
         }
+    }
+
+    // ---- round-25: strict canonical iterations + lowercase-only hex ----
+
+    #[test]
+    fn verify_strict_canonical_iterations_and_lowercase_hex_exact() {
+        // iterations=1 is a legitimate PBKDF2 cost and must be accepted.
+        let valid1 = hash_password_with_iterations("pw-round25", 1);
+        assert!(verify_password("pw-round25", &valid1));
+        assert!(!verify_password("pw-round25!", &valid1));
+        // Hand-built variants of the *correct* encoding: '+' / leading zero /
+        // surrounding space / overflow must all be rejected (verify=false),
+        // even though the digest itself would match under lenient parsing.
+        for variant in [
+            valid1.replacen("$1$", "$+1$", 1),
+            valid1.replacen("$1$", "$01$", 1),
+            valid1.replacen("$1$", "$ 1$", 1),
+            valid1.replacen("$1$", "$1 $", 1),
+            valid1.replacen("$1$", "$00$", 1),
+            valid1.replacen("$1$", "$4294967296$", 1), // 2^32 overflows u32
+        ] {
+            assert!(
+                !verify_password("pw-round25", &variant),
+                "must reject non-canonical iterations: {variant:?}"
+            );
+        }
+        // A real production-format hash (120_000): '+' and leading-zero
+        // spellings of the same number are rejected; lowercase round-trips;
+        // wrong password still false.
+        let prod = hash_password("pw-round25");
+        assert!(verify_password("pw-round25", &prod));
+        assert!(!verify_password("wrong", &prod));
+        assert!(!verify_password(
+            "pw-round25",
+            &prod.replacen("$120000$", "$+120000$", 1)
+        ));
+        assert!(!verify_password(
+            "pw-round25",
+            &prod.replacen("$120000$", "$0120000$", 1)
+        ));
+        assert!(!verify_password(
+            "pw-round25",
+            &prod.replacen("$120000$", "$ 120000$", 1)
+        ));
+        // Uppercase-hex variant of a real hash must verify false; the
+        // lowercase original still verifies true.
+        let upper = prod
+            .to_ascii_uppercase()
+            .replacen("PBKDF2-SHA256", PASSWORD_HASH_SCHEME, 1);
+        assert!(!verify_password("pw-round25", &upper));
+        assert!(verify_password("pw-round25", &prod));
+        // Direct helper pins (no panic!/expect): canonical forms only.
+        assert_eq!(parse_canonical_iterations("1"), Some(1));
+        assert_eq!(parse_canonical_iterations("120000"), Some(120_000));
+        assert_eq!(parse_canonical_iterations("4294967295"), Some(u32::MAX));
+        assert_eq!(parse_canonical_iterations(""), None);
+        assert_eq!(parse_canonical_iterations("0"), None);
+        assert_eq!(parse_canonical_iterations("00"), None);
+        assert_eq!(parse_canonical_iterations("01"), None);
+        assert_eq!(parse_canonical_iterations("+1"), None);
+        assert_eq!(parse_canonical_iterations(" 1"), None);
+        assert_eq!(parse_canonical_iterations("1 "), None);
+        assert_eq!(parse_canonical_iterations("4294967296"), None);
+        assert_eq!(parse_canonical_iterations("-1"), None);
+        assert_eq!(parse_canonical_iterations("1a"), None);
     }
 }
