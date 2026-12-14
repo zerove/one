@@ -79,6 +79,95 @@ pub fn forget_session(handle: &PlatformHandle) {
     handle.remove_item(SESSION_STORAGE_KEY);
 }
 
+/// Target OS for the `open_url` opener command (pure seam, testable without spawning).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenOs {
+    Windows,
+    Macos,
+    UnixOther,
+    Other,
+}
+
+impl OpenOs {
+    pub fn current() -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            Self::Windows
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Self::Macos
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            Self::UnixOther
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
+        {
+            Self::Other
+        }
+    }
+}
+
+/// Return `Err(Unsupported)` iff `kind` is Mobile (existing guard, checked first).
+pub fn open_url_guard(kind: PlatformKind) -> Result<(), PlatformError> {
+    if kind == PlatformKind::Mobile {
+        Err(PlatformError::Unsupported)
+    } else {
+        Ok(())
+    }
+}
+
+/// Validate a URL for `open_url`: non-empty, no whitespace/control, known scheme.
+/// Returns the lowercased scheme on success.
+pub fn validate_open_url(url: &str) -> Result<String, PlatformError> {
+    if url.is_empty() || url.chars().any(|c| c <= ' ' || c == '\u{7f}') {
+        return Err(PlatformError::Unsupported);
+    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err(PlatformError::Unsupported);
+    };
+    if scheme.is_empty()
+        || !(scheme.as_bytes()[0].is_ascii_alphabetic()
+            && scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')))
+    {
+        return Err(PlatformError::Unsupported);
+    }
+    let lower = scheme.to_ascii_lowercase();
+    if !matches!(lower.as_str(), "http" | "https") || rest.is_empty() {
+        return Err(PlatformError::Unsupported);
+    }
+    Ok(lower)
+}
+
+/// Pure opener argv for `os`; `None` on unsupported OS (matches prior cfg arms).
+pub fn open_command_for(os: OpenOs, url: &str) -> Option<(String, Vec<String>)> {
+    match os {
+        OpenOs::Windows => Some((
+            "cmd".to_string(),
+            vec![
+                "/C".to_string(),
+                "start".to_string(),
+                String::new(),
+                url.to_string(),
+            ],
+        )),
+        OpenOs::Macos => Some(("open".to_string(), vec![url.to_string()])),
+        OpenOs::UnixOther => Some(("xdg-open".to_string(), vec![url.to_string()])),
+        OpenOs::Other => None,
+    }
+}
+
+/// Error when the opener process fails to spawn (preserves per-OS asymmetry).
+pub fn spawn_error_for(os: OpenOs) -> PlatformError {
+    match os {
+        OpenOs::UnixOther | OpenOs::Other => PlatformError::Unsupported,
+        OpenOs::Windows | OpenOs::Macos => PlatformError::LaunchFailed,
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 pub struct NativePlatform {
@@ -167,33 +256,16 @@ impl Platform for NativePlatform {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn open_url(&self, url: &str) -> Result<(), PlatformError> {
-        if self.kind() == PlatformKind::Mobile {
-            return Err(PlatformError::Unsupported);
-        }
-        #[cfg(target_os = "windows")]
-        {
-            Command::new("cmd")
-                .args(["/C", "start", "", url])
-                .spawn()
-                .map_err(|_| PlatformError::LaunchFailed)?;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("open")
-                .arg(url)
-                .spawn()
-                .map_err(|_| PlatformError::LaunchFailed)?;
-        }
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            if Command::new("xdg-open").arg(url).spawn().is_err() {
-                return Err(PlatformError::Unsupported);
-            }
-        }
-        #[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
-        {
-            return Err(PlatformError::Unsupported);
-        }
+        open_url_guard(self.kind())?;
+        validate_open_url(url)?;
+        let os = OpenOs::current();
+        let Some((program, args)) = open_command_for(os, url) else {
+            return Err(spawn_error_for(os));
+        };
+        Command::new(program)
+            .args(&args)
+            .spawn()
+            .map_err(|_| spawn_error_for(os))?;
         Ok(())
     }
 }
@@ -764,5 +836,198 @@ mod tests {
         let missing = dir.path().join("absent/ui-state.json");
         let p = NativePlatform::from_path(PlatformKind::Desktop, Some(missing));
         assert_eq!(p.get_item("anything"), None);
+    }
+
+    // --- Pure open_url seam (no spawn) ---
+
+    #[test]
+    fn validate_open_url_valid_schemes_exact() {
+        assert_eq!(
+            validate_open_url("https://example.com"),
+            Ok("https".to_string())
+        );
+        assert_eq!(
+            validate_open_url("http://example.com/path?q=1#f"),
+            Ok("http".to_string())
+        );
+        assert_eq!(
+            validate_open_url("HTTPS://example.com"),
+            Ok("https".to_string())
+        );
+        assert_eq!(
+            validate_open_url("Http://EXAMPLE.com"),
+            Ok("http".to_string())
+        );
+        assert_eq!(validate_open_url("https://a"), Ok("https".to_string()));
+        assert_eq!(
+            validate_open_url("https://example.com:8443/x"),
+            Ok("https".to_string())
+        );
+    }
+
+    #[test]
+    fn validate_open_url_invalid_exact() {
+        for bad in [
+            "",
+            " ",
+            "\t",
+            "example.com",
+            "www.example.com",
+            "https://",
+            "http://",
+            "ftp://example.com",
+            "mailto:a@b.com",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "://example.com",
+            "https:example.com",
+            "//example.com",
+            "https://exa mple.com",
+            "https://example.com/a b",
+            " https://example.com",
+            "https://example.com ",
+            "https://example.com\n",
+            "https://example.com\rx",
+            "1https://example.com",
+            "+https://example.com",
+            "-https://example.com",
+            "ht_tp://example.com",
+            "ht tp://example.com",
+            "https://example.com\u{7f}",
+            "https://example.com\u{1}",
+        ] {
+            assert_eq!(
+                validate_open_url(bad),
+                Err(PlatformError::Unsupported),
+                "url={bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn open_command_for_argv_exact_per_os() {
+        let url = "https://example.com/a?b=1";
+        assert_eq!(
+            open_command_for(OpenOs::Windows, url),
+            Some((
+                "cmd".to_string(),
+                vec![
+                    "/C".to_string(),
+                    "start".to_string(),
+                    String::new(),
+                    url.to_string()
+                ]
+            ))
+        );
+        assert_eq!(
+            open_command_for(OpenOs::Macos, url),
+            Some(("open".to_string(), vec![url.to_string()]))
+        );
+        assert_eq!(
+            open_command_for(OpenOs::UnixOther, url),
+            Some(("xdg-open".to_string(), vec![url.to_string()]))
+        );
+        assert_eq!(open_command_for(OpenOs::Other, url), None);
+        // URL is passed through verbatim (case preserved) in argv.
+        assert_eq!(
+            open_command_for(OpenOs::UnixOther, "HTTPS://Example.COM/X"),
+            Some((
+                "xdg-open".to_string(),
+                vec!["HTTPS://Example.COM/X".to_string()]
+            ))
+        );
+    }
+
+    #[test]
+    fn open_url_guard_and_spawn_error_exact() {
+        assert_eq!(
+            open_url_guard(PlatformKind::Mobile),
+            Err(PlatformError::Unsupported)
+        );
+        for k in [
+            PlatformKind::Web,
+            PlatformKind::Desktop,
+            PlatformKind::Unknown,
+        ] {
+            assert_eq!(open_url_guard(k), Ok(()));
+        }
+        assert_eq!(
+            spawn_error_for(OpenOs::Windows),
+            PlatformError::LaunchFailed
+        );
+        assert_eq!(spawn_error_for(OpenOs::Macos), PlatformError::LaunchFailed);
+        assert_eq!(
+            spawn_error_for(OpenOs::UnixOther),
+            PlatformError::Unsupported
+        );
+        assert_eq!(spawn_error_for(OpenOs::Other), PlatformError::Unsupported);
+    }
+
+    #[test]
+    fn open_os_current_matches_cfg() {
+        let expected = if cfg!(target_os = "windows") {
+            OpenOs::Windows
+        } else if cfg!(target_os = "macos") {
+            OpenOs::Macos
+        } else if cfg!(unix) {
+            OpenOs::UnixOther
+        } else {
+            OpenOs::Other
+        };
+        assert_eq!(OpenOs::current(), expected);
+    }
+
+    #[test]
+    fn open_url_seam_pipeline_exact() {
+        // Mobile guard precedes validation: even a valid URL is Unsupported for Mobile,
+        // and an invalid URL for Desktop fails validation before any spawn decision.
+        assert_eq!(
+            open_url_guard(PlatformKind::Mobile)
+                .and_then(|_| validate_open_url("https://example.com")),
+            Err(PlatformError::Unsupported)
+        );
+        assert_eq!(
+            open_url_guard(PlatformKind::Desktop).and_then(|_| validate_open_url("ftp://x")),
+            Err(PlatformError::Unsupported)
+        );
+        assert_eq!(
+            open_url_guard(PlatformKind::Desktop)
+                .and_then(|_| validate_open_url("https://example.com")),
+            Ok("https".to_string())
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn from_path_none_is_in_memory_exact() {
+        let p = NativePlatform::from_path(PlatformKind::Desktop, None);
+        assert_eq!(p.kind(), PlatformKind::Desktop);
+        assert_eq!(p.get_item("k"), None);
+        p.set_item("k", "v");
+        assert_eq!(p.get_item("k").as_deref(), Some("v"));
+        let q = NativePlatform::from_path(PlatformKind::Mobile, None);
+        assert_eq!(q.kind(), PlatformKind::Mobile);
+        assert_eq!(q.get_item("k"), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn desktop_open_url_invalid_url_is_unsupported_without_spawn() {
+        // Invalid URLs are rejected by validation before any opener spawn,
+        // so this is deterministic and does not depend on the host opener.
+        let p = NativePlatform::in_memory(PlatformKind::Desktop);
+        assert_eq!(p.open_url(""), Err(PlatformError::Unsupported));
+        assert_eq!(
+            p.open_url("ftp://example.com"),
+            Err(PlatformError::Unsupported)
+        );
+        assert_eq!(
+            p.open_url("https://exa mple.com"),
+            Err(PlatformError::Unsupported)
+        );
+        // Mobile guard takes precedence even for invalid URLs.
+        let m = NativePlatform::in_memory(PlatformKind::Mobile);
+        assert_eq!(m.open_url(""), Err(PlatformError::Unsupported));
     }
 }
