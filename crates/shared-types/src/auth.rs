@@ -309,18 +309,18 @@ mod boundary_tests {
             ),
         ] {
             match de::<User>(json) {
-                Ok(_) => assert!(false, "expected missing-field error for {json}"),
+                Ok(_) => panic!("expected missing-field error for {json}"),
                 Err(e) => assert!(e.to_string().contains(frag), "{e} should contain {frag}"),
             }
         }
         match de::<LoginResponse>(
             r#"{"token":"t","user":{"id":"u","username":"a","role":"viewer","created_at":"x"}}"#,
         ) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("missing field `expires_at`"), "{e}"),
         }
         match de::<LoginRequest>(r#"{"username":"alice"}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("missing field `password`"), "{e}"),
         }
     }
@@ -328,7 +328,7 @@ mod boundary_tests {
     #[test]
     fn type_and_variant_errors_are_precise() {
         match de::<User>(r#"{"id":1,"username":"alice","role":"admin","created_at":"x"}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string()
                     .contains("invalid type: integer `1`, expected a string"),
@@ -336,14 +336,14 @@ mod boundary_tests {
             ),
         }
         match de::<User>(r#"{"id":"u","username":"alice","role":null,"created_at":"x"}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string().contains("expected value at line 1 column 37"),
                 "{e}"
             ),
         }
         match de::<CreateUserRequest>(r#"{"username":"bob","password":"s","role":"bogus"}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string().contains(
                     "unknown variant `bogus`, expected one of `viewer`, `operator`, `admin`"
@@ -353,7 +353,7 @@ mod boundary_tests {
         }
         // Duplicate field is rejected.
         match de::<LoginRequest>(r#"{"username":"a","username":"b","password":"s"}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("duplicate field `username`"), "{e}"),
         }
         // Trailing characters after a complete value are rejected.
@@ -402,7 +402,7 @@ mod boundary_tests {
             assert!(de::<Role>(bad).is_err(), "{bad}");
         }
         match de::<Role>("\"bogus\"") {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("unknown variant `bogus`"), "{e}"),
         }
         // FromStr stays lenient where serde is strict.

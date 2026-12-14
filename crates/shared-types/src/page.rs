@@ -147,12 +147,12 @@ mod boundary_tests {
             ),
         ] {
             match de::<Page<u32>>(json) {
-                Ok(_) => assert!(false, "{json}"),
+                Ok(_) => panic!("{json}"),
                 Err(e) => assert!(e.to_string().contains(frag), "{e}"),
             }
         }
         match de::<Page<u32>>(r#"{"items":[],"total":-1,"limit":10,"offset":0}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string()
                     .contains("invalid value: integer `-1`, expected u64"),
@@ -160,7 +160,7 @@ mod boundary_tests {
             ),
         }
         match de::<Page<u32>>(r#"{"items":[],"total":0,"limit":-1,"offset":0}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string()
                     .contains("invalid value: integer `-1`, expected u32"),

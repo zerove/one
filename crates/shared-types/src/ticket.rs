@@ -209,7 +209,7 @@ mod boundary_tests {
             assert_eq!(de::<TicketStatus>(text), Ok(status));
         }
         match de::<TicketStatus>("\"bogus\"") {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("unknown variant `bogus`, expected one of `open`, `in_progress`, `resolved`, `closed`"), "{e}"),
         }
         for bad in [
@@ -289,14 +289,14 @@ mod boundary_tests {
             ),
         ] {
             match de::<ServiceTicket>(json) {
-                Ok(_) => assert!(false, "{json}"),
+                Ok(_) => panic!("{json}"),
                 Err(e) => assert!(e.to_string().contains(frag), "{e}"),
             }
         }
         match de::<ServiceTicket>(
             r#"{"ticket_id":1,"service_id":"s","status":"open","payload":"p","created_at":"c"}"#,
         ) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string()
                     .contains("invalid type: integer `1`, expected a string"),
@@ -304,7 +304,7 @@ mod boundary_tests {
             ),
         }
         match de::<UpdateTicketStatusRequest>(r#"{"status":"bogus"}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("unknown variant `bogus`"), "{e}"),
         }
         assert_eq!(

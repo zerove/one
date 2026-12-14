@@ -49,13 +49,13 @@ mod boundary_tests {
     fn constants_have_exact_values_and_ordering() {
         assert_eq!(DEFAULT_PAGE_LIMIT, 50);
         assert_eq!(MAX_PAGE_LIMIT, 100);
-        assert!(DEFAULT_PAGE_LIMIT < MAX_PAGE_LIMIT);
+        const { assert!(DEFAULT_PAGE_LIMIT < MAX_PAGE_LIMIT) }
         assert_eq!(MIN_USERNAME_CHARS, 3);
         assert_eq!(MAX_USERNAME_CHARS, 64);
-        assert!(MIN_USERNAME_CHARS < MAX_USERNAME_CHARS);
+        const { assert!(MIN_USERNAME_CHARS < MAX_USERNAME_CHARS) }
         assert_eq!(MIN_PASSWORD_CHARS, 8);
         assert_eq!(MAX_PASSWORD_CHARS, 128);
-        assert!(MIN_PASSWORD_CHARS < MAX_PASSWORD_CHARS);
+        const { assert!(MIN_PASSWORD_CHARS < MAX_PASSWORD_CHARS) }
         assert_eq!(SESSION_TTL_SECONDS, 28_800);
         assert_eq!(SESSION_TTL_SECONDS, 8 * 60 * 60);
     }
@@ -104,7 +104,7 @@ mod boundary_tests {
         assert_eq!(crabs.len(), 4 * MAX_PASSWORD_CHARS);
         // Empty string is below every minimum.
         assert_eq!("".chars().count(), 0);
-        assert!(0 < MIN_USERNAME_CHARS && 0 < MIN_PASSWORD_CHARS);
+        const { assert!(0 < MIN_USERNAME_CHARS && 0 < MIN_PASSWORD_CHARS) }
     }
 
     #[test]
@@ -116,7 +116,7 @@ mod boundary_tests {
             };
             match ser(&req) {
                 Ok(json) => assert_eq!(de::<LoginRequest>(&json), Ok(req)),
-                Err(e) => assert!(false, "{e}"),
+                Err(e) => panic!("{e}"),
             }
         }
         for n in [MIN_PASSWORD_CHARS, MAX_PASSWORD_CHARS] {
@@ -127,7 +127,7 @@ mod boundary_tests {
             };
             match ser(&req) {
                 Ok(json) => assert_eq!(de::<CreateUserRequest>(&json), Ok(req)),
-                Err(e) => assert!(false, "{e}"),
+                Err(e) => panic!("{e}"),
             }
         }
         // Page built from the pinned constants serializes with them verbatim.

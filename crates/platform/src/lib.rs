@@ -1092,7 +1092,8 @@ mod tests {
             }
         }
         // (os, env entries, expected exact Option<PathBuf>)
-        let cases: Vec<(StateOs, Vec<(&str, &str)>, Option<PathBuf>)> = vec![
+        type PathCase<'a> = (StateOs, Vec<(&'a str, &'a str)>, Option<PathBuf>);
+        let cases: Vec<PathCase<'_>> = vec![
             // Windows: missing / empty / normal; empty must not yield a relative path.
             (StateOs::Windows, vec![], None),
             (StateOs::Windows, vec![("APPDATA", "")], None),

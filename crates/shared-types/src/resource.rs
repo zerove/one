@@ -147,12 +147,12 @@ mod boundary_tests {
             ),
         ] {
             match de::<GenericResource>(json) {
-                Ok(_) => assert!(false, "{json}"),
+                Ok(_) => panic!("{json}"),
                 Err(e) => assert!(e.to_string().contains(frag), "{e}"),
             }
         }
         match de::<UpsertResourceRequest>(r#"{"id":7,"kind":"k","data":null}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string()
                     .contains("invalid type: integer `7`, expected a string"),

@@ -116,7 +116,7 @@ mod boundary_tests {
     #[test]
     fn serde_strictness_and_error_fragments() {
         match de::<ServiceStatus>("\"bogus\"") {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("unknown variant `bogus`, expected one of `healthy`, `degraded`, `down`, `unknown`"), "{e}"),
         }
         for bad in [
@@ -132,7 +132,7 @@ mod boundary_tests {
             assert!(de::<ServiceStatus>(bad).is_err(), "{bad}");
         }
         match de::<ServiceStatus>("0") {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string().contains("expected value at line 1 column 1"),
                 "{e}"

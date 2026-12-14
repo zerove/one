@@ -105,18 +105,18 @@ mod boundary_tests {
             ),
         ] {
             match de::<ServiceItem>(json) {
-                Ok(_) => assert!(false, "{json}"),
+                Ok(_) => panic!("{json}"),
                 Err(e) => assert!(e.to_string().contains(frag), "{e}"),
             }
         }
         match de::<ServiceItem>(r#"{"id":"s","name":"n","category":"c","platforms":[],"status":"bogus","latency_ms":1,"description":"d"}"#) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(e.to_string().contains("unknown variant `bogus`, expected one of `healthy`, `degraded`, `down`, `unknown`"), "{e}"),
         }
         match de::<ServiceItem>(
             r#"{"id":"s","name":"n","category":"c","platforms":[],"status":"healthy","latency_ms":-1,"description":"d"}"#,
         ) {
-            Ok(_) => assert!(false),
+            Ok(_) => panic!(),
             Err(e) => assert!(
                 e.to_string()
                     .contains("invalid value: integer `-1`, expected u32"),

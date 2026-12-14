@@ -1725,27 +1725,21 @@ mod tests {
         // Branch: .notice base body + .notice-detail body content.
         let base = css_rule_body(".notice {");
         assert!(base.is_some());
-        match base {
-            Some(body) => {
-                assert!(
-                    body.contains("border-radius: var(--rounded-md)"),
-                    "body={body}"
-                );
-                assert!(body.contains("line-height: 1.6"), "body={body}");
-            }
-            None => {}
+        if let Some(body) = base {
+            assert!(
+                body.contains("border-radius: var(--rounded-md)"),
+                "body={body}"
+            );
+            assert!(body.contains("line-height: 1.6"), "body={body}");
         }
         let detail = css_rule_body(".notice-detail {");
         assert!(detail.is_some());
-        match detail {
-            Some(body) => {
-                assert!(
-                    body.contains("color: var(--on-surface-variant)"),
-                    "body={body}"
-                );
-                assert!(body.contains("font-size: 13px"), "body={body}");
-            }
-            None => {}
+        if let Some(body) = detail {
+            assert!(
+                body.contains("color: var(--on-surface-variant)"),
+                "body={body}"
+            );
+            assert!(body.contains("font-size: 13px"), "body={body}");
         }
     }
 
@@ -1762,12 +1756,11 @@ mod tests {
         for (selector, needle) in cases {
             let body = css_rule_body(selector);
             assert!(body.is_some(), "missing rule {selector}");
-            match body {
-                Some(found) => assert!(
+            if let Some(found) = body {
+                assert!(
                     found.contains(needle),
                     "rule {selector} should contain {needle:?}, body={found}"
-                ),
-                None => {}
+                );
             }
         }
     }
@@ -1777,21 +1770,17 @@ mod tests {
         // Branch: pager disabled/hover states (user-visible gating).
         let disabled = css_rule_body(".pager button:disabled {");
         assert!(disabled.is_some());
-        match disabled {
-            Some(body) => {
-                assert!(body.contains("opacity: 0.4"), "body={body}");
-                assert!(body.contains("cursor: not-allowed"), "body={body}");
-            }
-            None => {}
+        if let Some(body) = disabled {
+            assert!(body.contains("opacity: 0.4"), "body={body}");
+            assert!(body.contains("cursor: not-allowed"), "body={body}");
         }
         let hover = css_rule_body(".pager button:hover:not(:disabled) {");
         assert!(hover.is_some());
-        match hover {
-            Some(body) => assert!(
+        if let Some(body) = hover {
+            assert!(
                 body.contains("background: var(--surface-container-high)"),
                 "body={body}"
-            ),
-            None => {}
+            );
         }
         assert!(BASE_CSS.contains(".app-header {"));
         assert!(BASE_CSS.contains(".app-subtitle {"));

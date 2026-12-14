@@ -861,13 +861,12 @@ async fn prepare_empty_db_or_bind_exact_errors() {
                 assert_eq!(err.to_string(), expected, "db={db:?} bind={bind:?}");
                 let io = io_error_of(&*err);
                 assert!(io.is_some(), "err must be io::Error, got {err:?}");
-                match io {
-                    Some(io_err) => assert_eq!(
+                if let Some(io_err) = io {
+                    assert_eq!(
                         io_err.kind(),
                         std::io::ErrorKind::InvalidInput,
                         "db={db:?} bind={bind:?} kind"
-                    ),
-                    None => {}
+                    );
                 }
             }
         }
