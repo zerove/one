@@ -56,6 +56,10 @@ impl<T> Default for ListState<T> {
 
 impl<T> ListState<T> {
     pub fn begin(&mut self, limit: u32, offset: u32) {
+        // Clear stale error/warning for the new attempt; items/total are
+        // intentionally retained (stale content stays visible while loading).
+        self.error = None;
+        self.warning = None;
         self.limit = limit;
         self.offset = offset;
         self.state = LoadState::Loading;
@@ -78,16 +82,24 @@ impl<T> ListState<T> {
     }
 
     pub fn page_number(&self) -> u32 {
-        self.offset
+        if self.limit == 0 {
+            return 0;
+        }
+        let raw = self
+            .offset
             .checked_div(self.limit)
-            .map_or(0, |page| page + 1)
+            .map_or(0, |page| page.saturating_add(1));
+        raw.min(self.page_count())
     }
 
     pub fn page_count(&self) -> u32 {
         if self.total == 0 || self.limit == 0 {
             1
         } else {
-            ((self.total + u64::from(self.limit) - 1) / u64::from(self.limit)) as u32
+            // div_ceil avoids the (total + limit - 1) overflow at total == u64::MAX;
+            // saturate to u32::MAX when the true count exceeds the return type.
+            let count = self.total.div_ceil(u64::from(self.limit));
+            u32::try_from(count).unwrap_or(u32::MAX)
         }
     }
 
@@ -180,8 +192,10 @@ impl Session {
         }
     }
 
-    /// 开始登录：进入 `SigningIn`，清空错误。
+    /// 开始登录：进入 `SigningIn`，清空错误与旧凭据（与 `is_signed_in() == false` 一致）。
     pub fn begin(&mut self) {
+        self.token.clear();
+        self.user = empty_user();
         self.state = SessionState::SigningIn;
         self.error = None;
     }
@@ -202,8 +216,10 @@ impl Session {
         self.error = None;
     }
 
-    /// 失败：进入 `Failed`，记录错误。
+    /// 失败：进入 `Failed`，记录错误，清空凭据（不再保留旧 token/user）。
     pub fn fail(&mut self, error: ApiError) {
+        self.token.clear();
+        self.user = empty_user();
         self.state = SessionState::Failed;
         self.error = Some(error);
     }
@@ -596,7 +612,8 @@ mod tests {
         assert_eq!(state.limit, 9);
         assert_eq!(state.offset, 18);
         assert!(state.error.is_none() && state.warning.is_none());
-        assert_eq!(state.page_number(), 3); // 18/9+1, unclamped beyond total
+        // offset=18 -> raw page 3, but total=10/limit=9 -> page_count 2, so clamped to 2.
+        assert_eq!(state.page_number(), 2);
         assert_eq!(state.page_count(), 2);
         assert!(state.has_previous() && !state.has_next());
     }
@@ -647,7 +664,8 @@ mod tests {
         assert_eq!(state.warning.as_deref(), Some("invalid response: bad json"));
         assert!(state.items.is_empty());
         assert_eq!((state.total, state.limit, state.offset), (0, 5, 10));
-        assert_eq!(state.page_number(), 3); // unclamped on failed state
+        // total=0 -> page_count=1, so page_number clamped to 1 (was unclamped 3 on failed state).
+        assert_eq!(state.page_number(), 1);
     }
 
     #[test]
@@ -674,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn list_state_offset_beyond_total_unclamped() {
+    fn list_state_offset_beyond_total_clamped() {
         let mut s = ListState::<ServiceItem>::default();
         s.apply_page(Page {
             items: vec![],
@@ -682,7 +700,7 @@ mod tests {
             limit: 9,
             offset: 99,
         });
-        assert_eq!(s.page_number(), 12); // 99/9+1, NOT clamped to page_count=1
+        assert_eq!(s.page_number(), 1); // raw 99/9+1=12, clamped to page_count=1
         assert_eq!(s.page_count(), 1);
         assert!(s.has_previous());
         assert!(!s.has_next());
@@ -707,7 +725,7 @@ mod tests {
         });
         assert_eq!(s.items.len(), 2);
         s.begin(9, 9);
-        // begin() only sets limit/offset/state: items/total/error/warning kept.
+        // begin() sets limit/offset/state and clears error/warning; items/total kept.
         assert_eq!(s.state, LoadState::Loading);
         assert_eq!(s.items.len(), 2);
         assert_eq!(s.total, 20);
@@ -720,36 +738,34 @@ mod tests {
         });
         assert_eq!(s.items.len(), 1);
         assert_eq!(s.offset, 9);
-        // fail then begin: error/warning NOT cleared (deviation from task guess).
+        // fail then begin: error/warning cleared, items/total still retained.
         s.fail(ApiError::Transport("offline".into()));
         s.begin(9, 0);
         assert_eq!(s.state, LoadState::Loading);
-        assert_eq!(s.error, Some(ApiError::Transport("offline".into())));
-        assert_eq!(s.warning.as_deref(), Some("connection failed: offline"));
+        assert_eq!(s.error, None);
+        assert_eq!(s.warning, None);
         assert_eq!(s.items.len(), 1);
         assert_eq!(s.total, 20);
     }
 
     #[test]
-    fn session_begin_after_sign_in_keeps_token_and_user() {
+    fn session_begin_after_sign_in_clears_token_and_user() {
         let mut s = Session::signed_out();
         s.sign_in(sample_login());
         s.begin();
         assert_eq!(s.state, SessionState::SigningIn);
         assert!(!s.is_signed_in());
-        // begin() clears only error; token/user retained (deviation: stale creds visible).
-        assert_eq!(s.token, "tok-123");
-        assert_eq!(s.user.username, "alice");
-        assert_eq!(s.user.role, Role::Operator);
+        // begin() clears token/user (empty placeholder) consistent with !is_signed_in().
+        assert!(s.token.is_empty());
+        assert!(s.user.id.is_empty() && s.user.username.is_empty());
+        assert_eq!(s.user.role, Role::default());
         assert!(s.error.is_none());
     }
 
-    // Lock current impl behavior: page_count() (total + limit - 1) overflows
-    // and panics in debug builds when total == u64::MAX. Deviation registered
-    // in report; saturating arithmetic would be an impl fix, out of scope here.
+    // Regression: page_count() at total == u64::MAX must not overflow-panic;
+    // result saturates (u64::MAX.div_ceil(50) exceeds u32::MAX).
     #[test]
-    #[should_panic(expected = "attempt to add with overflow")]
-    fn page_count_extreme_total_overflows_in_debug() {
+    fn page_count_extreme_total_saturates_without_panic() {
         let mut s = ListState::<ServiceItem>::default();
         s.apply_page(Page {
             items: vec![],
@@ -757,34 +773,74 @@ mod tests {
             limit: 50,
             offset: 0,
         });
-        let _ = s.page_count();
+        assert_eq!(s.page_count(), u32::MAX);
+        assert_eq!(s.page_number(), 1);
+        // A total whose true count fits u32 stays exact even near the top.
+        s.apply_page(Page {
+            items: vec![],
+            total: 42_949_672_950, // 10 * u32::MAX
+            limit: 10,
+            offset: 0,
+        });
+        assert_eq!(s.page_count(), u32::MAX);
     }
 
     #[test]
-    #[should_panic(expected = "attempt to add with overflow")]
-    fn page_number_extreme_offset_overflows_in_debug() {
+    fn page_number_extreme_offset_saturates_and_clamps_without_panic() {
         let mut s = ListState::<ServiceItem>::default();
-        // offset=u32::MAX, limit=1: page_number computes MAX/1 + 1, overflowing u32.
+        // offset=u32::MAX, limit=1, total=1: raw page saturates, clamped to page_count=1.
         s.apply_page(Page {
             items: vec![],
             total: 1,
             limit: 1,
             offset: u32::MAX,
         });
-        let _ = s.page_number();
+        assert_eq!(s.page_number(), 1);
+        assert_eq!(s.page_count(), 1);
+        // Huge total: page_count saturates to u32::MAX and page_number clamps to it.
+        s.apply_page(Page {
+            items: vec![],
+            total: u64::MAX,
+            limit: 1,
+            offset: u32::MAX,
+        });
+        assert_eq!(s.page_count(), u32::MAX);
+        assert_eq!(s.page_number(), u32::MAX);
     }
 
     #[test]
-    fn session_fail_preserves_token_and_user_only_state_changes() {
+    fn list_state_begin_clears_error_and_warning_but_keeps_items_and_total() {
+        let mut s = ListState::<ServiceItem>::default();
+        s.apply_page(Page {
+            items: vec![sample_service()],
+            total: 20,
+            limit: 9,
+            offset: 0,
+        });
+        s.fail(ApiError::Transport("offline".into()));
+        assert!(s.error.is_some() && s.warning.is_some());
+        s.begin(9, 9);
+        assert_eq!(s.state, LoadState::Loading);
+        assert_eq!(s.error, None);
+        assert_eq!(s.warning, None);
+        // items/total intentionally retained while loading (existing semantics).
+        assert_eq!(s.items, vec![sample_service()]);
+        assert_eq!(s.total, 20);
+        assert_eq!((s.limit, s.offset), (9, 9));
+    }
+
+    #[test]
+    fn session_fail_clears_token_and_user() {
         let mut s = Session::signed_out();
         s.sign_in(sample_login());
         s.fail(ApiError::Transport("boom".into()));
         assert_eq!(s.state, SessionState::Failed);
-        // fail() 只写 state/error：token/user 不清（与 sign_out 对照）。
-        assert_eq!(s.token, "tok-123");
-        assert_eq!(s.user.username, "alice");
+        assert!(s.token.is_empty());
+        assert!(s.user.id.is_empty() && s.user.username.is_empty());
+        assert_eq!(s.user.role, Role::default());
         assert!(!s.is_signed_in());
-        // sign_out from Failed clears everything back to default.
+        assert!(s.error.is_some());
+        // sign_out from Failed still returns to the default placeholder.
         s.sign_out();
         assert_eq!(s, Session::default());
     }
@@ -799,7 +855,8 @@ mod tests {
         assert_eq!(state.offset, 14);
         assert!(state.items.is_empty());
         assert_eq!(state.total, 0);
-        assert_eq!(state.page_number(), 3); // 14/7+1
+        // total=0 -> page_count=1, so page_number clamped from raw 3 to 1.
+        assert_eq!(state.page_number(), 1); // 14/7+1, clamped
         let state2 = load_services(&FakePageClient::failing(), 0, 0).await;
         assert_eq!(state2.page_number(), 0);
         assert_eq!(state2.page_count(), 1);
