@@ -1027,4 +1027,173 @@ mod tests {
         assert!(validate_crate_name("my-app").is_ok());
         assert!(validate_crate_name("bad name").is_err());
     }
+
+    #[test]
+    fn parse_new_options_exact_error_messages_and_aliases() {
+        // Missing values: each value-taking flag names itself exactly.
+        for (flag, expected) in [
+            ("--platform", "--platform requires a value"),
+            ("--db", "--db requires a value"),
+            ("--with", "--with requires a value"),
+            ("--template", "--template requires a value"),
+            ("-t", "-t requires a value"),
+            ("--ui", "--ui requires a value"),
+        ] {
+            assert_eq!(
+                parse_new_options(args(&[flag])).unwrap_err(),
+                expected,
+                "flag={flag}"
+            );
+        }
+        // Unknown option: original token echoed, help hint appended.
+        assert_eq!(
+            parse_new_options(args(&["--bogus"])).unwrap_err(),
+            "unknown option '--bogus'; run `one help`"
+        );
+        assert_eq!(
+            parse_new_options(args(&["positional"])).unwrap_err(),
+            "unknown option 'positional'; run `one help`"
+        );
+        // Template/UI errors carry no "expected ..." suffix (unlike db/kit).
+        assert_eq!(
+            parse_new_options(args(&["--template", "bogus"])).unwrap_err(),
+            "unsupported template 'bogus'"
+        );
+        assert_eq!(
+            parse_new_options(args(&["--ui", "bogus"])).unwrap_err(),
+            "unsupported ui preset 'bogus'"
+        );
+        assert_eq!(
+            parse_new_options(args(&["--db", "mysql"])).unwrap_err(),
+            "unsupported database 'mysql'; expected sqlite, postgres, or none"
+        );
+        assert_eq!(
+            parse_new_options(args(&["--with", "bogus"])).unwrap_err(),
+            "unsupported kit 'bogus'; expected all-primitives, forms-kit, or basic"
+        );
+        // Aliases + `--flag=value` inline form + case/space normalization.
+        let opts =
+            parse_new_options(args(&["--platforms=web,desktop", "--database=PostgreSQL"])).unwrap();
+        assert_eq!(opts.platforms, vec!["web", "desktop"]);
+        assert_eq!(opts.db, "postgres");
+        assert!(!opts.client_only);
+        let opts = parse_new_options(args(&["--kit=ALL", "--db", "NONE"])).unwrap();
+        assert_eq!(opts.kit, "all-primitives");
+        assert_eq!(opts.db, "none");
+        assert!(opts.client_only);
+        let opts = parse_new_options(args(&["-t=commerce"])).unwrap();
+        assert_eq!(opts.template, "commerce");
+        // --kit empty value maps to basic (documented alias branch).
+        let opts = parse_new_options(args(&["--with="])).unwrap();
+        assert_eq!(opts.kit, "basic");
+        // Later --db wins over earlier --client-only (client_only reset).
+        let opts = parse_new_options(args(&["--client-only", "--db", "sqlite"])).unwrap();
+        assert_eq!(opts.db, "sqlite");
+        assert!(!opts.client_only);
+    }
+
+    #[test]
+    fn parse_platforms_exact_normalization_and_errors() {
+        // Dedup preserves first-seen order; case/space normalized.
+        assert_eq!(
+            parse_platforms(" Web , desktop, WEB, mobile ").unwrap(),
+            vec!["web", "desktop", "mobile"]
+        );
+        // Empty/blank segments are skipped; all-empty falls back to desktop.
+        assert_eq!(parse_platforms("").unwrap(), vec!["desktop"]);
+        assert_eq!(parse_platforms(" , ,").unwrap(), vec!["desktop"]);
+        assert_eq!(
+            parse_platforms("watchos").unwrap_err(),
+            "unsupported platform 'watchos'; expected desktop, mobile, web"
+        );
+        // Error echoes the normalized (lowercased) token, not the raw input.
+        assert_eq!(
+            parse_platforms("Desktop, WatchOS").unwrap_err(),
+            "unsupported platform 'watchos'; expected desktop, mobile, web"
+        );
+    }
+
+    #[test]
+    fn validate_names_exact_error_messages() {
+        assert_eq!(
+            validate_crate_name("").unwrap_err(),
+            "crate name cannot be empty"
+        );
+        assert_eq!(validate_crate_name(".").unwrap_err(), "invalid crate name");
+        assert_eq!(validate_crate_name("..").unwrap_err(), "invalid crate name");
+        assert_eq!(
+            validate_crate_name("a/b").unwrap_err(),
+            "invalid crate name"
+        );
+        assert_eq!(
+            validate_crate_name("a\\b").unwrap_err(),
+            "invalid crate name"
+        );
+        assert_eq!(
+            validate_crate_name("-app").unwrap_err(),
+            "crate name must start with alphanumeric"
+        );
+        assert_eq!(
+            validate_crate_name("bad name").unwrap_err(),
+            "crate name only supports [A-Za-z0-9_.-]"
+        );
+        assert!(validate_crate_name("a.b_c-1").is_ok());
+        assert_eq!(
+            validate_component_name("").unwrap_err(),
+            "component name cannot be empty"
+        );
+        assert_eq!(
+            validate_component_name("bad/name").unwrap_err(),
+            "component name only supports letters/numbers/-/_/space"
+        );
+        assert!(validate_component_name("My Comp-1_x").is_ok());
+    }
+
+    #[test]
+    fn renderer_and_readme_exact_selection() {
+        // renderer_feature precedence: client-only > desktop > mobile > web.
+        let mut opts = NewOptions {
+            platforms: vec!["web".into(), "mobile".into()],
+            ..Default::default()
+        };
+        assert_eq!(renderer_feature(&opts), "mobile");
+        opts.platforms = vec!["web".into()];
+        assert_eq!(renderer_feature(&opts), "web");
+        opts.client_only = true;
+        opts.platforms = vec!["desktop".into()];
+        assert_eq!(renderer_feature(&opts), "web");
+        opts.client_only = false;
+        opts.platforms = vec!["bogus".into()];
+        assert_eq!(renderer_feature(&opts), "desktop");
+        // README backend note follows the same sqlite/postgres/client split.
+        let sqlite = NewOptions::default();
+        assert!(render_readme("app", &sqlite).contains("src/server.rs"));
+        let pg = parse_new_options(args(&["--db", "postgres"])).unwrap();
+        assert!(render_readme("app", &pg).contains("Postgres 尚未自动生成服务端"));
+        let client = parse_new_options(args(&["--client-only"])).unwrap();
+        let readme = render_readme("app", &client);
+        assert!(readme.contains("纯前端（`--client-only`）"));
+        assert!(readme.starts_with("# app\n"));
+    }
+
+    #[test]
+    fn run_local_usage_and_unknown_exact() {
+        assert_eq!(
+            run_local(args(&["new"])).unwrap_err(),
+            "usage: one new <crate-name> [options]"
+        );
+        assert_eq!(
+            run_local(args(&["add"])).unwrap_err(),
+            "usage: one add <primitive-name>"
+        );
+        assert_eq!(
+            run_local(args(&["bogus"])).unwrap_err(),
+            "unknown command 'bogus'; run `one help`"
+        );
+        // Option errors surface before any filesystem work in `new`.
+        assert_eq!(
+            run_local(args(&["new", "app", "--db", "mysql"])).unwrap_err(),
+            "unsupported database 'mysql'; expected sqlite, postgres, or none"
+        );
+    }
 }
