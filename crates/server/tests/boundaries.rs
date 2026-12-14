@@ -237,21 +237,37 @@ fn from_env_seed_blank_variants_and_verbatim_long_special() {
     );
 }
 #[test]
-fn from_env_db_and_bind_verbatim_whitespace_long_special() {
+fn from_env_db_and_bind_trimmed_whitespace_long_special() {
     let _lock = lock_env();
     let _guard = EnvGuard::new(&["DATABASE_PATH", "BIND_ADDR"]);
     let long_db = "x".repeat(4_096);
-    let cases: Vec<(&str, &str)> = vec![
-        ("  ", " 127.0.0.1:0 "),
-        ("dir with spaces/a:b*c?.db", "[::1]:0"),
-        (long_db.as_str(), "999.999.999.999:99999"),
+    let cases: Vec<(&str, &str, &str, &str)> = vec![
+        ("  ", " 127.0.0.1:0 ", "", "127.0.0.1:0"),
+        (
+            "dir with spaces/a:b*c?.db",
+            "[::1]:0",
+            "dir with spaces/a:b*c?.db",
+            "[::1]:0",
+        ),
+        (
+            long_db.as_str(),
+            "999.999.999.999:99999",
+            long_db.as_str(),
+            "999.999.999.999:99999",
+        ),
+        (
+            "  padded.db  ",
+            "\t127.0.0.1:0\n",
+            "padded.db",
+            "127.0.0.1:0",
+        ),
     ];
-    for (db, bind) in cases {
+    for (db, bind, expected_db, expected_bind) in cases {
         std::env::set_var("DATABASE_PATH", db);
         std::env::set_var("BIND_ADDR", bind);
         let cfg = ServerConfig::from_env();
-        assert_eq!(cfg.database_path, db);
-        assert_eq!(cfg.bind_addr, bind);
+        assert_eq!(cfg.database_path, expected_db);
+        assert_eq!(cfg.bind_addr, expected_bind);
     }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -556,13 +572,13 @@ fn from_env_missing_empty_and_whitespace_db_bind_exact() {
         (cfg.database_path.as_str(), cfg.bind_addr.as_str()),
         ("", "")
     );
-    // Whitespace verbatim in both (no trimming at env layer).
+    // Whitespace-only -> trimmed to empty (retained, not defaulted; prepare fails fast).
     std::env::set_var("DATABASE_PATH", " \t");
     std::env::set_var("BIND_ADDR", " 127.0.0.1:0 ");
     let cfg = ServerConfig::from_env();
     assert_eq!(
         (cfg.database_path.as_str(), cfg.bind_addr.as_str()),
-        (" \t", " 127.0.0.1:0 ")
+        ("", "127.0.0.1:0")
     );
     // Malformed host/port text passes through verbatim; failure is prepare's job.
     std::env::set_var("BIND_ADDR", "999.999.999.999:99999");
@@ -694,12 +710,13 @@ async fn prepare_seed_trim_only_whitespace_variants() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_malformed_bind_exact_io_error() {
     // TcpListener::bind parse failures surface as std::io::Error InvalidInput
-    // whose Display is the stdlib addr-parser message.
+    // whose Display is the stdlib addr-parser message. Empty/whitespace-only
+    // bind is intercepted earlier by prepare_server with an exact message
+    // (see prepare_empty_db_or_bind_exact_errors).
     for (bind, needle) in [
         ("127.0.0.1:65536", "invalid port value"),
         ("127.0.0.1:abc", "invalid port value"),
         ("not-an-addr", "invalid socket address"),
-        ("", "invalid socket address"),
     ] {
         let db = temp_db_path("bindexact");
         let mut cfg = config_for(&db, None);
@@ -764,7 +781,7 @@ async fn prepare_ipv6_loopback_bind_succeeds() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn prepare_db_path_parent_is_file_and_empty_path_exact() {
+async fn prepare_db_path_parent_is_file_exact() {
     // Parent component is a regular file -> storage error naming the path.
     let parent = temp_db_path("parentfile");
     std::fs::write(&parent, b"not a dir").expect("write parent file");
@@ -787,28 +804,6 @@ async fn prepare_db_path_parent_is_file_and_empty_path_exact() {
         )
     );
     let _ = std::fs::remove_file(&parent);
-    // Empty path: SQLite treats "" as a temporary ephemeral database, so
-    // prepare SUCCEEDS and persists nothing. Pin this behavior exactly;
-    // flagged as a defect candidate in the lane report (set-but-empty
-    // DATABASE_PATH silently loses all data across restarts).
-    let db2 = temp_db_path("emptyephem");
-    let mut cfg2 = config_for(&db2, Some(("ephem-admin", "ephem-secret-123")));
-    cfg2.database_path = String::new();
-    let (listener, app) = prepare_server(&cfg2)
-        .await
-        .expect("empty db path currently succeeds (ephemeral SQLite)");
-    let addr = listener.local_addr().expect("addr");
-    let handle = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-    let (s1, _) = login_status_and_body(addr, "ephem-admin", "ephem-secret-123").await;
-    assert_eq!(s1, 200, "ephemeral db still serves within the process");
-    stop_server(handle).await;
-    assert!(
-        !db2.exists(),
-        "empty DATABASE_PATH must not create the temp file (ephemeral)"
-    );
-    remove_db_files(&db2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -831,4 +826,57 @@ async fn prepare_db_in_missing_dir_exact_storage_error() {
         msg.contains("unable to open database file"),
         "missing-dir msg cause: {msg}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn prepare_empty_db_or_bind_exact_errors() {
+    // Empty/whitespace-only DATABASE_PATH must fail fast before any engine
+    // opens the real (temp) file; empty BIND_ADDR likewise before bind.
+    // Order: database is validated before bind.
+    let cases: Vec<(&str, &str, &str)> = vec![
+        ("", "127.0.0.1:0", "DATABASE_PATH must not be empty"),
+        ("   ", "127.0.0.1:0", "DATABASE_PATH must not be empty"),
+        (" \t\n", "127.0.0.1:0", "DATABASE_PATH must not be empty"),
+        ("ignored.db", "", "BIND_ADDR must not be empty"),
+        ("ignored.db", "   ", "BIND_ADDR must not be empty"),
+        ("", "", "DATABASE_PATH must not be empty"),
+    ];
+    for (db, bind, expected) in cases {
+        let temp_db = temp_db_path("emptycfg");
+        // For bind-only cases the db field is replaced with empty-check
+        // bypass: use a real temp path so bind validation is reached.
+        let mut cfg = config_for(&temp_db, None);
+        cfg.database_path = if db == "ignored.db" {
+            temp_db.to_string_lossy().into_owned()
+        } else {
+            db.to_string()
+        };
+        cfg.bind_addr = bind.to_string();
+        let result = prepare_server(&cfg).await;
+        match result {
+            Ok((_listener, _app)) => {
+                panic!("db={db:?} bind={bind:?} must Err with {expected:?}")
+            }
+            Err(err) => {
+                assert_eq!(err.to_string(), expected, "db={db:?} bind={bind:?}");
+                let io = io_error_of(&*err);
+                assert!(io.is_some(), "err must be io::Error, got {err:?}");
+                match io {
+                    Some(io_err) => assert_eq!(
+                        io_err.kind(),
+                        std::io::ErrorKind::InvalidInput,
+                        "db={db:?} bind={bind:?} kind"
+                    ),
+                    None => {}
+                }
+            }
+        }
+        if db != "ignored.db" {
+            assert!(
+                !temp_db.exists(),
+                "fail-fast must not create temp db for db={db:?}"
+            );
+        }
+        remove_db_files(&temp_db);
+    }
 }

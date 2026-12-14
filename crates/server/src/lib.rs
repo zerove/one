@@ -34,8 +34,8 @@ impl ServerConfig {
             _ => None,
         };
         Self {
-            database_path: env_or_default("DATABASE_PATH", "services.db"),
-            bind_addr: env_or_default("BIND_ADDR", "127.0.0.1:3000"),
+            database_path: trimmed_env_or_default("DATABASE_PATH", "services.db"),
+            bind_addr: trimmed_env_or_default("BIND_ADDR", "127.0.0.1:3000"),
             seed_admin,
             auth: AuthConfig::default(),
         }
@@ -49,6 +49,18 @@ impl ServerConfig {
 pub async fn prepare_server(
     config: &ServerConfig,
 ) -> Result<(TcpListener, Router), Box<dyn Error>> {
+    if config.database_path.trim().is_empty() {
+        return Err(Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "DATABASE_PATH must not be empty",
+        )));
+    }
+    if config.bind_addr.trim().is_empty() {
+        return Err(Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "BIND_ADDR must not be empty",
+        )));
+    }
     let mut engine = CoreEngine::new(&config.database_path)?;
 
     // 可选植入 admin：同时设置 SEED_ADMIN_USERNAME + SEED_ADMIN_PASSWORD 时幂等执行。
@@ -79,6 +91,12 @@ pub async fn prepare_server(
 
 pub fn env_or_default(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
+}
+
+fn trimmed_env_or_default(key: &str, default: &str) -> String {
+    std::env::var(key)
+        .map(|value| value.trim().to_string())
+        .unwrap_or_else(|_| default.to_string())
 }
 
 #[cfg(test)]
