@@ -2128,4 +2128,142 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn round27_register_invalid_duplicate_leaves_original_row_unchanged() -> Result<(), EngineError>
+    {
+        let mut engine = empty_engine()?;
+        let created = engine.register_service(&sample("svc-1"))?;
+        assert!(created);
+        let before = engine.get_service("svc-1")?;
+        // Same id but invalid payloads: Validation, no bool-true, row untouched.
+        let mut bad = sample("svc-1");
+        bad.name = "  ".into();
+        bad.status = ServiceStatus::Degraded;
+        assert_validation_msg(engine.register_service(&bad), "name must not be empty");
+        assert_eq!(engine.get_service("svc-1")?, before);
+        let mut bad2 = sample("svc-1");
+        bad2.platforms = vec![];
+        bad2.name = "Changed".into();
+        assert_validation_msg(
+            engine.register_service(&bad2),
+            "at least one platform is required",
+        );
+        assert_eq!(engine.get_service("svc-1")?, before);
+        assert_eq!(engine.get_services(None, None, None)?.total, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn round27_seed_admin_existing_viewer_not_promoted_and_password_kept() -> Result<(), EngineError>
+    {
+        let mut engine = empty_engine()?;
+        let viewer = seed_user_fast(&mut engine, "victim", "orig-password", Role::Viewer);
+        assert!(!engine.seed_admin("victim", "new-password-123")?);
+        assert!(!engine.seed_admin("  VICTIM  ", "new-password-123")?);
+        let (stored, _) = engine
+            .get_user_by_username("victim")?
+            .unwrap_or_else(|| panic!("missing victim"));
+        assert_eq!(stored.id, viewer.id);
+        assert_eq!(stored.role, Role::Viewer);
+        assert_eq!(stored.created_at, viewer.created_at);
+        // Original password logs in, seeded replacement does not.
+        assert!(engine
+            .login(&LoginRequest {
+                username: "victim".into(),
+                password: "orig-password".into()
+            })
+            .is_ok());
+        assert_unauthorized_msg(
+            engine.login(&LoginRequest {
+                username: "victim".into(),
+                password: "new-password-123".into(),
+            }),
+            "invalid username or password",
+        );
+        assert_eq!(engine.list_users(None, None)?.total, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn round27_seed_admin_invalid_password_on_new_name_creates_nothing() -> Result<(), EngineError>
+    {
+        let mut engine = empty_engine()?;
+        assert_validation_msg(
+            engine.seed_admin("newadmin", "short"),
+            "password must be at least 8 characters",
+        );
+        assert!(engine.get_user_by_username("newadmin")?.is_none());
+        assert_eq!(engine.list_users(None, None)?.total, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn round27_sync_count_overwrites_workspace_preserves_other_resources() -> Result<(), EngineError>
+    {
+        let mut engine = empty_engine()?;
+        engine.upsert_resource(&UpsertResourceRequest {
+            id: "other".into(),
+            kind: "note".into(),
+            data: serde_json::json!({"v": 9}),
+        })?;
+        assert_eq!(engine.sync_count(7)?, 7);
+        let first = engine.get_resource("workspace-sync")?;
+        assert_eq!(first.data, serde_json::json!({"instances": 7}));
+        assert_eq!(engine.sync_count(3)?, 3);
+        let second = engine.get_resource("workspace-sync")?;
+        assert_eq!(second.data, serde_json::json!({"instances": 3}));
+        assert_eq!(second.id, "workspace-sync");
+        assert_eq!(second.kind, "workspace");
+        // Same fixed id: created_at preserved across syncs (upsert semantics), one row).
+        assert_eq!(second.created_at, first.created_at);
+        assert_eq!(
+            engine.list_resources(Some("workspace"), None, None)?.total,
+            1
+        );
+        assert_eq!(
+            engine.get_resource("other")?.data,
+            serde_json::json!({"v": 9})
+        );
+        // Direct upsert to workspace-sync id is then overwritten by sync_count.
+        engine.upsert_resource(&UpsertResourceRequest {
+            id: "workspace-sync".into(),
+            kind: "workspace".into(),
+            data: serde_json::json!({"instances": 99, "extra": true}),
+        })?;
+        assert_eq!(engine.sync_count(5)?, 5);
+        assert_eq!(
+            engine.get_resource("workspace-sync")?.data,
+            serde_json::json!({"instances": 5})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn round27_authenticate_after_delete_persists_across_file_reopen() -> Result<(), EngineError> {
+        let dir = std::env::temp_dir().join(format!("round27-core-auth-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| EngineError::Validation(e.to_string()))?;
+        let path = dir.join("auth.db");
+        let token;
+        {
+            let mut engine = CoreEngine::new(&path)?;
+            seed_admin_fast(&mut engine, "root", "password123");
+            let viewer = seed_user_fast(&mut engine, "viewer1", "password123", Role::Viewer);
+            token = engine.issue_login_token(&viewer)?.token;
+            assert_eq!(engine.authenticate(&token)?.username, "viewer1");
+            engine.delete_user(&viewer.id)?;
+        }
+        let mut engine = CoreEngine::new(&path)?;
+        assert_unauthorized_msg(engine.authenticate(&token), "invalid or expired token");
+        // Deleting an already-deleted id is exact NotFound, not Unauthorized.
+        assert_not_found_msg(engine.delete_user("viewer1"), "user not found: viewer1");
+        assert!(engine
+            .login(&LoginRequest {
+                username: "viewer1".into(),
+                password: "password123".into()
+            })
+            .is_err());
+        Ok(())
+    }
 }

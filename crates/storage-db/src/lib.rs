@@ -2160,4 +2160,93 @@ mod tests {
         assert_eq!(reopened.get_services(None, 50, 0)?.total, 1);
         Ok(())
     }
+
+    #[test]
+    fn round27_two_database_instances_same_file_sequential_writes_visible() -> Result<()> {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("dual.db");
+        let mut a = Database::new(&path)?;
+        let mut b = Database::new(&path)?;
+        a.upsert_service(&sample("svc-a", "From A", "Ops"))?;
+        assert_eq!(service_some(&b, "svc-a")?.name, "From A");
+        b.upsert_service(&sample("svc-b", "From B", "Ops"))?;
+        assert_eq!(service_some(&a, "svc-b")?.name, "From B");
+        // Same-id overwrite via other instance is visible back, no duplicate.
+        b.upsert_service(&sample("svc-a", "From B v2", "Ops"))?;
+        assert_eq!(service_some(&a, "svc-a")?.name, "From B v2");
+        assert_eq!(a.get_services(None, 50, 0)?.total, 2);
+        assert_eq!(b.get_services(None, 50, 0)?.total, 2);
+        a.upsert_user(&sample_user("u1", "alice"), "h1")?;
+        match b.get_user_by_username("alice")? {
+            Some((user, hash)) => {
+                assert_eq!(user.id, "u1");
+                assert_eq!(hash, "h1");
+            }
+            None => return Err(StorageError::InvalidData("dual: user missing".into())),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn round27_migrates_v3_database_preserving_rows_to_v7() -> Result<()> {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("v3.db");
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(
+                "CREATE TABLE service_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, platforms TEXT NOT NULL, status TEXT NOT NULL, latency_ms INTEGER NOT NULL, description TEXT NOT NULL);\
+                 CREATE TABLE service_tickets (ticket_id TEXT PRIMARY KEY, service_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (service_id) REFERENCES service_items (id) ON UPDATE CASCADE ON DELETE RESTRICT);\
+                 CREATE INDEX idx_service_tickets_created ON service_tickets (created_at DESC, ticket_id);\
+                 INSERT INTO service_items VALUES ('svc-1','Auth','Security','[\"web\"]','healthy',12,'legacy');\
+                 INSERT INTO service_tickets VALUES ('t1','svc-1','open','payload-3','2026-01-01T00:00:00.000Z');\
+                 PRAGMA user_version = 3;",
+            )?;
+        }
+        let mut db = Database::new(&path)?;
+        let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 7);
+        assert_eq!(service_some(&db, "svc-1")?.name, "Auth");
+        match db.get_ticket("t1")? {
+            Some(t) => {
+                assert_eq!(t.payload, "payload-3");
+                assert_eq!(t.service_id, "svc-1");
+            }
+            None => return Err(StorageError::InvalidData("v3 ticket lost".into())),
+        }
+        // Post-migration tables from v5/v6 exist and are usable.
+        db.upsert_user(&sample_user("u1", "alice"), "h")?;
+        assert!(db.get_user_by_username("alice")?.is_some());
+        assert_eq!(db.get_services(None, 50, 0)?.total, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn round27_reopen_current_version_is_noop_and_preserves_rows() -> Result<()> {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("current.db");
+        {
+            let mut db = Database::new(&path)?;
+            db.upsert_service(&sample("svc-1", "Auth", "Security"))?;
+            db.insert_ticket(&ServiceTicket {
+                ticket_id: "t1".into(),
+                service_id: "svc-1".into(),
+                status: TicketStatus::Open,
+                payload: "p".into(),
+                created_at: String::new(),
+            })?;
+        }
+        let db = Database::new(&path)?;
+        let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 7);
+        assert_eq!(db.get_services(None, 50, 0)?.total, 1);
+        assert!(db.get_ticket("t1")?.is_some());
+        // get_services category-filtered pagination echoes exactly.
+        let page = db.get_services(Some("Security"), 0, 99)?;
+        assert_eq!(page.total, 1);
+        assert!(page.items.is_empty());
+        assert_eq!((page.limit, page.offset), (0, 99));
+        let miss = db.get_services(Some("security"), 50, 0)?;
+        assert_eq!(miss.total, 0);
+        Ok(())
+    }
 }
