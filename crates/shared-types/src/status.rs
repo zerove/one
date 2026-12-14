@@ -88,3 +88,67 @@ mod tests {
         assert!("".parse::<ServiceStatus>().is_err());
     }
 }
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+
+    fn ser<T: serde::Serialize>(v: &T) -> Result<String, String> {
+        serde_json::to_string(v).map_err(|e| e.to_string())
+    }
+    fn de<T: serde::de::DeserializeOwned>(s: &str) -> Result<T, String> {
+        serde_json::from_str(s).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn exact_serde_strings_for_every_variant() {
+        for (status, text) in [
+            (ServiceStatus::Healthy, "\"healthy\""),
+            (ServiceStatus::Degraded, "\"degraded\""),
+            (ServiceStatus::Down, "\"down\""),
+            (ServiceStatus::Unknown, "\"unknown\""),
+        ] {
+            assert_eq!(ser(&status), Ok(text.to_string()));
+            assert_eq!(de::<ServiceStatus>(text), Ok(status));
+        }
+    }
+
+    #[test]
+    fn serde_strictness_and_error_fragments() {
+        match de::<ServiceStatus>("\"bogus\"") {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(e.to_string().contains("unknown variant `bogus`, expected one of `healthy`, `degraded`, `down`, `unknown`"), "{e}"),
+        }
+        for bad in [
+            "\"\"",
+            "\"Healthy\"",
+            "\"DOWN\"",
+            "\" healthy\"",
+            "\"healthy \"",
+            "0",
+            "null",
+            "[]",
+        ] {
+            assert!(de::<ServiceStatus>(bad).is_err(), "{bad}");
+        }
+        match de::<ServiceStatus>("0") {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(
+                e.to_string().contains("expected value at line 1 column 1"),
+                "{e}"
+            ),
+        }
+    }
+
+    #[test]
+    fn from_str_trim_case_and_inner_space_rules() {
+        assert_eq!("  DOWN\t".parse::<ServiceStatus>(), Ok(ServiceStatus::Down));
+        assert_eq!(
+            "UnKnOwN".parse::<ServiceStatus>(),
+            Ok(ServiceStatus::Unknown)
+        );
+        assert!("do wn".parse::<ServiceStatus>().is_err());
+        assert!("down!".parse::<ServiceStatus>().is_err());
+        assert_eq!(ServiceStatus::default(), ServiceStatus::Unknown);
+    }
+}

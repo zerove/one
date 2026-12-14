@@ -69,3 +69,105 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+
+    fn ser<T: serde::Serialize>(v: &T) -> Result<String, String> {
+        serde_json::to_string(v).map_err(|e| e.to_string())
+    }
+    fn de<T: serde::de::DeserializeOwned>(s: &str) -> Result<T, String> {
+        serde_json::from_str(s).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn exact_json_for_scalar_array_and_null_data() {
+        let r = GenericResource {
+            id: "r-1".into(),
+            kind: "order".into(),
+            data: serde_json::json!(42),
+            created_at: "c".into(),
+            updated_at: "u".into(),
+        };
+        assert_eq!(
+            ser(&r),
+            Ok(
+                r#"{"id":"r-1","kind":"order","data":42,"created_at":"c","updated_at":"u"}"#
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            de::<GenericResource>(
+                r#"{"id":"r-1","kind":"order","data":42,"created_at":"c","updated_at":"u"}"#
+            ),
+            Ok(r)
+        );
+        for (data, frag) in [
+            (serde_json::Value::Null, "null"),
+            (serde_json::json!(true), "true"),
+            (serde_json::json!(1.5), "1.5"),
+            (serde_json::json!("x"), r#""x""#),
+            (serde_json::json!([1, true, "x"]), r#"[1,true,"x"]"#),
+            (serde_json::json!({"amount": 42}), r#"{"amount":42}"#),
+        ] {
+            let up = UpsertResourceRequest {
+                id: "r-2".into(),
+                kind: "k".into(),
+                data,
+            };
+            let expected = format!(r#"{{"id":"r-2","kind":"k","data":{frag}}}"#);
+            assert_eq!(ser(&up), Ok(expected.clone()));
+            assert_eq!(de::<UpsertResourceRequest>(&expected), Ok(up));
+        }
+    }
+
+    #[test]
+    fn missing_and_type_errors_and_extra_fields() {
+        for (json, frag) in [
+            (
+                r#"{"kind":"order","data":null,"created_at":"c","updated_at":"u"}"#,
+                "missing field `id`",
+            ),
+            (
+                r#"{"id":"r","data":null,"created_at":"c","updated_at":"u"}"#,
+                "missing field `kind`",
+            ),
+            (
+                r#"{"id":"r","kind":"order","created_at":"c","updated_at":"u"}"#,
+                "missing field `data`",
+            ),
+            (
+                r#"{"id":"r","kind":"order","data":null,"updated_at":"u"}"#,
+                "missing field `created_at`",
+            ),
+            (
+                r#"{"id":"r","kind":"order","data":null,"created_at":"c"}"#,
+                "missing field `updated_at`",
+            ),
+        ] {
+            match de::<GenericResource>(json) {
+                Ok(_) => assert!(false, "{json}"),
+                Err(e) => assert!(e.to_string().contains(frag), "{e}"),
+            }
+        }
+        match de::<UpsertResourceRequest>(r#"{"id":7,"kind":"k","data":null}"#) {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(
+                e.to_string()
+                    .contains("invalid type: integer `7`, expected a string"),
+                "{e}"
+            ),
+        }
+        assert!(de::<UpsertResourceRequest>(r#"{"id":"r","kind":"k"}"#).is_err());
+        // Extra field ignored; null data stays Value::Null, not missing.
+        assert_eq!(
+            de::<UpsertResourceRequest>(r#"{"id":"r","kind":"k","data":null,"version":3}"#),
+            Ok(UpsertResourceRequest {
+                id: "r".into(),
+                kind: "k".into(),
+                data: serde_json::Value::Null
+            })
+        );
+    }
+}

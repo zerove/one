@@ -197,3 +197,218 @@ mod tests {
         .is_err());
     }
 }
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+
+    fn ser<T: serde::Serialize>(v: &T) -> Result<String, String> {
+        serde_json::to_string(v).map_err(|e| e.to_string())
+    }
+    fn de<T: serde::de::DeserializeOwned>(s: &str) -> Result<T, String> {
+        serde_json::from_str(s).map_err(|e| e.to_string())
+    }
+
+    fn user() -> User {
+        User {
+            id: "u-1".into(),
+            username: "alice".into(),
+            role: Role::Admin,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+        }
+    }
+
+    #[test]
+    fn exact_json_strings_for_all_auth_dtos() {
+        assert_eq!(ser(&user()), Ok(r#"{"id":"u-1","username":"alice","role":"admin","created_at":"2026-01-01T00:00:00.000Z"}"#.to_string()));
+        assert_eq!(
+            de::<User>(
+                r#"{"id":"u-1","username":"alice","role":"admin","created_at":"2026-01-01T00:00:00.000Z"}"#
+            ),
+            Ok(user())
+        );
+        let login = LoginRequest {
+            username: "alice".into(),
+            password: "secret".into(),
+        };
+        assert_eq!(
+            ser(&login),
+            Ok(r#"{"username":"alice","password":"secret"}"#.to_string())
+        );
+        assert_eq!(
+            de::<LoginRequest>(r#"{"username":"alice","password":"secret"}"#),
+            Ok(login)
+        );
+        let resp = LoginResponse {
+            token: "tok-1".into(),
+            user: User {
+                role: Role::Operator,
+                ..user()
+            },
+            expires_at: "2026-01-01T08:00:00.000Z".into(),
+        };
+        assert_eq!(ser(&resp), Ok(r#"{"token":"tok-1","user":{"id":"u-1","username":"alice","role":"operator","created_at":"2026-01-01T00:00:00.000Z"},"expires_at":"2026-01-01T08:00:00.000Z"}"#.to_string()));
+        assert_eq!(
+            de::<LoginResponse>(
+                r#"{"token":"tok-1","user":{"id":"u-1","username":"alice","role":"operator","created_at":"2026-01-01T00:00:00.000Z"},"expires_at":"2026-01-01T08:00:00.000Z"}"#
+            ),
+            Ok(resp)
+        );
+        for (role, text) in [
+            (Role::Viewer, "viewer"),
+            (Role::Operator, "operator"),
+            (Role::Admin, "admin"),
+        ] {
+            let req = CreateUserRequest {
+                username: "bob".into(),
+                password: "secret".into(),
+                role,
+            };
+            let expected = format!(r#"{{"username":"bob","password":"secret","role":"{text}"}}"#);
+            assert_eq!(ser(&req), Ok(expected.clone()));
+            assert_eq!(de::<CreateUserRequest>(&expected), Ok(req));
+        }
+    }
+
+    #[test]
+    fn empty_strings_round_trip_exactly_and_no_null_fields_are_emitted() {
+        let u = User {
+            id: String::new(),
+            username: String::new(),
+            role: Role::Viewer,
+            created_at: String::new(),
+        };
+        assert_eq!(
+            ser(&u),
+            Ok(r#"{"id":"","username":"","role":"viewer","created_at":""}"#.to_string())
+        );
+        assert_eq!(
+            de::<User>(r#"{"id":"","username":"","role":"viewer","created_at":""}"#),
+            Ok(u)
+        );
+    }
+
+    #[test]
+    fn missing_field_errors_name_the_field() {
+        for (json, frag) in [
+            (
+                r#"{"username":"alice","role":"admin","created_at":"x"}"#,
+                "missing field `id`",
+            ),
+            (
+                r#"{"id":"u-1","role":"admin","created_at":"x"}"#,
+                "missing field `username`",
+            ),
+            (
+                r#"{"id":"u-1","username":"alice","created_at":"x"}"#,
+                "missing field `role`",
+            ),
+            (
+                r#"{"id":"u-1","username":"alice","role":"admin"}"#,
+                "missing field `created_at`",
+            ),
+        ] {
+            match de::<User>(json) {
+                Ok(_) => assert!(false, "expected missing-field error for {json}"),
+                Err(e) => assert!(e.to_string().contains(frag), "{e} should contain {frag}"),
+            }
+        }
+        match de::<LoginResponse>(
+            r#"{"token":"t","user":{"id":"u","username":"a","role":"viewer","created_at":"x"}}"#,
+        ) {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(e.to_string().contains("missing field `expires_at`"), "{e}"),
+        }
+        match de::<LoginRequest>(r#"{"username":"alice"}"#) {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(e.to_string().contains("missing field `password`"), "{e}"),
+        }
+    }
+
+    #[test]
+    fn type_and_variant_errors_are_precise() {
+        match de::<User>(r#"{"id":1,"username":"alice","role":"admin","created_at":"x"}"#) {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(
+                e.to_string()
+                    .contains("invalid type: integer `1`, expected a string"),
+                "{e}"
+            ),
+        }
+        match de::<User>(r#"{"id":"u","username":"alice","role":null,"created_at":"x"}"#) {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(
+                e.to_string().contains("expected value at line 1 column 37"),
+                "{e}"
+            ),
+        }
+        match de::<CreateUserRequest>(r#"{"username":"bob","password":"s","role":"bogus"}"#) {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(
+                e.to_string().contains(
+                    "unknown variant `bogus`, expected one of `viewer`, `operator`, `admin`"
+                ),
+                "{e}"
+            ),
+        }
+        // Duplicate field is rejected.
+        match de::<LoginRequest>(r#"{"username":"a","username":"b","password":"s"}"#) {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(e.to_string().contains("duplicate field `username`"), "{e}"),
+        }
+        // Trailing characters after a complete value are rejected.
+        assert!(
+            de::<User>(r#"{"id":"u","username":"a","role":"viewer","created_at":"x"} junk"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn extra_unknown_fields_are_ignored_not_rejected() {
+        assert_eq!(
+            de::<User>(
+                r#"{"id":"u-1","username":"alice","role":"admin","created_at":"2026-01-01T00:00:00.000Z","tenant_id":"t-9","extra":[1,2]}"#
+            ),
+            Ok(user())
+        );
+        assert_eq!(
+            de::<LoginRequest>(r#"{"username":"alice","password":"secret","remember":true}"#),
+            Ok(LoginRequest {
+                username: "alice".into(),
+                password: "secret".into()
+            })
+        );
+    }
+
+    #[test]
+    fn role_serde_exact_variants_and_strictness() {
+        for (role, text) in [
+            (Role::Viewer, "\"viewer\""),
+            (Role::Operator, "\"operator\""),
+            (Role::Admin, "\"admin\""),
+        ] {
+            assert_eq!(ser(&role), Ok(text.to_string()));
+            assert_eq!(de::<Role>(text), Ok(role));
+        }
+        for bad in [
+            "\"\"",
+            "\"ADMIN\"",
+            "\" admin\"",
+            "\"viewer \"",
+            "1",
+            "null",
+            "true",
+        ] {
+            assert!(de::<Role>(bad).is_err(), "{bad}");
+        }
+        match de::<Role>("\"bogus\"") {
+            Ok(_) => assert!(false),
+            Err(e) => assert!(e.to_string().contains("unknown variant `bogus`"), "{e}"),
+        }
+        // FromStr stays lenient where serde is strict.
+        assert_eq!("ADMIN".parse::<Role>(), Ok(Role::Admin));
+        assert_eq!(" viewer".parse::<Role>(), Ok(Role::Viewer));
+        assert!("viewer admin".parse::<Role>().is_err());
+        assert!("ad-min".parse::<Role>().is_err());
+    }
+}
