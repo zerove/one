@@ -6,6 +6,8 @@ use serde_json::Value;
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
+use std::ffi::OsString;
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -168,6 +170,87 @@ pub fn spawn_error_for(os: OpenOs) -> PlatformError {
     }
 }
 
+/// Target OS for native state-file path selection (pure seam, testable without env).
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(dead_code)] // non-current variants are exercised by cfg-agnostic table tests
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StateOs {
+    Windows,
+    Macos,
+    Unix,
+    Other,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl StateOs {
+    fn current() -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            Self::Windows
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Self::Macos
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            Self::Unix
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
+        {
+            Self::Other
+        }
+    }
+
+    fn non_empty(env: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
+        env(name).and_then(|value| {
+            if value.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(value))
+            }
+        })
+    }
+}
+
+/// Pure state-path selection: does not read the real environment.
+///
+/// Semantics (locked by table-driven tests):
+/// - Windows: `APPDATA` missing/empty -> `None`; else
+///   `$APPDATA/UniversalServiceMesh/ui-state.json` (no `Roaming` appended).
+/// - Macos: `HOME` missing/empty -> `None`; else
+///   `$HOME/Library/Application Support/UniversalServiceMesh/ui-state.json`.
+/// - Unix: non-empty `XDG_DATA_HOME` wins; empty `XDG_DATA_HOME` counts as unset
+///   and falls back to `$HOME/.local/share`; `HOME` missing/empty (with no usable
+///   XDG) -> `None`. Empty strings must not become a relative-path base.
+/// - Other: always `None` (pure in-memory).
+///
+/// Mobile note: there is currently no dedicated sandbox path for mobile.
+/// `mobile()` shares this native logic, so on Android (no `HOME`/`APPDATA`)
+/// it falls back to in-memory, and on iOS `HOME` may be set but the derived
+/// path is not the canonical sandbox location. No CI job covers mobile
+/// targets yet (tracking todo, out of scope this round).
+#[cfg(not(target_arch = "wasm32"))]
+fn state_path_for(os: StateOs, env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    match os {
+        StateOs::Windows => StateOs::non_empty(env, "APPDATA")
+            .map(|base| base.join("UniversalServiceMesh").join("ui-state.json")),
+        StateOs::Macos => StateOs::non_empty(env, "HOME").map(|home| {
+            home.join("Library")
+                .join("Application Support")
+                .join("UniversalServiceMesh")
+                .join("ui-state.json")
+        }),
+        StateOs::Unix => {
+            let base = StateOs::non_empty(env, "XDG_DATA_HOME").or_else(|| {
+                StateOs::non_empty(env, "HOME").map(|home| home.join(".local").join("share"))
+            })?;
+            Some(base.join("UniversalServiceMesh").join("ui-state.json"))
+        }
+        StateOs::Other => None,
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 pub struct NativePlatform {
@@ -183,6 +266,11 @@ impl NativePlatform {
     }
 
     /// 按显式路径构造（`new` 的实现，供测试用临时目录覆盖落盘/恢复路径）。
+    ///
+    /// Established silent-failure semantics (unchanged): any read error, invalid
+    /// JSON, or wrong shape falls back to an empty store (`unwrap_or_default`).
+    /// A `None` path (e.g. mobile in-memory fallback, see `state_path_for`)
+    /// likewise starts empty and never touches disk.
     fn from_path(kind: PlatformKind, path: Option<PathBuf>) -> Self {
         let store = path
             .as_ref()
@@ -205,6 +293,12 @@ impl NativePlatform {
         }
     }
 
+    /// Persist the store to `self.path`, if any.
+    ///
+    /// Established silent-failure semantics (unchanged): serialization,
+    /// directory creation, and write failures are silently discarded
+    /// (`let _ = ...`). With `path == None` (mobile pure in-memory fallback
+    /// included) this is a no-op.
     fn persist(&self) {
         let Some(path) = &self.path else {
             return;
@@ -428,36 +522,7 @@ impl PlatformHandle {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn state_path() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    {
-        let base = std::env::var_os("APPDATA").map(PathBuf::from)?;
-        Some(base.join("UniversalServiceMesh").join("ui-state.json"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
-        Some(
-            home.join("Library")
-                .join("Application Support")
-                .join("UniversalServiceMesh")
-                .join("ui-state.json"),
-        )
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .map(|home| home.join(".local").join("share"))
-            })?;
-        Some(base.join("UniversalServiceMesh").join("ui-state.json"))
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
-    {
-        None
-    }
+    state_path_for(StateOs::current(), &|name| std::env::var_os(name))
 }
 
 #[cfg(test)]
@@ -1009,6 +1074,118 @@ mod tests {
         let q = NativePlatform::from_path(PlatformKind::Mobile, None);
         assert_eq!(q.kind(), PlatformKind::Mobile);
         assert_eq!(q.get_item("k"), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn state_path_for_table_exact() {
+        fn env_of(entries: &[(&str, &str)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+            let owned: Vec<(String, std::ffi::OsString)> = entries
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), std::ffi::OsString::from(v)))
+                .collect();
+            move |name: &str| {
+                owned
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.clone())
+            }
+        }
+        // (os, env entries, expected exact Option<PathBuf>)
+        let cases: Vec<(StateOs, Vec<(&str, &str)>, Option<PathBuf>)> = vec![
+            // Windows: missing / empty / normal; empty must not yield a relative path.
+            (StateOs::Windows, vec![], None),
+            (StateOs::Windows, vec![("APPDATA", "")], None),
+            (
+                StateOs::Windows,
+                vec![("APPDATA", r"C:\Users\u\AppData\Roaming")],
+                Some(
+                    PathBuf::from(r"C:\Users\u\AppData\Roaming")
+                        .join("UniversalServiceMesh")
+                        .join("ui-state.json"),
+                ),
+            ),
+            // Macos: missing / empty / normal.
+            (StateOs::Macos, vec![], None),
+            (StateOs::Macos, vec![("HOME", "")], None),
+            (
+                StateOs::Macos,
+                vec![("HOME", "/Users/u")],
+                Some(
+                    PathBuf::from("/Users/u")
+                        .join("Library")
+                        .join("Application Support")
+                        .join("UniversalServiceMesh")
+                        .join("ui-state.json"),
+                ),
+            ),
+            // Unix: XDG non-empty wins over HOME.
+            (
+                StateOs::Unix,
+                vec![("XDG_DATA_HOME", "/xdg"), ("HOME", "/home/u")],
+                Some(PathBuf::from("/xdg/UniversalServiceMesh/ui-state.json")),
+            ),
+            // Unix: XDG empty string counts as unset, falls back to HOME/.local/share
+            // (core fix: empty PathBuf join previously produced a relative path).
+            (
+                StateOs::Unix,
+                vec![("XDG_DATA_HOME", ""), ("HOME", "/home/u")],
+                Some(PathBuf::from(
+                    "/home/u/.local/share/UniversalServiceMesh/ui-state.json",
+                )),
+            ),
+            // Unix: no XDG, HOME normal.
+            (
+                StateOs::Unix,
+                vec![("HOME", "/home/u")],
+                Some(PathBuf::from(
+                    "/home/u/.local/share/UniversalServiceMesh/ui-state.json",
+                )),
+            ),
+            // Unix: all missing / empty -> None.
+            (StateOs::Unix, vec![], None),
+            (StateOs::Unix, vec![("XDG_DATA_HOME", "")], None),
+            (StateOs::Unix, vec![("HOME", "")], None),
+            (
+                StateOs::Unix,
+                vec![("XDG_DATA_HOME", ""), ("HOME", "")],
+                None,
+            ),
+            // Other: always None regardless of env.
+            (StateOs::Other, vec![], None),
+            (
+                StateOs::Other,
+                vec![
+                    ("HOME", "/home/u"),
+                    ("APPDATA", "/appdata"),
+                    ("XDG_DATA_HOME", "/xdg"),
+                ],
+                None,
+            ),
+        ];
+        for (os, entries, expected) in &cases {
+            let env = env_of(entries);
+            assert_eq!(
+                state_path_for(*os, &env),
+                *expected,
+                "os={os:?} entries={entries:?}"
+            );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn state_os_current_matches_cfg() {
+        let expected = if cfg!(target_os = "windows") {
+            StateOs::Windows
+        } else if cfg!(target_os = "macos") {
+            StateOs::Macos
+        } else if cfg!(unix) {
+            StateOs::Unix
+        } else {
+            StateOs::Other
+        };
+        assert_eq!(StateOs::current(), expected);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
