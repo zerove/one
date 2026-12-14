@@ -1821,4 +1821,343 @@ mod tests {
         assert_eq!(empty.total, 0);
         assert!(empty.items.is_empty());
     }
+
+    // ---- Round-trip fidelity, conflicts, corrupt/missing DB (audit additions) ----
+
+    fn open_memory() -> Result<Database> {
+        Database::new(":memory:")
+    }
+
+    fn service_some(database: &Database, id: &str) -> Result<ServiceItem> {
+        database
+            .get_service(id)?
+            .ok_or_else(|| StorageError::InvalidData(format!("expected service {id} to exist")))
+    }
+
+    fn resource_some(database: &Database, id: &str) -> Result<GenericResource> {
+        database
+            .get_resource(id)?
+            .ok_or_else(|| StorageError::InvalidData(format!("expected resource {id} to exist")))
+    }
+
+    #[test]
+    fn service_round_trip_unicode_empty_fields_and_large_values() -> Result<()> {
+        let mut database = open_memory()?;
+        let large_description: String = "服务描述 🚀 café — ".repeat(2048);
+        let item = ServiceItem {
+            id: "svc-ünicode-✓".into(),
+            name: "认证服务 🔐".into(),
+            category: String::new(),
+            platforms: vec![String::new(), "wéb".into(), "桌面".into()],
+            status: ServiceStatus::Down,
+            latency_ms: u32::MAX,
+            description: large_description.clone(),
+        };
+        database.upsert_service(&item)?;
+        assert_eq!(service_some(&database, &item.id)?, item);
+        assert!(database.service_exists(&item.id)?);
+        // Empty category is a real filter value, distinct from None.
+        assert_eq!(database.get_services(Some(""), 50, 0)?.total, 1);
+        assert_eq!(database.get_services(Some(" "), 50, 0)?.total, 0);
+
+        // Empty platforms vec and empty name/description round-trip exactly.
+        let empty_fields = ServiceItem {
+            id: "svc-empty".into(),
+            name: String::new(),
+            category: "Ops".into(),
+            platforms: Vec::new(),
+            status: ServiceStatus::Unknown,
+            latency_ms: 0,
+            description: String::new(),
+        };
+        database.upsert_service(&empty_fields)?;
+        assert_eq!(service_some(&database, "svc-empty")?, empty_fields);
+        assert_eq!(database.get_services(None, 50, 0)?.total, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn resource_round_trip_unicode_empty_and_large_json_values() -> Result<()> {
+        let mut database = open_memory()?;
+        let large_text: String = "数据✓".repeat(4096);
+        let data = serde_json::json!({
+            "title": "标题 🔐",
+            "empty": "",
+            "nothing": null,
+            "flag": true,
+            "count": 9007199254740993_i64,
+            "ratio": 1.5,
+            "empty_array": [],
+            "empty_object": {},
+            "nested": {"tags": ["α", "", "β"]},
+            "large": large_text,
+        });
+        let created = database.upsert_resource(&UpsertResourceRequest {
+            id: "res-ü".into(),
+            kind: String::new(),
+            data: data.clone(),
+        })?;
+        assert_eq!(created.data, data);
+        assert_eq!(created.kind, "");
+        assert!(!created.created_at.is_empty());
+        assert_eq!(resource_some(&database, "res-ü")?, created);
+        // Empty kind filters exactly, distinct from None and from a space.
+        assert_eq!(database.list_resources(Some(""), 50, 0)?.total, 1);
+        assert_eq!(database.list_resources(Some(" "), 50, 0)?.total, 0);
+        assert_eq!(database.list_resources(None, 50, 0)?.total, 1);
+
+        // Update to empty/null payload: kind and data replaced, created_at kept.
+        let updated = database.upsert_resource(&UpsertResourceRequest {
+            id: "res-ü".into(),
+            kind: "文档".into(),
+            data: serde_json::Value::Null,
+        })?;
+        assert_eq!(updated.kind, "文档");
+        assert_eq!(updated.data, serde_json::Value::Null);
+        assert_eq!(updated.created_at, created.created_at);
+        assert_eq!(database.list_resources(None, 50, 0)?.total, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn ticket_round_trip_unicode_empty_and_duplicate_conflict() -> Result<()> {
+        let mut database = open_memory()?;
+        database.upsert_service(&sample("svc-1", "Auth", "Security"))?;
+
+        let mut ticket = sample_ticket("t-ü", "svc-1");
+        ticket.payload = "故障 🚨 café".repeat(512);
+        ticket.status = TicketStatus::Resolved;
+        database.insert_ticket(&ticket)?;
+        let stored = database
+            .get_ticket("t-ü")?
+            .ok_or_else(|| StorageError::InvalidData("expected ticket t-ü".into()))?;
+        assert_eq!(stored.payload, ticket.payload);
+        assert_eq!(stored.status, TicketStatus::Resolved);
+        assert_eq!(stored.service_id, "svc-1");
+        assert!(!stored.created_at.is_empty());
+
+        // Empty payload is storable and exact.
+        let mut empty = sample_ticket("t-empty", "svc-1");
+        empty.payload = String::new();
+        database.insert_ticket(&empty)?;
+        let stored_empty = database
+            .get_ticket("t-empty")?
+            .ok_or_else(|| StorageError::InvalidData("expected ticket t-empty".into()))?;
+        assert_eq!(stored_empty.payload, "");
+
+        // Duplicate ticket_id: Database error, original row untouched.
+        let mut duplicate = sample_ticket("t-ü", "svc-1");
+        duplicate.payload = "must not overwrite".into();
+        duplicate.status = TicketStatus::Closed;
+        let err = database.insert_ticket(&duplicate).unwrap_err();
+        assert!(
+            matches!(err, StorageError::Database(ref e) if e.to_string().contains("UNIQUE")),
+            "err={err:?}"
+        );
+        let after = database
+            .get_ticket("t-ü")?
+            .ok_or_else(|| StorageError::InvalidData("expected ticket t-ü".into()))?;
+        assert_eq!(after.payload, ticket.payload);
+        assert_eq!(after.status, TicketStatus::Resolved);
+        assert_eq!(database.list_tickets(None, None, 50, 0)?.total, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn user_round_trip_unicode_username_and_empty_hash() -> Result<()> {
+        let mut database = open_memory()?;
+        let user = User {
+            id: "u-ü".into(),
+            username: "用户✓".into(),
+            role: Role::Operator,
+            created_at: String::new(),
+        };
+        database.upsert_user(&user, "")?;
+        let (found, hash) = database
+            .get_user_by_username("用户✓")?
+            .ok_or_else(|| StorageError::InvalidData("expected unicode user".into()))?;
+        assert_eq!(found, user);
+        assert_eq!(hash, "");
+        assert_eq!(
+            database
+                .get_user("u-ü")?
+                .ok_or_else(|| StorageError::InvalidData("expected user u-ü".into()))?,
+            user
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn empty_string_ids_are_storable_and_distinct_from_missing() -> Result<()> {
+        let mut database = open_memory()?;
+        let item = sample("", "EmptyId", "Ops");
+        database.upsert_service(&item)?;
+        assert_eq!(service_some(&database, "")?, item);
+        assert!(database.service_exists("")?);
+        assert!(database.get_service(" ")?.is_none());
+        assert!(!database.service_exists(" ")?);
+
+        let created = database.upsert_resource(&UpsertResourceRequest {
+            id: String::new(),
+            kind: "k".into(),
+            data: serde_json::json!({"v": 1}),
+        })?;
+        assert_eq!(created.id, "");
+        assert!(database.resource_exists("")?);
+        assert!(database.get_resource(" ")?.is_none());
+        assert!(database.delete_resource("")?);
+        assert!(!database.resource_exists("")?);
+        Ok(())
+    }
+
+    #[test]
+    fn empty_database_lists_and_lookups_are_exact_empty_results() -> Result<()> {
+        let database = open_memory()?;
+        let services = database.get_services(None, 10, 5)?;
+        assert_eq!(services.total, 0);
+        assert!(services.items.is_empty());
+        assert_eq!((services.limit, services.offset), (10, 5));
+        assert_eq!(database.get_services(Some(""), 50, 0)?.total, 0);
+
+        let tickets = database.list_tickets(None, None, 10, 0)?;
+        assert_eq!(tickets.total, 0);
+        assert!(tickets.items.is_empty());
+        let filtered = database.list_tickets(Some(""), Some(TicketStatus::Open), 10, 0)?;
+        assert_eq!(filtered.total, 0);
+        assert!(filtered.items.is_empty());
+
+        let resources = database.list_resources(Some("absent"), 10, 0)?;
+        assert_eq!(resources.total, 0);
+        assert!(resources.items.is_empty());
+
+        let users = database.list_users(10, 0)?;
+        assert_eq!(users.total, 0);
+        assert!(users.items.is_empty());
+        assert_eq!(database.count_admins()?, 0);
+        assert!(database.get_user("")?.is_none());
+        assert!(database.get_user_by_username("")?.is_none());
+        assert!(database.get_token_user("")?.is_none());
+        assert!(database.get_service("")?.is_none());
+        assert!(database.get_resource("")?.is_none());
+        assert!(database.get_ticket("")?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_stored_json_and_negative_latency_are_typed_errors() -> Result<()> {
+        let database = open_memory()?;
+        database.conn.execute(
+            "INSERT INTO service_items (id, name, category, platforms, status, latency_ms, description) VALUES ('svc-bad-json', 'X', 'Ops', 'not-json', 'healthy', 1, 'd')",
+            [],
+        )?;
+        let err = database.get_service("svc-bad-json").unwrap_err();
+        assert!(matches!(err, StorageError::Serialization(_)), "err={err:?}");
+        // List path surfaces the same typed error, not a partial page.
+        let err = database.get_services(None, 50, 0).unwrap_err();
+        assert!(matches!(err, StorageError::Serialization(_)), "err={err:?}");
+
+        database.conn.execute(
+            "INSERT INTO service_items (id, name, category, platforms, status, latency_ms, description) VALUES ('svc-neg', 'X', 'Ops', '[]', 'healthy', -5, 'd')",
+            [],
+        )?;
+        let err = database.get_service("svc-neg").unwrap_err();
+        assert!(
+            matches!(&err, StorageError::InvalidData(msg) if msg == "latency_ms out of range for service svc-neg"),
+            "err={err:?}"
+        );
+
+        database.conn.execute(
+            "INSERT INTO generic_resources (id, kind, data, created_at, updated_at) VALUES ('res-bad', 'k', 'not-json{', 't', 't')",
+            [],
+        )?;
+        let err = database.get_resource("res-bad").unwrap_err();
+        assert!(matches!(err, StorageError::Serialization(_)), "err={err:?}");
+        let err = database.list_resources(None, 50, 0).unwrap_err();
+        assert!(matches!(err, StorageError::Serialization(_)), "err={err:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn missing_parent_corrupt_file_and_directory_paths_are_database_errors(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use std::fs;
+
+        let directory = tempdir()?;
+        // Missing parent directory: sqlite cannot create the file.
+        let missing = directory.path().join("no-such-dir").join("db.sqlite");
+        let err = match Database::new(&missing) {
+            Ok(_) => return Err("expected Database error".into()),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, StorageError::Database(_)),
+            "missing-parent err={err:?}"
+        );
+        assert!(!missing.exists());
+
+        // Existing directory used as the DB path.
+        let err = match Database::new(directory.path()) {
+            Ok(_) => return Err("expected Database error".into()),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, StorageError::Database(_)),
+            "directory err={err:?}"
+        );
+
+        // Corrupt (non-sqlite) file contents.
+        let corrupt_path = directory.path().join("corrupt.db");
+        fs::write(
+            &corrupt_path,
+            b"this is definitely not a sqlite database".repeat(16),
+        )?;
+        let err = match Database::new(&corrupt_path) {
+            Ok(_) => return Err("expected Database error".into()),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, StorageError::Database(_)),
+            "corrupt err={err:?}"
+        );
+        // tempdir cleanup happens on drop.
+        Ok(())
+    }
+
+    #[test]
+    fn file_database_round_trips_across_reopen(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = tempdir()?;
+        let path = directory.path().join("persist.db");
+        let item = ServiceItem {
+            id: "svc-persist".into(),
+            name: "持久服务".into(),
+            category: "Ops".into(),
+            platforms: vec!["web".into()],
+            status: ServiceStatus::Healthy,
+            latency_ms: 7,
+            description: "跨重启".into(),
+        };
+        {
+            let mut database = Database::new(&path)?;
+            database.upsert_service(&item)?;
+            database.upsert_resource(&UpsertResourceRequest {
+                id: "res-persist".into(),
+                kind: "doc".into(),
+                data: serde_json::json!({"n": 42}),
+            })?;
+            database.upsert_user(&sample_user("u1", "alice"), "hash")?;
+        }
+        let reopened = Database::new(&path)?;
+        assert_eq!(service_some(&reopened, "svc-persist")?, item);
+        let resource = resource_some(&reopened, "res-persist")?;
+        assert_eq!(resource.data, serde_json::json!({"n": 42}));
+        assert_eq!(resource.kind, "doc");
+        let (user, hash) = reopened
+            .get_user_by_username("alice")?
+            .ok_or_else(|| StorageError::InvalidData("expected alice".into()))?;
+        assert_eq!(user, sample_user("u1", "alice"));
+        assert_eq!(hash, "hash");
+        assert_eq!(reopened.get_services(None, 50, 0)?.total, 1);
+        Ok(())
+    }
 }
