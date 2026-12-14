@@ -1119,6 +1119,284 @@ mod tests {
         assert_eq!(NoticeKind::Warning.as_str(), "notice-warning");
         assert_eq!(NoticeKind::Error.as_str(), "notice-error");
     }
+
+    // ---- Uncovered rendering branches (NoticeKind x message presence) ----
+
+    fn render_notice_warning_with_message() -> Element {
+        rsx! { Notice { kind: NoticeKind::Warning, title: "容量警告".to_string(), message: Some("剩余 10%".to_string()) } }
+    }
+
+    #[test]
+    fn notice_warning_with_message_renders_detail_in_parens() {
+        let out = rendered(render_notice_warning_with_message);
+        assert_eq!(out.classes, vec!["notice notice-warning", "notice-detail"]);
+        assert_eq!(out.texts, vec!["（剩余 10%）", "容量警告"]);
+    }
+
+    fn render_notice_error_without_message() -> Element {
+        rsx! { Notice { kind: NoticeKind::Error, title: "保存失败".to_string(), message: None } }
+    }
+
+    #[test]
+    fn notice_error_without_message_omits_detail_span() {
+        let out = rendered(render_notice_error_without_message);
+        assert_eq!(out.classes, vec!["notice notice-error"]);
+        assert_eq!(out.texts, vec!["保存失败"]);
+    }
+
+    #[test]
+    fn notice_error_with_message_exact_classes_and_texts() {
+        // Exact counterpart to the warning-with-message case: pins the
+        // rendered strings, not just presence of tokens.
+        let out = rendered(render_notice_error_with_message);
+        assert_eq!(out.classes, vec!["notice notice-error", "notice-detail"]);
+        assert_eq!(out.texts, vec!["（网络中断）", "保存失败"]);
+    }
+
+    #[test]
+    fn notice_warning_without_message_exact_classes_and_texts() {
+        let out = rendered(render_notice_warning_without_message);
+        assert_eq!(out.classes, vec!["notice notice-warning"]);
+        assert_eq!(out.texts, vec!["注意"]);
+    }
+
+    // ---- Exact rendered forms of Empty / Shell / FormShell ----
+
+    #[test]
+    fn empty_renders_exact_class_and_text() {
+        let out = rendered(render_empty);
+        assert_eq!(out.classes, vec!["empty"]);
+        assert_eq!(out.texts, vec!["暂无服务"]);
+    }
+
+    fn render_shell_minimal() -> Element {
+        rsx! {
+            Shell {
+                title: "Tit".to_string(),
+                subtitle: rsx! { p { class: "app-subtitle", "Sub" } },
+                nav: rsx! { a { class: "nav-link", href: "/a", "A" } },
+                h2 { "Body" }
+            }
+        }
+    }
+
+    #[test]
+    fn shell_inactive_nav_has_no_active_class_exact_sequence() {
+        // Transition complement to shell_renders_header_nav_and_children:
+        // an inactive nav link must not gain `active`. Also pins full
+        // class sequence for the minimal shell shape.
+        let out = rendered(render_shell_minimal);
+        assert_eq!(
+            out.classes,
+            vec![
+                "app-shell",
+                "app-header",
+                "app-nav",
+                "nav-link",
+                "app-subtitle"
+            ]
+        );
+        assert_eq!(class_count(&out, "active"), 0, "classes={:?}", out.classes);
+        // texts[0] is the rendered <style> body (Collector collapses its
+        // whitespace when collecting template text); pin the rest exactly.
+        let rendered_texts: Vec<&str> = out.texts[1..].iter().map(String::as_str).collect();
+        assert_eq!(rendered_texts, vec!["Body", "A", "Sub", "Tit"]);
+    }
+
+    fn render_form_shell_direct() -> Element {
+        rsx! { FormShell { title: "T".to_string(), subtitle: "S".to_string(), p { "kid" } } }
+    }
+
+    #[test]
+    fn form_shell_direct_exact_classes_and_texts() {
+        // LoginScreen is tested delegating to FormShell; pin FormShell
+        // itself so a refactor splitting them cannot silently drift.
+        let out = rendered(render_form_shell_direct);
+        assert_eq!(
+            out.classes,
+            vec!["login-shell", "login-card", "login-title", "login-subtitle"]
+        );
+        // texts[0] is the <style> body; pin the remaining texts exactly.
+        let rendered_texts: Vec<&str> = out.texts[1..].iter().map(String::as_str).collect();
+        assert_eq!(rendered_texts, vec!["kid", "S", "T"]);
+    }
+
+    #[test]
+    fn login_screen_exact_classes_and_texts() {
+        let out = rendered(render_login_screen);
+        assert_eq!(
+            out.classes,
+            vec!["login-shell", "login-card", "login-title", "login-subtitle"]
+        );
+        // texts[0] is the <style> body; pin the remaining texts exactly.
+        let rendered_texts: Vec<&str> = out.texts[1..].iter().map(String::as_str).collect();
+        assert_eq!(rendered_texts, vec!["表单区", "欢迎回来", "登录"]);
+    }
+
+    // ---- Badge classes: every variant produced by ui-components badges ----
+    // These pin the contract between shared-types `as_str()` output and
+    // BASE_CSS rules consumed at runtime, including the round19
+    // `in_progress` (underscore) vs `badge-in-progress` regression.
+
+    #[test]
+    fn base_css_defines_all_ticket_status_badge_classes_exact() {
+        use shared_types::TicketStatus;
+        let cases = [
+            (TicketStatus::Open, "open"),
+            (TicketStatus::InProgress, "in_progress"),
+            (TicketStatus::Resolved, "resolved"),
+            (TicketStatus::Closed, "closed"),
+        ];
+        for (status, text) in cases {
+            assert_eq!(status.as_str(), text);
+            let class = format!("badge-{text}");
+            assert!(
+                BASE_CSS.contains(&format!(".{class} "))
+                    || BASE_CSS.contains(&format!(".{class},"))
+                    || BASE_CSS.contains(&format!(".{class} {{"))
+                    || BASE_CSS.contains(&format!(".{class}, ."))
+                    || BASE_CSS.contains(&format!(".{class} {{")),
+                "BASE_CSS 缺少 .{class} 规则（status={status:?}）"
+            );
+        }
+        // Round19 regression pinpoint: the underscore form is what
+        // TicketStatusBadge emits; the hyphen form must also be styled
+        // (shared rule) so neither spelling is unstyled.
+        assert!(BASE_CSS.contains(".badge-in_progress"));
+        assert!(BASE_CSS.contains(".badge-in-progress"));
+        assert!(
+            BASE_CSS.contains(".badge-in-progress, .badge-in_progress {"),
+            "in-progress 变体应在同一条规则中与 in_progress 并列"
+        );
+    }
+
+    #[test]
+    fn base_css_defines_all_service_status_badge_classes_exact() {
+        use shared_types::ServiceStatus;
+        for (status, text) in [
+            (ServiceStatus::Healthy, "healthy"),
+            (ServiceStatus::Degraded, "degraded"),
+            (ServiceStatus::Down, "down"),
+            (ServiceStatus::Unknown, "unknown"),
+        ] {
+            assert_eq!(status.as_str(), text);
+            assert_eq!(status.to_string(), text);
+            let class = format!("badge-{text}");
+            assert!(
+                BASE_CSS.contains(&format!(".{class} {{")),
+                "BASE_CSS 缺少 .{class} 规则（status={status:?}）"
+            );
+        }
+    }
+
+    #[test]
+    fn base_css_defines_all_role_badge_classes_exact() {
+        use shared_types::Role;
+        for (role, text) in [
+            (Role::Viewer, "viewer"),
+            (Role::Operator, "operator"),
+            (Role::Admin, "admin"),
+        ] {
+            assert_eq!(role.as_str(), text);
+            let class = format!("badge-role-{text}");
+            assert!(
+                BASE_CSS.contains(&format!(".{class} {{")),
+                "BASE_CSS 缺少 .{class} 规则（role={role:?}）"
+            );
+        }
+    }
+
+    #[test]
+    fn base_css_defines_badge_base_rule_exact() {
+        assert!(
+            BASE_CSS.contains(".badge {"),
+            "缺少 .badge 基类规则，徽章修饰类无法共享布局"
+        );
+    }
+
+    fn render_ticket_badge_in_progress() -> Element {
+        rsx! { ui_components::TicketStatusBadge { status: shared_types::TicketStatus::InProgress } }
+    }
+
+    #[test]
+    fn ticket_status_badge_in_progress_renders_underscore_class_exact() {
+        // End-to-end version of the round19 regression: the component
+        // must emit `badge badge-in_progress` (underscore), and
+        // BASE_CSS must style that exact class (checked above too).
+        let out = rendered(render_ticket_badge_in_progress);
+        assert_eq!(out.classes, vec!["badge badge-in_progress"]);
+        assert_eq!(out.texts, vec!["in_progress"]);
+    }
+
+    fn render_status_badge_healthy() -> Element {
+        rsx! { ui_components::StatusBadge { status: shared_types::ServiceStatus::Healthy } }
+    }
+
+    #[test]
+    fn status_badge_healthy_renders_exact_class_and_label() {
+        let out = rendered(render_status_badge_healthy);
+        assert_eq!(out.classes, vec!["badge badge-healthy"]);
+        assert_eq!(out.texts, vec!["healthy"]);
+    }
+
+    fn render_role_badge_admin() -> Element {
+        rsx! { RoleBadge { role: shared_types::Role::Admin } }
+    }
+
+    #[test]
+    fn role_badge_admin_renders_exact_class_and_label() {
+        // RoleBadge is re-exported by app-shell (`pub use`), so render
+        // through the re-export to pin that seam as well.
+        let out = rendered(render_role_badge_admin);
+        assert_eq!(out.classes, vec!["badge badge-role-admin"]);
+        assert_eq!(out.texts, vec!["admin"]);
+    }
+
+    // ---- Guard strings: emitted classes must all have CSS rules ----
+
+    #[test]
+    fn notice_classes_have_matching_css_rules_exact() {
+        // Every class Notice can emit (base + kind + detail) is styled.
+        // Exact rule text pins styling presence beyond mere `.name`-
+        // contains (which a comment could satisfy).
+        assert!(BASE_CSS.contains(".notice {"));
+        assert!(BASE_CSS.contains(".notice-error {"));
+        assert!(BASE_CSS.contains(".notice-warning {"));
+        assert!(BASE_CSS.contains(".notice-detail {"));
+        assert!(BASE_CSS.contains(".notice-info {"));
+        assert!(BASE_CSS.contains(".notice-message {"));
+        // Warning must carry a warning border, not just exist.
+        let warning_rule = BASE_CSS
+            .split(".notice-warning {")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .expect(".notice-warning rule must close");
+        assert!(
+            warning_rule.contains("var(--warning)"),
+            "notice-warning 规则应使用 warning 边框, got: {warning_rule}"
+        );
+        let error_rule = BASE_CSS
+            .split(".notice-error {")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .expect(".notice-error rule must close");
+        assert!(
+            error_rule.contains("var(--dark-error)"),
+            "notice-error 规则应使用 error 边框, got: {error_rule}"
+        );
+        assert_ne!(warning_rule, error_rule);
+    }
+
+    #[test]
+    fn nav_and_empty_css_rules_are_exact_not_prefix_only() {
+        // `.nav-link.active` must be a real compound rule; a bare
+        // `.nav-link` occurrence elsewhere must not satisfy this.
+        assert!(BASE_CSS.contains(".nav-link.active {"));
+        assert!(BASE_CSS.contains(".nav-link:hover {"));
+        assert!(BASE_CSS.contains(".empty {"));
+        assert!(BASE_CSS.contains(".app-shell {"));
+        assert!(BASE_CSS.contains(".app-nav {"));
+    }
 }
 
 /// 无业务语义的表单布局包装：登录页等表单类页面复用它以获得统一的暗色外观。
