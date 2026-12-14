@@ -1164,4 +1164,580 @@ mod tests {
         assert!(out.ends_with("..."));
         assert_eq!(truncate("abc", 3), "abc");
     }
+
+    fn json_string<T: Serialize>(value: &T) -> Option<String> {
+        serde_json::to_string(value).ok()
+    }
+
+    #[test]
+    fn status_error_envelope_edge_shapes_exact() {
+        // Extra fields are ignored by serde: envelope still wins.
+        assert_eq!(
+            status_error(
+                401,
+                r#"{"error":{"code":"unauthorized","message":"no","trace_id":"t-1"},"extra":1}"#
+            ),
+            ApiError::Status {
+                status: 401,
+                code: Some("unauthorized".into()),
+                message: "no".into(),
+            }
+        );
+        // Empty code/message in a well-formed envelope are preserved verbatim.
+        assert_eq!(
+            status_error(400, r#"{"error":{"code":"","message":""}}"#),
+            ApiError::Status {
+                status: 400,
+                code: Some(String::new()),
+                message: String::new(),
+            }
+        );
+        // Wrong-typed / null envelope fields fail parsing -> raw-body fallback.
+        for body in [
+            r#"{"error":{"code":401,"message":"no"}}"#,
+            r#"{"error":{"code":null,"message":"no"}}"#,
+            r#"{"error":null}"#,
+            r#"{"error":"boom"}"#,
+            "[]",
+            "null",
+            "{not json",
+        ] {
+            assert_eq!(
+                status_error(401, body),
+                ApiError::Status {
+                    status: 401,
+                    code: Some("unauthorized".into()),
+                    message: body.into(),
+                },
+                "body={body}"
+            );
+        }
+    }
+
+    #[test]
+    fn status_error_unmapped_codes_and_truncate_boundaries_exact() {
+        for (status, text) in [
+            (301, "HTTP 301"),
+            (418, "HTTP 418"),
+            (422, "HTTP 422"),
+            (504, "HTTP 504 Gateway Timeout"),
+            (503, "HTTP 503 Service Unavailable"),
+            (429, "HTTP 429 Too Many Requests"),
+        ] {
+            assert_eq!(
+                status_error(status, "  "),
+                ApiError::Status {
+                    status,
+                    code: Some("http_error".into()),
+                    message: text.into(),
+                }
+            );
+        }
+        // Exactly at the limit: no ellipsis. One char over: limit + "...".
+        assert_eq!(truncate(&"a".repeat(200), 200), "a".repeat(200));
+        assert_eq!(
+            truncate(&"a".repeat(201), 200),
+            format!("{}...", "a".repeat(200))
+        );
+        assert_eq!(truncate("", 200), "");
+        // Non-envelope body is trimmed before use.
+        assert_eq!(
+            status_error(500, "  oops  "),
+            ApiError::Status {
+                status: 500,
+                code: Some("internal_error".into()),
+                message: "oops".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn error_display_and_classification_all_variants_exact() {
+        assert_eq!(
+            ApiError::Status {
+                status: 503,
+                code: None,
+                message: "down".into()
+            }
+            .to_string(),
+            "server returned HTTP 503 (None): down"
+        );
+        assert_eq!(
+            ApiError::Transport(String::new()).to_string(),
+            "connection failed: "
+        );
+        assert_eq!(
+            ApiError::Timeout(String::new()).to_string(),
+            "request timed out: "
+        );
+        assert_eq!(
+            ApiError::Decode(String::new()).to_string(),
+            "invalid response: "
+        );
+        // Non-Status variants: no status-specific predicates fire.
+        for err in [
+            ApiError::Transport("x".into()),
+            ApiError::Timeout("x".into()),
+            ApiError::Decode("x".into()),
+        ] {
+            assert_eq!(err.status_code(), None);
+            assert!(!err.is_unauthorized());
+            assert!(!err.is_forbidden());
+            assert!(!err.is_bad_request());
+            assert!(!err.is_not_found());
+            assert!(!err.is_method_not_allowed());
+            assert!(!err.is_conflict());
+            assert!(!err.is_redirect());
+            assert!(!err.is_server_error());
+        }
+        assert!(!ApiError::Decode("x".into()).is_connect_failure());
+        assert!(!ApiError::Decode("x".into()).is_transport());
+        assert!(!ApiError::Decode("x".into()).is_timeout());
+        assert!(ApiError::Transport("x".into()).is_connect_failure());
+        assert!(ApiError::Timeout("x".into()).is_connect_failure());
+        assert!(!status_error_of(503).is_connect_failure());
+    }
+
+    #[test]
+    fn config_and_endpoint_edge_cases_exact() {
+        assert_eq!(ApiConfig::new("/").base_url(), DEFAULT_API_BASE_URL);
+        assert_eq!(ApiConfig::new("//").base_url(), DEFAULT_API_BASE_URL);
+        assert_eq!(
+            ApiConfig::new("\t http://h:9/v1/ \n").base_url(),
+            "http://h:9/v1"
+        );
+        let config = ApiConfig::new("http://h:9/v1/");
+        assert_eq!(config.endpoint("api/x"), "http://h:9/v1/api/x");
+        // Internal double slashes in the path are preserved (only leading ones strip).
+        assert_eq!(
+            config.endpoint("api//services"),
+            "http://h:9/v1/api//services"
+        );
+        // Whitespace-only path is not empty before joining: pin current shape.
+        assert_eq!(config.endpoint(" "), "http://h:9/v1/ ");
+        // Nested path and fragment-like suffix pass through untouched.
+        assert_eq!(
+            config.endpoint("a/b?x=1#frag"),
+            "http://h:9/v1/a/b?x=1#frag"
+        );
+    }
+
+    #[test]
+    fn with_token_replaces_clears_and_preserves_inner_content() {
+        let client = HttpApiClient::new(ApiConfig::new("http://example.com"));
+        let client = client.with_token("first");
+        assert_eq!(client.token(), Some("first"));
+        let client = client.with_token(" second token ");
+        assert_eq!(client.token(), Some("second token"));
+        // Empty/whitespace token clears a previously set token.
+        let client = client.with_token("   ");
+        assert_eq!(client.token(), None);
+        let client = client.with_token("\ttok\n");
+        assert_eq!(client.token(), Some("tok"));
+    }
+
+    #[test]
+    fn authorize_header_exact_and_absent_without_token() {
+        let plain = HttpApiClient::new(ApiConfig::new("http://example.com"));
+        let built = plain
+            .authorize(plain.http.get(plain.config.endpoint("api/auth/me")))
+            .build();
+        match built {
+            Ok(request) => {
+                assert_eq!(request.method(), reqwest::Method::GET);
+                assert_eq!(request.url().as_str(), "http://example.com/api/auth/me");
+                assert!(!request
+                    .headers()
+                    .contains_key(reqwest::header::AUTHORIZATION));
+            }
+            Err(error) => panic!("build failed: {error}"),
+        }
+        let authed = plain.with_token("tok-9");
+        let built = authed
+            .authorize(authed.http.get(authed.config.endpoint("api/auth/me")))
+            .build();
+        match built {
+            Ok(request) => {
+                let header = request.headers().get(reqwest::header::AUTHORIZATION);
+                match header.map(|v| v.to_str()) {
+                    Some(Ok(value)) => assert_eq!(value, "Bearer tok-9"),
+                    other => panic!("authorization header: {other:?}"),
+                }
+                assert_eq!(
+                    request
+                        .headers()
+                        .get_all(reqwest::header::AUTHORIZATION)
+                        .iter()
+                        .count(),
+                    1
+                );
+            }
+            Err(error) => panic!("build failed: {error}"),
+        }
+    }
+
+    #[test]
+    fn request_serialization_shapes_exact() {
+        assert_eq!(
+            json_string(&LoginRequest {
+                username: "alice".into(),
+                password: "secret".into()
+            })
+            .as_deref(),
+            Some(r#"{"username":"alice","password":"secret"}"#)
+        );
+        assert_eq!(
+            json_string(&LoginRequest {
+                username: String::new(),
+                password: String::new()
+            })
+            .as_deref(),
+            Some(r#"{"username":"","password":""}"#)
+        );
+        assert_eq!(
+            json_string(&CreateUserRequest {
+                username: "bob".into(),
+                password: "pw".into(),
+                role: shared_types::Role::Admin,
+            })
+            .as_deref(),
+            Some(r#"{"username":"bob","password":"pw","role":"admin"}"#)
+        );
+        assert_eq!(
+            json_string(&CreateTicketRequest {
+                service_id: "svc-1".into(),
+                payload: "help".into()
+            })
+            .as_deref(),
+            Some(r#"{"service_id":"svc-1","payload":"help"}"#)
+        );
+        for (status, expected) in [
+            (TicketStatus::Open, r#"{"status":"open"}"#),
+            (TicketStatus::InProgress, r#"{"status":"in_progress"}"#),
+            (TicketStatus::Resolved, r#"{"status":"resolved"}"#),
+            (TicketStatus::Closed, r#"{"status":"closed"}"#),
+        ] {
+            assert_eq!(
+                json_string(&UpdateTicketStatusRequest { status }).as_deref(),
+                Some(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn response_deserialization_malformed_and_lenient_shapes() {
+        // Malformed / empty / wrong-shape payloads are decode errors, not defaults.
+        for body in [
+            "",
+            "null",
+            "[]",
+            "{not json",
+            r#"{"items":null,"total":0,"limit":1,"offset":0}"#,
+            r#"{"items":[],"total":"0","limit":1,"offset":0}"#,
+            r#"{"items":[],"total":0,"limit":1}"#, // missing offset
+            r#"{"items":[{"id":"s"}],"total":1,"limit":1,"offset":0}"#, // incomplete item
+        ] {
+            assert!(
+                serde_json::from_str::<Page<ServiceItem>>(body).is_err(),
+                "body={body}"
+            );
+        }
+        assert!(serde_json::from_str::<LoginResponse>(
+            r#"{"token":"t","user":{"id":"1","username":"a","role":"viewer","created_at":"c"}}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<User>(
+            r#"{"id":"1","username":"a","role":"bogus","created_at":"c"}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<User>(
+            r#"{"id":"1","username":"a","role":"Admin","created_at":"c"}"#
+        )
+        .is_err());
+        // Unknown extra fields are tolerated; exact value is preserved.
+        match serde_json::from_str::<Page<ServiceItem>>(
+            r#"{"items":[],"total":0,"limit":50,"offset":0,"unknown":[1,2]}"#,
+        ) {
+            Ok(page) => assert_eq!(
+                page,
+                Page {
+                    items: vec![],
+                    total: 0,
+                    limit: 50,
+                    offset: 0
+                }
+            ),
+            Err(error) => panic!("parse failed: {error}"),
+        }
+        match serde_json::from_str::<User>(
+            r#"{"id":"1","username":"a","role":"operator","created_at":"c","extra":true}"#,
+        ) {
+            Ok(user) => assert_eq!(
+                user,
+                User {
+                    id: "1".into(),
+                    username: "a".into(),
+                    role: shared_types::Role::Operator,
+                    created_at: "c".into()
+                }
+            ),
+            Err(error) => panic!("parse failed: {error}"),
+        }
+    }
+
+    async fn serve_once(
+        response: &'static str,
+    ) -> Option<(u16, tokio::sync::oneshot::Receiver<String>)> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
+            Ok(listener) => listener,
+            Err(_) => return None,
+        };
+        let port = listener.local_addr().ok()?.port();
+        let (sender, receiver) = tokio::sync::oneshot::channel::<String>();
+        tokio::spawn(async move {
+            let accepted = listener.accept().await;
+            let (mut socket, _) = match accepted {
+                Ok(pair) => pair,
+                Err(_) => return,
+            };
+            let mut raw: Vec<u8> = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match socket.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(count) => {
+                        raw.extend_from_slice(&chunk[..count]);
+                        let text = String::from_utf8_lossy(&raw).into_owned();
+                        if let Some(header_end) = text.find("\r\n\r\n") {
+                            let content_length = text
+                                .to_ascii_lowercase()
+                                .split("content-length:")
+                                .nth(1)
+                                .and_then(|rest| rest.trim_start().split("\r\n").next())
+                                .and_then(|num| num.trim().parse::<usize>().ok())
+                                .unwrap_or(0);
+                            if raw.len() >= header_end + 4 + content_length {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = sender.send(String::from_utf8_lossy(&raw).into_owned());
+            let _ = socket.write_all(response.as_bytes()).await;
+            let _ = socket.flush().await;
+        });
+        Some((port, receiver))
+    }
+
+    async fn captured_request(receiver: tokio::sync::oneshot::Receiver<String>) -> Option<String> {
+        match tokio::time::timeout(Duration::from_secs(5), receiver).await {
+            Ok(Ok(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn login_wire_shape_and_response_exact() {
+        let response = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 151\r\nconnection: close\r\n\r\n{\"token\":\"tok-1\",\"user\":{\"id\":\"u-1\",\"username\":\"alice\",\"role\":\"admin\",\"created_at\":\"2026-01-01T00:00:00.000Z\"},\"expires_at\":\"2026-01-02T00:00:00.000Z\"}";
+        // Content-Length above is only a hint for the capture loop; reqwest reads to close.
+        match serve_once(response).await {
+            Some((port, receiver)) => {
+                let client = HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")));
+                let result = client
+                    .login(&LoginRequest {
+                        username: "alice".into(),
+                        password: "secret".into(),
+                    })
+                    .await;
+                match result {
+                    Ok(login) => {
+                        assert_eq!(login.token, "tok-1");
+                        assert_eq!(login.user.username, "alice");
+                        assert_eq!(login.user.role, shared_types::Role::Admin);
+                        assert_eq!(login.expires_at, "2026-01-02T00:00:00.000Z");
+                    }
+                    Err(error) => panic!("login failed: {error:?}"),
+                }
+                match captured_request(receiver).await {
+                    Some(raw) => {
+                        assert!(
+                            raw.starts_with("POST /api/auth/login HTTP/1.1"),
+                            "raw={raw}"
+                        );
+                        assert!(
+                            !raw.to_ascii_lowercase().contains("authorization:"),
+                            "raw={raw}"
+                        );
+                        assert!(
+                            raw.ends_with(r#"{"username":"alice","password":"secret"}"#),
+                            "raw={raw}"
+                        );
+                    }
+                    None => panic!("server captured no request"),
+                }
+            }
+            None => panic!("server bind failed"),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn me_sends_bearer_and_maps_401_envelope_exactly() {
+        let response = "HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n{\"error\":{\"code\":\"unauthorized\",\"message\":\"bad token\"}}";
+        match serve_once(response).await {
+            Some((port, receiver)) => {
+                let client = HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")))
+                    .with_token("tok-9");
+                let result = client.me().await;
+                match result {
+                    Err(error) => assert_eq!(
+                        error,
+                        ApiError::Status {
+                            status: 401,
+                            code: Some("unauthorized".into()),
+                            message: "bad token".into()
+                        }
+                    ),
+                    Ok(_) => panic!("expected 401 error"),
+                }
+                match captured_request(receiver).await {
+                    Some(raw) => {
+                        assert!(raw.starts_with("GET /api/auth/me HTTP/1.1"), "raw={raw}");
+                        assert!(
+                            raw.to_ascii_lowercase()
+                                .contains("authorization: bearer tok-9\r\n"),
+                            "raw={raw}"
+                        );
+                    }
+                    None => panic!("server captured no request"),
+                }
+            }
+            None => panic!("server bind failed"),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn malformed_and_empty_success_bodies_map_to_decode() {
+        for body in ["not json", "", "null", "{}"] {
+            let owned = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            // Leak is test-only and bounded (4 tiny responses); keeps serve_once &'static.
+            let response: &'static str = Box::leak(owned.into_boxed_str());
+            match serve_once(response).await {
+                Some((port, _receiver)) => {
+                    let client =
+                        HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")));
+                    match client.list_services(None, 1, 0).await {
+                        Err(error) => {
+                            assert!(
+                                matches!(error, ApiError::Decode(_)),
+                                "body={body:?} error={error:?}"
+                            );
+                            assert_eq!(error.status_code(), None);
+                            assert!(!error.is_connect_failure());
+                            assert!(error.to_string().starts_with("invalid response: "));
+                        }
+                        Ok(_) => panic!("expected Decode for body={body:?}"),
+                    }
+                }
+                None => panic!("server bind failed"),
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn create_user_non_201_maps_to_status_with_none_code() {
+        let response = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n{\"id\":\"u-2\",\"username\":\"bob\",\"role\":\"viewer\",\"created_at\":\"2026-01-01T00:00:00.000Z\"}";
+        match serve_once(response).await {
+            Some((port, receiver)) => {
+                let client = HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")))
+                    .with_token("adm");
+                let request = CreateUserRequest {
+                    username: "bob".into(),
+                    password: "pw".into(),
+                    role: shared_types::Role::Viewer,
+                };
+                match client.create_user(&request).await {
+                    Err(error) => assert_eq!(
+                        error,
+                        ApiError::Status {
+                            status: 200,
+                            code: None,
+                            message: "expected 201 Created, got 200 OK".into()
+                        }
+                    ),
+                    Ok(_) => panic!("expected non-201 Status error"),
+                }
+                match captured_request(receiver).await {
+                    Some(raw) => assert!(
+                        raw.ends_with(r#"{"username":"bob","password":"pw","role":"viewer"}"#),
+                        "raw={raw}"
+                    ),
+                    None => panic!("server captured no request"),
+                }
+            }
+            None => panic!("server bind failed"),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn delete_user_204_ok_and_id_percent_encoded() {
+        let response = "HTTP/1.1 204 No Content\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        match serve_once(response).await {
+            Some((port, receiver)) => {
+                let client = HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")))
+                    .with_token("adm");
+                match client.delete_user("a/b c").await {
+                    Ok(()) => {}
+                    Err(error) => panic!("delete failed: {error:?}"),
+                }
+                match captured_request(receiver).await {
+                    Some(raw) => {
+                        assert!(
+                            raw.starts_with("DELETE /api/users/a%2Fb%20c HTTP/1.1"),
+                            "raw={raw}"
+                        );
+                        assert!(
+                            raw.to_ascii_lowercase()
+                                .contains("authorization: bearer adm\r\n"),
+                            "raw={raw}"
+                        );
+                    }
+                    None => panic!("server captured no request"),
+                }
+            }
+            None => panic!("server bind failed"),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn sync_count_wire_shape_and_bare_number_response() {
+        let response = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 1\r\nconnection: close\r\n\r\n7";
+        match serve_once(response).await {
+            Some((port, receiver)) => {
+                let client = HttpApiClient::new(ApiConfig::new(format!("http://127.0.0.1:{port}")));
+                match client.sync_count(3).await {
+                    Ok(count) => assert_eq!(count, 7),
+                    Err(error) => panic!("sync_count failed: {error:?}"),
+                }
+                match captured_request(receiver).await {
+                    Some(raw) => {
+                        assert!(
+                            raw.starts_with("POST /api/workspace/sync HTTP/1.1"),
+                            "raw={raw}"
+                        );
+                        assert!(raw.ends_with(r#"{"instances":3}"#), "raw={raw}");
+                    }
+                    None => panic!("server captured no request"),
+                }
+            }
+            None => panic!("server bind failed"),
+        }
+    }
 }
