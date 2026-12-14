@@ -1428,4 +1428,662 @@ mod tests {
             other => panic!("expected Validation, got {other:?}"),
         }
     }
+
+    // ---- round-r24: empty/zero/max, ordering/tie-breaking, exact messages ----
+
+    fn assert_validation_msg<T: std::fmt::Debug>(result: Result<T, EngineError>, expected: &str) {
+        match result {
+            Err(EngineError::Validation(message)) => assert_eq!(message, expected),
+            Err(other) => panic!("expected Validation({expected:?}), got {other:?}"),
+            Ok(value) => panic!("expected Validation({expected:?}), got Ok({value:?})"),
+        }
+    }
+
+    fn assert_not_found_msg<T: std::fmt::Debug>(result: Result<T, EngineError>, expected: &str) {
+        match result {
+            Err(EngineError::NotFound(message)) => assert_eq!(message, expected),
+            Err(other) => panic!("expected NotFound({expected:?}), got {other:?}"),
+            Ok(value) => panic!("expected NotFound({expected:?}), got Ok({value:?})"),
+        }
+    }
+
+    fn assert_unauthorized_msg<T: std::fmt::Debug>(result: Result<T, EngineError>, expected: &str) {
+        match result {
+            Err(EngineError::Unauthorized(message)) => assert_eq!(message, expected),
+            Err(other) => panic!("expected Unauthorized({expected:?}), got {other:?}"),
+            Ok(value) => panic!("expected Unauthorized({expected:?}), got Ok({value:?})"),
+        }
+    }
+
+    fn empty_engine() -> Result<CoreEngine, EngineError> {
+        CoreEngine::new(":memory:")
+    }
+
+    fn register_sample(engine: &mut CoreEngine, id: &str) -> Result<ServiceItem, EngineError> {
+        let item = sample(id);
+        engine.register_service(&item)?;
+        Ok(item)
+    }
+
+    #[test]
+    fn pagination_u32_max_limit_rejected_and_offset_passthrough_on_empty() -> Result<(), EngineError>
+    {
+        assert_validation_msg(
+            pagination(Some(u32::MAX), None),
+            "limit must be between 1 and 100",
+        );
+        assert_validation_msg(
+            pagination(Some(MAX_PAGE_LIMIT + 1), Some(5)),
+            "limit must be between 1 and 100",
+        );
+        assert_eq!(pagination(Some(1), Some(u32::MAX))?, (1, u32::MAX));
+        assert_eq!(pagination(Some(MAX_PAGE_LIMIT), Some(0))?, (100, 0));
+
+        let engine = empty_engine()?;
+        let services = engine.get_services(None, Some(1), Some(u32::MAX))?;
+        assert_eq!(services.total, 0);
+        assert_eq!(services.items.len(), 0);
+        assert_eq!(services.limit, 1);
+        assert_eq!(services.offset, u32::MAX);
+        let users = engine.list_users(Some(MAX_PAGE_LIMIT), Some(u32::MAX))?;
+        assert_eq!(users.total, 0);
+        assert_eq!(users.items.len(), 0);
+        assert_eq!(users.limit, 100);
+        assert_eq!(users.offset, u32::MAX);
+        let resources = engine.list_resources(None, Some(1), Some(u32::MAX))?;
+        assert_eq!(resources.total, 0);
+        assert_eq!(resources.offset, u32::MAX);
+        let tickets = engine.list_tickets(None, None, Some(1), Some(u32::MAX))?;
+        assert_eq!(tickets.total, 0);
+        assert_eq!(tickets.items.len(), 0);
+        assert_eq!(tickets.limit, 1);
+        assert_eq!(tickets.offset, u32::MAX);
+        Ok(())
+    }
+
+    #[test]
+    fn empty_and_whitespace_lookups_exact_not_found_and_validation() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        assert_not_found_msg(engine.get_service(""), "service not found: ");
+        assert_not_found_msg(engine.get_ticket(""), "ticket not found: ");
+        assert_not_found_msg(engine.get_resource(""), "resource not found: ");
+        assert_not_found_msg(engine.delete_user(""), "user not found: ");
+        assert_not_found_msg(engine.delete_resource(""), "resource not found: ");
+        // Display for Validation is prefixed; NotFound Display is the raw message.
+        assert_eq!(
+            engine.get_service("").err().map(|e| e.to_string()),
+            Some("service not found: ".to_string())
+        );
+        // Whitespace-only service_id is a validation error before any existence check.
+        assert_validation_msg(
+            engine.create_ticket(&CreateTicketRequest {
+                service_id: "   ".into(),
+                payload: "x".into(),
+            }),
+            "service_id must not be empty",
+        );
+        // A padded but non-blank id is looked up verbatim (not trimmed).
+        assert_not_found_msg(
+            engine.create_ticket(&ticket_request(" missing ")),
+            "service not found:  missing ",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn service_text_boundaries_all_fields_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        // id: 64 ok, 65 rejected.
+        let id_ok = sample(&"i".repeat(64));
+        assert!(engine.register_service(&id_ok)?);
+        let mut over = sample(&"i".repeat(65));
+        assert_validation_msg(
+            engine.register_service(&over),
+            "id must be at most 64 characters",
+        );
+        // category: 60 ok, 61 rejected.
+        let mut cat_ok = sample("svc-cat-ok");
+        cat_ok.category = "c".repeat(60);
+        assert!(engine.register_service(&cat_ok)?);
+        over = sample("svc-cat-over");
+        over.category = "c".repeat(61);
+        assert_validation_msg(
+            engine.register_service(&over),
+            "category must be at most 60 characters",
+        );
+        // description: 2048 ok, 2049 rejected.
+        let mut desc_ok = sample("svc-desc-ok");
+        desc_ok.description = "d".repeat(2048);
+        assert!(engine.register_service(&desc_ok)?);
+        over = sample("svc-desc-over");
+        over.description = "d".repeat(2049);
+        assert_validation_msg(
+            engine.register_service(&over),
+            "description must be at most 2048 characters",
+        );
+        // Whitespace-only in each text field.
+        for (field, mutate) in [
+            ("id", 0usize),
+            ("name", 1),
+            ("category", 2),
+            ("description", 3),
+        ] {
+            let mut item = sample("svc-blank");
+            match mutate {
+                0 => item.id = "  ".into(),
+                1 => item.name = "\t".into(),
+                2 => item.category = " ".into(),
+                _ => item.description = "  ".into(),
+            }
+            assert_validation_msg(
+                engine.register_service(&item),
+                &format!("{field} must not be empty"),
+            );
+        }
+        // platform element: 32 ok, 33 rejected; whitespace-only rejected.
+        let mut plat_ok = sample("svc-plat-ok");
+        plat_ok.platforms = vec!["p".repeat(32)];
+        assert!(engine.register_service(&plat_ok)?);
+        let mut plat_over = sample("svc-plat-over");
+        plat_over.platforms = vec!["p".repeat(33)];
+        assert_validation_msg(
+            engine.register_service(&plat_over),
+            "platform must be at most 32 characters",
+        );
+        let mut plat_blank = sample("svc-plat-blank");
+        plat_blank.platforms = vec!["  ".into()];
+        assert_validation_msg(
+            engine.register_service(&plat_blank),
+            "platform must not be empty",
+        );
+        // Duplicate message carries the second element verbatim, spaces included.
+        let mut dup = sample("svc-plat-dup2");
+        dup.platforms = vec!["Web".into(), " web ".into()];
+        assert_validation_msg(engine.register_service(&dup), "duplicate platform:  web ");
+        // latency_ms = 0 is accepted and read back exactly.
+        let mut zero = sample("svc-latency-zero");
+        zero.latency_ms = 0;
+        assert!(engine.register_service(&zero)?);
+        assert_eq!(engine.get_service("svc-latency-zero")?.latency_ms, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn category_filter_is_exact_case_sensitive() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        let mut upper = sample("svc-upper");
+        upper.category = "Security".into();
+        engine.register_service(&upper)?;
+        let mut lower = sample("svc-lower");
+        lower.category = "security".into();
+        engine.register_service(&lower)?;
+
+        let lower_page = engine.get_services(Some("security"), None, None)?;
+        assert_eq!(lower_page.total, 1);
+        assert_eq!(lower_page.items.len(), 1);
+        assert_eq!(lower_page.items[0].id, "svc-lower");
+        for miss in ["SECURITY", "", "Security ", " Security"] {
+            let page = engine.get_services(Some(miss), None, None)?;
+            assert_eq!(page.total, 0, "category={miss:?}");
+            assert_eq!(page.items.len(), 0, "category={miss:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn services_ordered_by_name_nocase_then_id_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        // Insertion order deliberately scrambled; name ties broken by id ASC string order.
+        for (id, name) in [
+            ("svc-2", "beta"),
+            ("svc-10", "Alpha"),
+            ("svc-3", "Beta"),
+            ("svc-1", "alpha"),
+        ] {
+            let mut item = sample(id);
+            item.name = name.into();
+            engine.register_service(&item)?;
+        }
+        let page = engine.get_services(None, None, None)?;
+        assert_eq!(page.total, 4);
+        let ids: Vec<&str> = page.items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, vec!["svc-1", "svc-10", "svc-2", "svc-3"]);
+        let names: Vec<&str> = page.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, vec!["alpha", "Alpha", "beta", "Beta"]);
+        // Tie-break holds under pagination too.
+        let second = engine.get_services(None, Some(2), Some(2))?;
+        let second_ids: Vec<&str> = second.items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(second_ids, vec!["svc-2", "svc-3"]);
+        Ok(())
+    }
+
+    #[test]
+    fn tickets_order_created_desc_then_ticket_id_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        register_sample(&mut engine, "svc-1")?;
+        let mut created_ids = Vec::new();
+        for _ in 0..3 {
+            created_ids.push(engine.create_ticket(&ticket_request("svc-1"))?.ticket_id);
+        }
+        // Expected order derived from read-back created_at: DESC, ticket_id ASC.
+        let mut expected = Vec::new();
+        for id in &created_ids {
+            expected.push(engine.get_ticket(id)?);
+        }
+        expected.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| a.ticket_id.cmp(&b.ticket_id))
+        });
+        let expected_ids: Vec<String> = expected.iter().map(|t| t.ticket_id.clone()).collect();
+
+        let page = engine.list_tickets(None, None, None, None)?;
+        assert_eq!(page.total, 3);
+        let got: Vec<String> = page.items.iter().map(|t| t.ticket_id.clone()).collect();
+        assert_eq!(got, expected_ids);
+        let first_two = engine.list_tickets(None, None, Some(2), Some(0))?;
+        let got_first: Vec<String> = first_two
+            .items
+            .iter()
+            .map(|t| t.ticket_id.clone())
+            .collect();
+        assert_eq!(got_first, expected_ids[..2].to_vec());
+        assert_eq!(first_two.total, 3);
+        let last = engine.list_tickets(None, None, Some(2), Some(2))?;
+        assert_eq!(last.items.len(), 1);
+        assert_eq!(last.items[0].ticket_id, expected_ids[2]);
+        Ok(())
+    }
+
+    #[test]
+    fn in_progress_and_closed_transition_matrix_exact() -> Result<(), EngineError> {
+        let (mut engine, ticket) = match engine_with_ticket_result() {
+            Ok(pair) => pair,
+            Err(e) => panic!("setup failed: {e:?}"),
+        };
+        let in_progress =
+            engine.update_ticket_status(&ticket.ticket_id, TicketStatus::InProgress)?;
+        assert_eq!(in_progress.status, TicketStatus::InProgress);
+        // Same-status idempotence in a non-initial state.
+        assert_eq!(
+            engine.update_ticket_status(&ticket.ticket_id, TicketStatus::InProgress)?,
+            in_progress
+        );
+        assert_not_found_msg(engine.get_ticket("nope"), "ticket not found: nope");
+        match engine.update_ticket_status(&ticket.ticket_id, TicketStatus::Open) {
+            Err(EngineError::Conflict(m)) => assert_eq!(
+                m,
+                format!(
+                    "cannot transition ticket {} from in_progress to open",
+                    ticket.ticket_id
+                )
+            ),
+            other => panic!("expected Conflict, got {other:?}"),
+        }
+        let closed = engine.update_ticket_status(&ticket.ticket_id, TicketStatus::Closed)?;
+        assert_eq!(closed.status, TicketStatus::Closed);
+        for (target, display) in [
+            (TicketStatus::Resolved, "resolved"),
+            (TicketStatus::Open, "open"),
+            (TicketStatus::InProgress, "in_progress"),
+        ] {
+            match engine.update_ticket_status(&ticket.ticket_id, target) {
+                Err(EngineError::Conflict(m)) => assert_eq!(
+                    m,
+                    format!(
+                        "cannot transition ticket {} from closed to {display}",
+                        ticket.ticket_id
+                    )
+                ),
+                other => panic!("expected Conflict to {display}, got {other:?}"),
+            }
+            assert_eq!(
+                engine.get_ticket(&ticket.ticket_id)?.status,
+                TicketStatus::Closed
+            );
+        }
+        Ok(())
+    }
+
+    fn engine_with_ticket_result() -> Result<(CoreEngine, ServiceTicket), EngineError> {
+        let mut engine = empty_engine()?;
+        register_sample(&mut engine, "svc-1")?;
+        let ticket = engine.create_ticket(&ticket_request("svc-1"))?;
+        Ok((engine, ticket))
+    }
+
+    #[test]
+    fn resource_boundaries_upsert_preserves_created_and_delete_twice_exact(
+    ) -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        // id/kind length boundaries.
+        let ok_req = UpsertResourceRequest {
+            id: "i".repeat(64),
+            kind: "k".repeat(64),
+            data: serde_json::json!(null),
+        };
+        let stored = engine.upsert_resource(&ok_req)?;
+        assert_eq!(stored.id, "i".repeat(64));
+        assert_eq!(stored.kind, "k".repeat(64));
+        assert_eq!(stored.data, serde_json::json!(null));
+        assert_validation_msg(
+            engine.upsert_resource(&UpsertResourceRequest {
+                id: "i".repeat(65),
+                kind: "k".into(),
+                data: serde_json::json!(null),
+            }),
+            "id must be at most 64 characters",
+        );
+        assert_validation_msg(
+            engine.upsert_resource(&UpsertResourceRequest {
+                id: "res-kind-over".into(),
+                kind: "k".repeat(65),
+                data: serde_json::json!(null),
+            }),
+            "kind must be at most 64 characters",
+        );
+        assert_validation_msg(
+            engine.upsert_resource(&UpsertResourceRequest {
+                id: "res-kind-blank".into(),
+                kind: "  ".into(),
+                data: serde_json::json!(null),
+            }),
+            "kind must not be empty",
+        );
+        // Serialized data length: quoted 65534-char string = 65536 chars exactly.
+        let at_limit = UpsertResourceRequest {
+            id: "res-data-ok".into(),
+            kind: "blob".into(),
+            data: serde_json::json!("x".repeat(65_534)),
+        };
+        let stored_data = engine.upsert_resource(&at_limit)?;
+        assert_eq!(stored_data.data, at_limit.data);
+        assert_validation_msg(
+            engine.upsert_resource(&UpsertResourceRequest {
+                id: "res-data-over".into(),
+                kind: "blob".into(),
+                data: serde_json::json!("x".repeat(65_535)),
+            }),
+            "data must be at most 65536 characters",
+        );
+        // Upsert same id: created_at preserved, kind/data replaced, not duplicated.
+        let first = engine.upsert_resource(&UpsertResourceRequest {
+            id: "res-upsert".into(),
+            kind: "article".into(),
+            data: serde_json::json!({"v": 1}),
+        })?;
+        let second = engine.upsert_resource(&UpsertResourceRequest {
+            id: "res-upsert".into(),
+            kind: "note".into(),
+            data: serde_json::json!({"v": 2}),
+        })?;
+        assert_eq!(second.created_at, first.created_at);
+        assert!(
+            second.updated_at >= second.created_at,
+            "updated_at={} created_at={}",
+            second.updated_at,
+            second.created_at
+        );
+        assert_eq!(second.kind, "note");
+        assert_eq!(second.data, serde_json::json!({"v": 2}));
+        assert_eq!(engine.list_resources(Some("article"), None, None)?.total, 0);
+        assert_eq!(engine.list_resources(Some("note"), None, None)?.total, 1);
+        // Delete then delete/get again: exact NotFound each time.
+        engine.delete_resource("res-upsert")?;
+        assert_not_found_msg(
+            engine.delete_resource("res-upsert"),
+            "resource not found: res-upsert",
+        );
+        assert_not_found_msg(
+            engine.get_resource("res-upsert"),
+            "resource not found: res-upsert",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resources_order_updated_desc_then_id_tiebreak_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        for id in ["res-z", "res-a"] {
+            engine.upsert_resource(&UpsertResourceRequest {
+                id: id.into(),
+                kind: "k".into(),
+                data: serde_json::json!(null),
+            })?;
+        }
+        // res-a is newest; on an updated_at tie the id ASC tie-break also puts res-a first.
+        let page = engine.list_resources(Some("k"), None, None)?;
+        assert_eq!(page.total, 2);
+        let ids: Vec<&str> = page.items.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, vec!["res-a", "res-z"]);
+        let second_page = engine.list_resources(Some("k"), Some(1), Some(1))?;
+        assert_eq!(second_page.items.len(), 1);
+        assert_eq!(second_page.items[0].id, "res-z");
+        assert_eq!(second_page.total, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn username_password_char_boundaries_exact_messages() -> Result<(), EngineError> {
+        assert_eq!(validate_username("abc")?, "abc");
+        assert_eq!(validate_username(&"a".repeat(64))?.len(), 64);
+        assert_eq!(validate_username("  a_b-c.d  ")?, "a_b-c.d");
+        // Exact inner messages (engine Display adds the "invalid service: " prefix).
+        let cases: Vec<(String, &str)> = vec![
+            ("ab".into(), "username must be at least 3 characters"),
+            ("   ".into(), "username must be at least 3 characters"),
+            (
+                "\u{00e9}\u{00e9}".into(),
+                "username must be at least 3 characters",
+            ),
+            ("a".repeat(65), "username must be at most 64 characters"),
+            ("ab c".into(), "username may only contain [A-Za-z0-9_.-]"),
+            (
+                "abc\u{00e9}".into(),
+                "username may only contain [A-Za-z0-9_.-]",
+            ),
+            ("alice@x".into(), "username may only contain [A-Za-z0-9_.-]"),
+        ];
+        for (input, expected) in cases {
+            match validate_username(&input) {
+                Err(EngineError::Validation(m)) => assert_eq!(m, expected, "input={input:?}"),
+                other => panic!("input={input:?} expected Validation, got {other:?}"),
+            }
+        }
+        assert_eq!(validate_password(&"p".repeat(8))?, ());
+        assert_eq!(validate_password(&"p".repeat(128))?, ());
+        assert_eq!(validate_password(&"\u{00e9}".repeat(8))?, ());
+        for (input, expected) in [
+            ("p".repeat(7), "password must be at least 8 characters"),
+            ("p".repeat(129), "password must be at most 128 characters"),
+            (
+                "\u{00e9}".repeat(7),
+                "password must be at least 8 characters",
+            ),
+        ] {
+            match validate_password(&input) {
+                Err(EngineError::Validation(m)) => assert_eq!(m, expected),
+                other => panic!("expected Validation, got {other:?}"),
+            }
+        }
+        // Engine-level Display prefix and no user created on failure.
+        let mut engine = empty_engine()?;
+        match engine.create_user(&admin_request("ab", "password123")) {
+            Err(e) => assert_eq!(
+                e.to_string(),
+                "invalid service: username must be at least 3 characters"
+            ),
+            other => panic!("expected Validation, got {other:?}"),
+        }
+        match engine.create_user(&admin_request("alice", "short")) {
+            Err(e) => assert_eq!(
+                e.to_string(),
+                "invalid service: password must be at least 8 characters"
+            ),
+            other => panic!("expected Validation, got {other:?}"),
+        }
+        assert_eq!(engine.list_users(None, None)?.total, 0);
+        // seed_admin at exactly max username / min password succeeds once.
+        assert!(engine.seed_admin(&"s".repeat(64), "12345678")?);
+        assert!(!(engine.seed_admin(&"s".repeat(64), "12345678")?));
+        let listed = engine.list_users(None, None)?;
+        assert_eq!(listed.total, 1);
+        assert_eq!(listed.items[0].username.len(), 64);
+        Ok(())
+    }
+
+    #[test]
+    fn authenticate_expiry_boundary_future_and_empty_token_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        let user = seed_admin_fast(&mut engine, "alice", "password123");
+        assert_unauthorized_msg(engine.authenticate(""), "invalid or expired token");
+        engine.logout("")?;
+        // expires_at == captured now: authenticate's now is >= that, so expired (<=).
+        engine
+            .db
+            .insert_token("boundary-token", &user.id, &now_iso8601())?;
+        assert_unauthorized_msg(
+            engine.authenticate("boundary-token"),
+            "invalid or expired token",
+        );
+        assert!(engine.db.get_token_user("boundary-token")?.is_none());
+        // One hour in the future authenticates and returns the exact seeded user.
+        let (secs, millis) = now_unix();
+        engine.db.insert_token(
+            "future-token",
+            &user.id,
+            &iso8601_from_unix(secs + 3600, millis),
+        )?;
+        assert_eq!(engine.authenticate("future-token")?, user);
+        Ok(())
+    }
+
+    #[test]
+    fn authenticate_after_user_deleted_is_unauthorized_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        seed_admin_fast(&mut engine, "root", "password123");
+        let viewer = seed_user_fast(&mut engine, "viewer1", "password123", Role::Viewer);
+        let issued = engine.issue_login_token(&viewer)?;
+        assert_eq!(engine.authenticate(&issued.token)?.username, "viewer1");
+        engine.delete_user(&viewer.id)?;
+        assert_unauthorized_msg(
+            engine.authenticate(&issued.token),
+            "invalid or expired token",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn login_and_lookup_trim_and_case_insensitive_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        seed_admin_fast(&mut engine, "alice", "password123");
+        match engine.get_user_by_username("  aLiCe  ")? {
+            Some((user, _hash)) => assert_eq!(user.username, "alice"),
+            None => panic!("expected Some user for padded mixed-case name"),
+        }
+        assert!(engine.get_user_by_username("")?.is_none());
+        assert!(engine.get_user_by_username("alice2")?.is_none());
+        let response = engine.login(&LoginRequest {
+            username: "  ALICE  ".into(),
+            password: "password123".into(),
+        })?;
+        assert_eq!(response.user.username, "alice");
+        assert_unauthorized_msg(
+            engine.login(&LoginRequest {
+                username: "".into(),
+                password: "password123".into(),
+            }),
+            "invalid username or password",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn list_users_ordering_created_desc_then_id_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        for (id, name, created) in [
+            ("user-b", "second", "2024-01-01T00:00:00.000Z"),
+            ("user-a", "third", "2024-01-01T00:00:00.000Z"),
+            ("user-c", "first", "2024-01-02T00:00:00.000Z"),
+        ] {
+            let user = User {
+                id: id.into(),
+                username: name.into(),
+                role: Role::Viewer,
+                created_at: created.into(),
+            };
+            engine.db.upsert_user(&user, "hash")?;
+        }
+        let page = engine.list_users(None, None)?;
+        assert_eq!(page.total, 3);
+        let ids: Vec<&str> = page.items.iter().map(|u| u.id.as_str()).collect();
+        assert_eq!(ids, vec!["user-c", "user-a", "user-b"]);
+        let names: Vec<&str> = page.items.iter().map(|u| u.username.as_str()).collect();
+        assert_eq!(names, vec!["first", "third", "second"]);
+        let middle = engine.list_users(Some(1), Some(1))?;
+        assert_eq!(middle.total, 3);
+        assert_eq!(middle.items.len(), 1);
+        assert_eq!(middle.items[0].id, "user-a");
+        assert_eq!(middle.limit, 1);
+        assert_eq!(middle.offset, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn iso8601_before_epoch_leap_years_and_extremes_exact() {
+        assert_eq!(iso8601_from_unix(-1, 0), "1969-12-31T23:59:59.000Z");
+        assert_eq!(iso8601_from_unix(-86_400, 0), "1969-12-31T00:00:00.000Z");
+        assert_eq!(iso8601_from_unix(0, 999), "1970-01-01T00:00:00.999Z");
+        // 1900 is not a leap year (divisible by 100, not 400): Feb 28 -> Mar 1.
+        assert_eq!(
+            iso8601_from_unix(-2_203_977_600, 0),
+            "1900-02-28T00:00:00.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(-2_203_891_200, 0),
+            "1900-03-01T00:00:00.000Z"
+        );
+        // 2000 is a leap year: Feb 29 exists.
+        assert_eq!(
+            iso8601_from_unix(951_782_400, 0),
+            "2000-02-29T00:00:00.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(951_868_800, 0),
+            "2000-03-01T00:00:00.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(-59_042_995_200, 0),
+            "0099-01-01T00:00:00.000Z"
+        );
+        assert_eq!(
+            iso8601_from_unix(253_402_300_799, 0),
+            "9999-12-31T23:59:59.000Z"
+        );
+        // No normalization or range guard: millis >= 1000 and year >= 10000
+        // simply widen the fields ({millis:03} / {year:04} are minimum widths).
+        // Internal callers pass subsec_millis() (< 1000) and current-era years.
+        assert_eq!(iso8601_from_unix(0, 1000), "1970-01-01T00:00:00.1000Z");
+        assert_eq!(
+            iso8601_from_unix(253_402_300_800, 0),
+            "10000-01-01T00:00:00.000Z"
+        );
+    }
+
+    #[test]
+    fn sync_count_zero_and_u32_max_exact() -> Result<(), EngineError> {
+        let mut engine = empty_engine()?;
+        assert_eq!(engine.sync_count(0)?, 0);
+        let zeroed = engine.get_resource("workspace-sync")?;
+        assert_eq!(zeroed.data["instances"], serde_json::json!(0));
+        assert_eq!(engine.sync_count(u32::MAX)?, u32::MAX);
+        let maxed = engine.get_resource("workspace-sync")?;
+        assert_eq!(maxed.data["instances"], serde_json::json!(u32::MAX));
+        assert_eq!(maxed.data["instances"], serde_json::json!(4_294_967_295u64));
+        assert_eq!(
+            engine.list_resources(Some("workspace"), None, None)?.total,
+            1
+        );
+        Ok(())
+    }
 }

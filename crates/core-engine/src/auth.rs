@@ -305,4 +305,211 @@ mod tests {
         assert_eq!(from_hex("abc"), None);
         assert_eq!(from_hex("zz"), None);
     }
+
+    // ---- round-r24: boundary / overflow-adjacent / malformed-input pinning ----
+
+    #[test]
+    fn verify_rejects_every_malformed_segment_shape_exactly() {
+        let valid = hash_password_with_iterations("correct-password", 1);
+        let salt = "00".repeat(SALT_LEN);
+        let hash = "00".repeat(HASH_LEN);
+        let cases: Vec<String> = vec![
+            String::new(),
+            "pbkdf2-sha256".into(),                            // scheme only
+            format!("pbkdf2-sha256$1000${salt}"),              // missing hash segment
+            format!("pbkdf2-sha256$1000${salt}${hash}$"),      // trailing empty segment
+            format!("pbkdf2-sha256$1000${salt}${hash}$extra"), // extra segment
+            format!("PBKDF2-SHA256$1000${salt}${hash}"),       // scheme is case-sensitive
+            format!("pbkdf2-sha256$${salt}${hash}"),           // empty iterations
+            format!("pbkdf2-sha256$-1${salt}${hash}"),         // negative iterations unparseable
+            format!("pbkdf2-sha256$+1${salt}${hash}"),         // '+' parses as 1 in Rust...
+            format!("pbkdf2-sha256$4294967296${salt}${hash}"), // u32::MAX + 1 overflows parse
+            format!("pbkdf2-sha256$99999999999999999999${salt}${hash}"),
+            format!("pbkdf2-sha256$ 1${salt}${hash}"), // leading-space iterations
+            format!("pbkdf2-sha256$1 ${salt}${hash}"), // trailing-space iterations
+            format!("pbkdf2-sha256$1${}${hash}", "0".repeat(31)), // odd-length salt hex
+            format!("pbkdf2-sha256$1${}${hash}", "0".repeat(30)), // 15-byte salt
+            format!("pbkdf2-sha256$1${}${hash}", "0".repeat(34)), // 17-byte salt
+            format!("pbkdf2-sha256$1${salt}${}", "0".repeat(62)), // 31-byte hash
+            format!("pbkdf2-sha256$1${salt}${}", "0".repeat(66)), // 33-byte hash
+            format!("pbkdf2-sha256$1${salt}${hash} "), // trailing space in hash
+            format!("pbkdf2-sha256$1${salt}${}", "g".repeat(64)), // non-hex hash
+        ];
+        // Note the '+1' case above: Rust's u32 FromStr accepts a leading '+', so it is
+        // NOT malformed structurally; it verifies false only because the digest differs.
+        // Every case here must be false; none may panic.
+        for encoded in &cases {
+            assert!(
+                !verify_password("correct-password", encoded),
+                "must reject: {encoded:?}"
+            );
+        }
+        // The '+1' encoding with the *correct* digest verifies, pinning the parse quirk.
+        let mut plus = valid.clone();
+        plus = plus.replacen("$1$", "$+1$", 1);
+        assert!(
+            verify_password("correct-password", &plus),
+            "u32 parse accepts '+1': {plus}"
+        );
+        // Uppercase hex decodes identically to lowercase.
+        let upper = valid
+            .to_ascii_uppercase()
+            .replacen("PBKDF2-SHA256", PASSWORD_HASH_SCHEME, 1);
+        assert!(
+            verify_password("correct-password", &upper),
+            "uppercase hex: {upper}"
+        );
+        // Empty password is a valid PBKDF2 input and round-trips.
+        let empty_pw = hash_password_with_iterations("", 1);
+        assert!(verify_password("", &empty_pw));
+        assert!(!verify_password("x", &empty_pw));
+    }
+
+    #[test]
+    fn hash_with_zero_and_one_iterations_exact() {
+        // iterations=1 is the minimum accepted by verify (0 rejected in parse).
+        let one = hash_password_with_iterations("pw-one", 1);
+        let mut parts = one.split('$');
+        assert_eq!(parts.next(), Some(PASSWORD_HASH_SCHEME));
+        assert_eq!(parts.next(), Some("1"));
+        assert_eq!(parts.next().map(str::len), Some(SALT_LEN * 2));
+        assert!(verify_password("pw-one", &one));
+        assert!(!verify_password("pw-onf", &one));
+        // Release-mode semantics of hash_password_with_iterations(0): debug_assert is
+        // compiled out, and pbkdf2 with iterations=0 performs exactly one HMAC round
+        // (the `for _ in 1..0` loop body never runs) - same as iterations=1 given the
+        // same salt. Pin that via a hand-built encoding instead of relying on salts.
+        let mut digest = [0u8; HASH_LEN];
+        pbkdf2_hmac_sha256(b"pw", b"salt", 0, &mut digest);
+        assert_eq!(
+            to_hex(&digest),
+            "6f4ad8c78ec365c060e648eb694ee40dea58484b0371fbd61715ac4410b7380a"
+        );
+    }
+
+    #[test]
+    fn pbkdf2_empty_password_salt_and_multiblock_exact() {
+        fn hex_of(password: &[u8], salt: &[u8], iterations: u32, out_len: usize) -> String {
+            let mut out = vec![0u8; out_len];
+            pbkdf2_hmac_sha256(password, salt, iterations, &mut out);
+            to_hex(&out)
+        }
+        // Empty password, empty salt.
+        assert_eq!(
+            hex_of(b"", b"", 1, 32),
+            "f7ce0b653d2d72a4108cf5abe912ffdd777616dbbb27a70e8204f3ae2d0f6fad"
+        );
+        // Empty salt only.
+        assert_eq!(
+            hex_of(b"password", b"", 1, 32),
+            "c1232f10f62715fda06ae7c0a2037ca19b33cf103b727ba56d870c11f290a2ab"
+        );
+        // Multi-block outputs: block 2 must not repeat block 1 (block index in U1).
+        assert_eq!(
+            hex_of(b"password", b"salt", 1, 48),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b4dbf3a2f3dad3377264bb7b8e8330d4e"
+        );
+        assert_eq!(
+            hex_of(b"password", b"salt", 1, 64),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b4dbf3a2f3dad3377264bb7b8e8330d4efc7451418617dabef683735361cdc18c"
+        );
+        assert_eq!(
+            hex_of(b"password", b"salt", 1, 100),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b4dbf3a2f3dad3377264bb7b8e8330d4efc7451418617dabef683735361cdc18c22cd7fe60fa40e91c65849e1f60c0d8b62a7b2dbd0d3dfd75fb8498a5c2131ab02b66de5"
+        );
+        // Truncation to 33 / 1 / 0 bytes is a strict prefix of the 32-byte vector.
+        assert_eq!(
+            hex_of(b"password", b"salt", 1, 33),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b4d"
+        );
+        assert_eq!(hex_of(b"password", b"salt", 1, 1), "12");
+        assert_eq!(hex_of(b"password", b"salt", 1, 0), "");
+    }
+
+    #[test]
+    fn hmac_key_length_boundaries_63_64_65_and_empty() {
+        // RFC 2104: keys longer than the 64-byte block are hashed first;
+        // a 64-byte key is used as-is, 63/65-byte keys differ accordingly.
+        assert_eq!(
+            to_hex(&hmac_sha256(
+                &[0xaa; 131],
+                b"Test Using Larger Than Block-Size Key - Hash Key First"
+            )),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+        assert_eq!(
+            to_hex(&hmac_sha256(
+                &[0xaa; 64],
+                b"Test Using Larger Than Block-Size Key - Hash Key First"
+            )),
+            "84332a7580ed3cf75de83c644c8d2c1c262ad90e0190e5c5ae4b82b2102e8e75"
+        );
+        assert_eq!(
+            to_hex(&hmac_sha256(&[b'a'; 65], b"msg")),
+            "d7673dbaf2a54bca3e33667e6d8365c76ed5cb57bca284eadce56f0af6474742"
+        );
+        assert_eq!(
+            to_hex(&hmac_sha256(&[b'a'; 64], b"msg")),
+            "a999f1623f29424e2bb06144b76eda5671d4a67e448b7d35f13a316feeb67690"
+        );
+        assert_eq!(
+            to_hex(&hmac_sha256(&[b'a'; 63], b"msg")),
+            "96af966dc86f708c3275ee9cb05e6f8914b810345e38d3689bab0daa8606e03a"
+        );
+        assert_eq!(
+            to_hex(&hmac_sha256(b"", b"msg")),
+            "5f576a8d68fe4fb7eb823227246353c0870c3b0e878997341db1226b4bd88d61"
+        );
+        assert_eq!(
+            to_hex(&hmac_sha256(b"k", b"")),
+            "8bb990c40a7d61cb97597a942125025be50ac8beb74436e3735b98893a7f6620"
+        );
+        assert_eq!(
+            to_hex(&hmac_sha256(b"", b"")),
+            "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"
+        );
+    }
+
+    #[test]
+    fn hex_and_constant_time_eq_boundaries_exact() {
+        assert_eq!(to_hex(&[]), "");
+        assert_eq!(from_hex(""), Some(vec![]));
+        assert_eq!(from_hex("0"), None);
+        assert_eq!(from_hex("0g"), None);
+        assert_eq!(from_hex("g0"), None);
+        assert_eq!(from_hex("  "), None);
+        // Mixed-case hex decodes to the same bytes.
+        assert_eq!(from_hex("aBcDeF"), Some(vec![0xab, 0xcd, 0xef]));
+        assert_eq!(to_hex(&[0xab, 0xcd, 0xef]), "abcdef");
+        assert!(constant_time_eq(&[], &[]));
+        assert!(constant_time_eq(&[0u8; 32], &[0u8; 32]));
+        assert!(!constant_time_eq(&[0u8; 32], &[1u8; 32]));
+        assert!(!constant_time_eq(&[0u8; 31], &[0u8; 32]));
+        assert!(!constant_time_eq(&[0u8; 32], &[0u8; 31]));
+        // Difference confined to the final byte must still be caught.
+        let mut a = [0u8; 32];
+        let mut b = [0u8; 32];
+        b[31] = 0x80;
+        assert!(!constant_time_eq(&a, &b));
+        a[31] = 0x80;
+        assert!(constant_time_eq(&a, &b));
+    }
+
+    #[test]
+    fn long_password_over_hmac_block_roundtrips() {
+        // Passwords longer than 64 bytes exercise the hashed-key HMAC branch
+        // inside PBKDF2 (hmac_sha256 hashes keys > block size).
+        let long = "p".repeat(200);
+        let encoded = hash_password_with_iterations(&long, 500);
+        assert!(verify_password(&long, &encoded));
+        assert!(!verify_password(&"p".repeat(199), &encoded));
+        assert!(!verify_password(&format!("{long}q"), &encoded));
+        // 64-byte and 65-byte passwords land on opposite sides of the branch.
+        for len in [63usize, 64, 65] {
+            let pw = "k".repeat(len);
+            let enc = hash_password_with_iterations(&pw, 10);
+            assert!(verify_password(&pw, &enc), "len={len}");
+            assert!(!verify_password(&format!("{pw}x"), &enc), "len={len}");
+        }
+    }
 }
