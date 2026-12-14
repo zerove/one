@@ -874,6 +874,91 @@ mod tests {
         create_router(AppState::with_auth(engine, AuthConfig { enabled: true }))
     }
 
+    // ---- CORS env 隔离（与 server 包同风格）----
+    // cors_layer() 在 create_router 时一次性读 CORS_ORIGINS，env 为进程全局
+    // 状态：故用静态锁串行化所有读 CORS_ORIGINS 的用例，EnvGuard 保存/
+    // 恢复原值；且必须在构造 router 前设 env（锁须持有到构造完成，测试尾
+    // 部的构造点均在此约束内）。非 CORS 用例并发构造的 router 可能读到
+    // 测试期间的 CORS_ORIGINS，但它们不发 Origin 头，断言不受影响。
+    static CORS_ORIGINS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_cors_origins() -> std::sync::MutexGuard<'static, ()> {
+        CORS_ORIGINS_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    struct EnvGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        saved: Option<String>,
+    }
+
+    impl EnvGuard {
+        /// 接管 CORS_ORIGINS：Some(v) 显式设值，None 删除（走默认分支）。
+        fn set_cors_origins(value: Option<&str>) -> Self {
+            let guard = Self {
+                _lock: lock_cors_origins(),
+                saved: std::env::var("CORS_ORIGINS").ok(),
+            };
+            match value {
+                Some(v) => std::env::set_var("CORS_ORIGINS", v),
+                None => std::env::remove_var("CORS_ORIGINS"),
+            }
+            guard
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.saved {
+                Some(v) => std::env::set_var("CORS_ORIGINS", v),
+                None => std::env::remove_var("CORS_ORIGINS"),
+            }
+        }
+    }
+
+    fn header_str(response: &Response, name: &axum::http::HeaderName) -> Option<String> {
+        response
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    }
+
+    async fn send_cors_preflight(
+        app: &Router,
+        origin: &str,
+        request_method: &str,
+        request_headers: Option<&str>,
+    ) -> Response {
+        let mut builder = Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/api/services")
+            .header(header::ORIGIN, origin)
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, request_method);
+        if let Some(h) = request_headers {
+            builder = builder.header(header::ACCESS_CONTROL_REQUEST_HEADERS, h);
+        }
+        app.clone()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn send_actual_with_origin(app: &Router, origin: &str) -> Response {
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/health")
+                    .header(header::ORIGIN, origin)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
     fn seed_test_user(engine: &mut CoreEngine, username: &str, role: shared_types::Role) {
         let user = User {
             id: uuid::Uuid::new_v4().to_string(),
@@ -2226,7 +2311,9 @@ mod tests {
         )
         .await;
         // CORS 预检：tower-http CorsLayer 为最外层，允许的默认 Origin 应被回显，
-        // 且在 auth enabled 下也无需 token（疑点登记中注明依赖默认 origins/env）。
+        // 且在 auth enabled 下也无需 token。隔离做：显式删 CORS_ORIGINS 走默认
+        // 分支（EnvGuard 串行化 + 恢复原值），不依赖进程环境默认值。
+        let _guard = EnvGuard::set_cors_origins(None);
         let app = auth_app();
         let response = app
             .clone()
@@ -2255,6 +2342,9 @@ mod tests {
 
     #[tokio::test]
     async fn cors_disallowed_origin_preflight_gets_no_allow_origin_header() {
+        // 显式单 origin 白名单：evil 不在名单内才可断言"无 ACAO"，
+        // 不依赖 CI 是否设了 CORS_ORIGINS。
+        let _guard = EnvGuard::set_cors_origins(Some("https://allowed.example.com"));
         let app = auth_app();
         let response = app
             .clone()
@@ -2386,7 +2476,7 @@ mod tests {
         let response = send_auth(&app, Method::POST, "/api/users", Some(&admin), &dup).await;
         assert_error(response, StatusCode::CONFLICT, "conflict").await;
         // admin 带无效分页参数查 users -> invalid_query（中间件通过后 handler 拒绝）。
-        let response = send(&app, Method::GET, &format!("/api/users?limit=abc")).await;
+        let response = send(&app, Method::GET, "/api/users?limit=abc").await;
         // 无 token 先被中间件 401；带 admin token 才到 handler 的 invalid_query。
         assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
         let response = app
@@ -2463,5 +2553,157 @@ mod tests {
             .await
             .unwrap();
         assert_error(response, StatusCode::BAD_REQUEST, "invalid_json").await;
+    }
+
+    // ---- CORS env 隔离补测：预检/实际响应头精确断言 ----
+    // 登记（不可测/预期缺失分支）：cors_layer() 未调用 .allow_credentials(true)，
+    // 故任何 Origin（允许或不允许）在预检与实际响应中均无
+    // Access-Control-Allow-Credentials 头；"带 credentials 时的对应头"只能
+    // 断言其缺失。若将来开启 credentials，需同步改这些断言。
+
+    #[tokio::test]
+    async fn cors_allowed_origin_preflight_echoes_origin_methods_and_headers() {
+        // 多 origin（含空格条目，验证 trim 解析），构造前设 env。
+        let _guard =
+            EnvGuard::set_cors_origins(Some("https://app.example.com, https://admin.example.com"));
+        let app = auth_app();
+        for origin in ["https://app.example.com", "https://admin.example.com"] {
+            let response = send_cors_preflight(&app, origin, "POST", Some("content-type")).await;
+            assert_eq!(response.status(), StatusCode::OK, "origin={origin}");
+            assert_eq!(
+                header_str(&response, &header::ACCESS_CONTROL_ALLOW_ORIGIN).as_deref(),
+                Some(origin),
+                "origin={origin}"
+            );
+            let methods =
+                header_str(&response, &header::ACCESS_CONTROL_ALLOW_METHODS).unwrap_or_default();
+            for m in ["GET", "POST", "PATCH", "DELETE"] {
+                assert!(methods.contains(m), "allow-methods={methods:?} missing {m}");
+            }
+            let headers =
+                header_str(&response, &header::ACCESS_CONTROL_ALLOW_HEADERS).unwrap_or_default();
+            let lowered = headers.to_ascii_lowercase();
+            assert!(
+                lowered.contains("content-type"),
+                "allow-headers={headers:?} missing content-type"
+            );
+            assert!(
+                lowered.contains("authorization"),
+                "allow-headers={headers:?} missing authorization"
+            );
+            // 未开启 credentials：无此头（见上方登记）。
+            assert!(
+                response
+                    .headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                    .is_none(),
+                "origin={origin} unexpected credentials header: {:?}",
+                response.headers()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn cors_allowed_origin_actual_response_echoes_origin_without_credentials() {
+        let _guard = EnvGuard::set_cors_origins(Some("https://app.example.com"));
+        let app = test_app();
+        // 允许的 Origin：实际响应回显 ACAO（无预检专属头）。
+        let response = send_actual_with_origin(&app, "https://app.example.com").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            header_str(&response, &header::ACCESS_CONTROL_ALLOW_ORIGIN).as_deref(),
+            Some("https://app.example.com")
+        );
+        assert!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                .is_none(),
+            "unexpected credentials header: {:?}",
+            response.headers()
+        );
+        // 非白名单 Origin：实际响应无 ACAO。
+        let response = send_actual_with_origin(&app, "https://evil.example.com").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "disallowed origin must not receive ACAO: {:?}",
+            response.headers()
+        );
+    }
+
+    #[tokio::test]
+    async fn cors_disallowed_origin_actual_response_has_no_allow_headers() {
+        let _guard = EnvGuard::set_cors_origins(Some("https://allowed.example.com"));
+        let app = test_app();
+        let response = send_actual_with_origin(&app, "https://evil.example.com").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        for name in [
+            &header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            &header::ACCESS_CONTROL_ALLOW_METHODS,
+            &header::ACCESS_CONTROL_ALLOW_HEADERS,
+            &header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+        ] {
+            assert!(
+                response.headers().get(name).is_none(),
+                "disallowed origin must not receive {name}: {:?}",
+                response.headers()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn cors_unset_origins_env_falls_back_to_default_allowlist() {
+        // 未设置分支可构造：删 env -> cors_layer 走 DEFAULT_CORS_ORIGINS +
+        // unwrap_or_else 分支，与 CI 注入值无关。
+        let _guard = EnvGuard::set_cors_origins(None);
+        let app = test_app();
+        for origin in ["http://localhost:8080", "http://127.0.0.1:3000"] {
+            let response = send_actual_with_origin(&app, origin).await;
+            assert_eq!(
+                header_str(&response, &header::ACCESS_CONTROL_ALLOW_ORIGIN).as_deref(),
+                Some(origin),
+                "default origin={origin}"
+            );
+        }
+        let response = send_actual_with_origin(&app, "https://ci.example.com").await;
+        assert!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "non-default origin must not receive ACAO: {:?}",
+            response.headers()
+        );
+    }
+
+    #[tokio::test]
+    async fn cors_empty_origins_env_allows_no_origin() {
+        // 空串分支：已设置的空串不走 default（unwrap_or_else 只对 Err 生效），
+        // split/filter_map 后名单为空，无任何 Origin 获 ACAO。
+        let _guard = EnvGuard::set_cors_origins(Some(""));
+        let app = test_app();
+        let response = send_cors_preflight(&app, "http://localhost:3000", "GET", None).await;
+        assert_ne!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "empty allowlist must not echo ACAO: {:?}",
+            response.headers()
+        );
+        let response = send_actual_with_origin(&app, "http://localhost:3000").await;
+        assert!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "empty allowlist must not echo ACAO on actual: {:?}",
+            response.headers()
+        );
     }
 }
