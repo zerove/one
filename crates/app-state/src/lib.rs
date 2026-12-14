@@ -167,10 +167,18 @@ pub enum SessionState {
 }
 
 /// 一次登录会话。`SignedOut` 时 `user` 为占位空用户、`token` 为空。
+///
+/// 过期语义：`expires_at` 为服务器签发的 ISO8601 UTC 过期时刻（空串表示
+/// 未知/无过期信息）。本类型不记录时钟、不自动变 `SignedOut`；调用方应在
+/// 发请求前用 [`Session::is_signed_in_at`]（传入当前时刻的 ISO8601 字符串）
+/// 决定是否需要重新登录，过期后的处置（如转 `SignedOut`）由 UI 层决定。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub user: User,
     pub token: String,
+    /// token 过期时刻（ISO8601 UTC 字符串，与 `LoginResponse.expires_at`
+    /// 同形）；空串=未知/无过期信息。
+    pub expires_at: String,
     pub state: SessionState,
     pub error: Option<ApiError>,
 }
@@ -187,6 +195,7 @@ impl Session {
         Self {
             user: empty_user(),
             token: String::new(),
+            expires_at: String::new(),
             state: SessionState::SignedOut,
             error: None,
         }
@@ -195,15 +204,17 @@ impl Session {
     /// 开始登录：进入 `SigningIn`，清空错误与旧凭据（与 `is_signed_in() == false` 一致）。
     pub fn begin(&mut self) {
         self.token.clear();
+        self.expires_at.clear();
         self.user = empty_user();
         self.state = SessionState::SigningIn;
         self.error = None;
     }
 
-    /// 登录成功：写入 token 与用户，进入 `SignedIn`，清空错误。
+    /// 登录成功：写入 token、用户与过期时刻，进入 `SignedIn`，清空错误。
     pub fn sign_in(&mut self, response: LoginResponse) {
         self.token = response.token;
         self.user = response.user;
+        self.expires_at = response.expires_at;
         self.state = SessionState::SignedIn;
         self.error = None;
     }
@@ -211,6 +222,7 @@ impl Session {
     /// 登出：清空 token 与用户，回到 `SignedOut`，清空错误。
     pub fn sign_out(&mut self) {
         self.token.clear();
+        self.expires_at.clear();
         self.user = empty_user();
         self.state = SessionState::SignedOut;
         self.error = None;
@@ -219,6 +231,7 @@ impl Session {
     /// 失败：进入 `Failed`，记录错误，清空凭据（不再保留旧 token/user）。
     pub fn fail(&mut self, error: ApiError) {
         self.token.clear();
+        self.expires_at.clear();
         self.user = empty_user();
         self.state = SessionState::Failed;
         self.error = Some(error);
@@ -227,6 +240,24 @@ impl Session {
     /// 是否已登录。
     pub fn is_signed_in(&self) -> bool {
         self.state == SessionState::SignedIn
+    }
+
+    /// 在 `now_iso` 时刻是否已过期。纯字符串字典序比较：ISO8601 定宽
+    /// UTC `Z` 格式下字典序即时间序（与 core-engine 的契约一致）。
+    ///
+    /// 等值语义：`now_iso == expires_at` 视为已过期（`now_iso >= expires_at`），
+    /// 与服务器 `authenticate` 的判定对齐（token 在 `expires_at` 时刻失效，
+    /// 服务器以 `expires_at <= now` 拒绝）。
+    /// `expires_at` 为空（未知过期）或 `now_iso` 为空串（无时钟信息）时恒为 `false`，
+    /// 不误杀。
+    pub fn is_expired_at(&self, now_iso: &str) -> bool {
+        !self.expires_at.is_empty() && !now_iso.is_empty() && now_iso >= self.expires_at.as_str()
+    }
+
+    /// 在 `now_iso` 时刻是否仍有效登录：已登录且未过期。
+    /// 不修改会话状态；过期后的处置由调用方决定。
+    pub fn is_signed_in_at(&self, now_iso: &str) -> bool {
+        self.is_signed_in() && !self.is_expired_at(now_iso)
     }
 }
 
@@ -1200,10 +1231,11 @@ mod tests {
     }
 
     #[test]
-    fn session_expires_at_is_discarded_no_expiry_check() {
-        // Lock current semantics: Session has no expiry field and sign_in
-        // performs no expires_at check (even past/empty values sign in).
-        // Two responses differing only in expires_at yield equal Sessions.
+    fn session_expires_at_is_saved_and_participates_in_equality() {
+        // Round 27 semantics (replaces Round 26 discard-lock): sign_in saves
+        // expires_at verbatim, so two responses differing only in expires_at
+        // yield unequal Sessions. Saving is unconditional (past/empty values
+        // still sign in); expiry is a pure query, never a sign_in rejection.
         let mut past = sample_login();
         past.expires_at = "1970-01-01T00:00:00.000Z".into();
         let mut empty_expiry = sample_login();
@@ -1214,10 +1246,118 @@ mod tests {
         b.sign_in(empty_expiry);
         let mut c = Session::signed_out();
         c.sign_in(sample_login());
-        assert_eq!(a, b);
-        assert_eq!(a, c);
+        assert_ne!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(b, c);
+        assert_eq!(a.expires_at, "1970-01-01T00:00:00.000Z");
+        assert_eq!(b.expires_at, "");
+        assert_eq!(c.expires_at, "2026-01-01T08:00:00.000Z");
         assert!(a.is_signed_in());
         assert_eq!(a.token, "tok-123");
         assert_eq!(a.user.username, "alice");
+    }
+
+    // ---- Round 27: 过期判定精确锁定 ----
+
+    #[test]
+    fn session_expiry_boundaries_exact() {
+        // sample_login expires_at == 2026-01-01T08:00:00.000Z.
+        let mut s = Session::signed_out();
+        s.sign_in(sample_login());
+        let exp = "2026-01-01T08:00:00.000Z";
+        // now < exp: not expired, still validly signed in.
+        assert!(!s.is_expired_at("2026-01-01T07:59:59.999Z"));
+        assert!(s.is_signed_in_at("2026-01-01T07:59:59.999Z"));
+        assert!(s.is_signed_in_at("2026-01-01T00:00:00.000Z"));
+        // now == exp: expired (equality verdict, aligned with server
+        // authenticate rejecting expires_at <= now); plain is_signed_in()
+        // is clock-free and stays true.
+        assert!(s.is_expired_at(exp));
+        assert!(!s.is_signed_in_at(exp));
+        assert!(s.is_signed_in());
+        // now > exp: expired.
+        assert!(s.is_expired_at("2026-01-01T08:00:00.001Z"));
+        assert!(s.is_expired_at("2027-01-01T00:00:00.000Z"));
+        assert!(!s.is_signed_in_at("2026-01-01T08:00:00.001Z"));
+        // Queries are pure: state/token/expires_at untouched.
+        assert_eq!(s.state, SessionState::SignedIn);
+        assert_eq!(s.token, "tok-123");
+        assert_eq!(s.expires_at, exp);
+    }
+
+    #[test]
+    fn session_expiry_empty_guards_never_expire() {
+        // Empty expires_at (unknown expiry): never expired at any now.
+        let mut no_expiry = sample_login();
+        no_expiry.expires_at = String::new();
+        let mut s = Session::signed_out();
+        s.sign_in(no_expiry);
+        assert!(!s.is_expired_at("9999-12-31T23:59:59.999Z"));
+        assert!(s.is_signed_in_at("9999-12-31T23:59:59.999Z"));
+        // Empty now (no clock information): never expired, does not kill.
+        s.sign_in(sample_login());
+        assert!(!s.is_expired_at(""));
+        assert!(s.is_signed_in_at(""));
+        // Both empty: false.
+        let out = Session::signed_out();
+        assert!(!out.is_expired_at(""));
+        assert!(!out.is_expired_at("2026-01-01T08:00:00.000Z"));
+    }
+
+    #[test]
+    fn session_expires_at_cleared_on_begin_sign_out_and_fail() {
+        let mut s = Session::signed_out();
+        // signed_out()/Default: empty string.
+        assert_eq!(s.expires_at, "");
+        assert_eq!(Session::default().expires_at, "");
+        // sign_in writes it; begin clears it.
+        s.sign_in(sample_login());
+        assert_eq!(s.expires_at, "2026-01-01T08:00:00.000Z");
+        s.begin();
+        assert_eq!(s.expires_at, "");
+        // fail clears it.
+        s.sign_in(sample_login());
+        s.fail(ApiError::Transport("boom".into()));
+        assert_eq!(s.expires_at, "");
+        // sign_out clears it and restores the exact default placeholder.
+        s.sign_in(sample_login());
+        assert!(!s.expires_at.is_empty());
+        s.sign_out();
+        assert_eq!(s.expires_at, "");
+        assert_eq!(s, Session::default());
+    }
+
+    #[test]
+    fn session_re_sign_in_overwrites_expires_at() {
+        let mut s = Session::signed_out();
+        s.sign_in(sample_login());
+        s.sign_in(sample_login_bob());
+        assert_eq!(s.expires_at, "2026-02-02T08:00:00.000Z");
+        // Overwriting with an empty-expiry response clears the old value.
+        let mut no_expiry = sample_login();
+        no_expiry.expires_at = String::new();
+        s.sign_in(no_expiry);
+        assert_eq!(s.expires_at, "");
+        assert!(s.is_signed_in_at("9999-12-31T23:59:59.999Z"));
+    }
+
+    #[test]
+    fn session_is_signed_in_at_false_outside_signed_in_state() {
+        // SigningIn/Failed (and SignedOut) are never validly signed in,
+        // even when not expired; a SignedIn session's expiry is lost on
+        // begin/fail, so re-stamp a future expires_at to prove the state
+        // (not expiry) is what forces false.
+        let mut s = Session::signed_out();
+        assert!(!s.is_signed_in_at("2026-01-01T00:00:00.000Z")); // SignedOut
+        s.sign_in(sample_login());
+        s.begin(); // SigningIn, expires_at cleared
+        s.expires_at = "2026-01-01T08:00:00.000Z".into();
+        assert!(!s.is_expired_at("2026-01-01T00:00:00.000Z"));
+        assert!(!s.is_signed_in_at("2026-01-01T00:00:00.000Z"));
+        s.fail(ApiError::Transport("boom".into())); // Failed, expires_at cleared
+        s.expires_at = "2026-01-01T08:00:00.000Z".into();
+        assert!(!s.is_expired_at("2026-01-01T00:00:00.000Z"));
+        assert!(!s.is_signed_in_at("2026-01-01T00:00:00.000Z"));
+        assert!(!s.is_signed_in_at(""));
     }
 }
