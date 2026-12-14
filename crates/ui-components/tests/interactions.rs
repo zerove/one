@@ -13,7 +13,7 @@
 //! 和数字页码 buttons 定位。
 
 use dioxus::core::{AttributeValue, ElementId, Template, WriteMutations};
-use dioxus::events::{HasFormData, HasKeyboardData, HasMouseData};
+use dioxus::events::{HasFocusData, HasFormData, HasKeyboardData, HasMouseData};
 use dioxus::html::geometry::{ClientPoint, Coordinates, ElementPoint, PagePoint, ScreenPoint};
 use dioxus::html::input_data::{MouseButton, MouseButtonSet};
 use dioxus::html::point_interaction::{
@@ -27,7 +27,9 @@ use dioxus::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use ui_components::{CropRect, Cropper, Pagination, Signature, TagInput, VirtualList};
+use ui_components::{
+    Combobox, ContextMenu, CropRect, Cropper, Pagination, Signature, TagInput, VirtualList,
+};
 
 // ---- 事件载体 -----------------------------------------------------------
 
@@ -80,6 +82,23 @@ fn input_event(value: &str) -> Rc<PlatformEventData> {
             value: value.to_string(),
         }),
     )))
+}
+
+fn focus_event() -> Rc<PlatformEventData> {
+    Rc::new(PlatformEventData::new(Box::new(
+        dioxus::html::FocusData::new(TestFocusData),
+    )))
+}
+
+/// focus 载体: HasFocusData 只有一个 as_any, 无字段需求(Combobox onfocus
+/// 回调不读事件内容, 只调 ontoggle(true))。FocusData::new 公开可构造,
+/// 不依赖 serialize feature(SerializedFocusData 不可见亦不需要)。
+struct TestFocusData;
+
+impl HasFocusData for TestFocusData {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 struct TestMouseData;
@@ -198,8 +217,11 @@ impl HtmlEventConverter for TestEventConverter {
     fn convert_drag_data(&self, _event: &PlatformEventData) -> dioxus::html::DragData {
         panic!("测试未实现 drag 转换")
     }
-    fn convert_focus_data(&self, _event: &PlatformEventData) -> dioxus::html::FocusData {
-        panic!("测试未实现 focus 转换")
+    fn convert_focus_data(&self, event: &PlatformEventData) -> dioxus::html::FocusData {
+        let _source = event
+            .downcast::<dioxus::html::FocusData>()
+            .expect("测试 dispatch 的 focus 事件应携带 FocusData");
+        dioxus::html::FocusData::new(TestFocusData)
     }
     fn convert_image_data(&self, _event: &PlatformEventData) -> dioxus::html::ImageData {
         panic!("测试未实现 image 转换")
@@ -268,6 +290,7 @@ struct Collector {
     click_ids: Vec<usize>,
     input_ids: Vec<usize>,
     keydown_ids: Vec<usize>,
+    focus_ids: Vec<usize>,
     /// assign_node_id 记录: path -> ElementId(当前模板根内)
     assign_map: HashMap<Vec<u8>, usize>,
 }
@@ -318,6 +341,7 @@ impl WriteMutations for Collector {
             "click" => self.click_ids.push(id.0),
             "input" => self.input_ids.push(id.0),
             "keydown" => self.keydown_ids.push(id.0),
+            "focus" => self.focus_ids.push(id.0),
             _ => {}
         }
     }
@@ -356,6 +380,16 @@ fn dispatch_keydown(dom: &VirtualDom, target: ElementId, key: Key) {
 
 fn dispatch_input(dom: &VirtualDom, target: ElementId, value: &str) {
     dispatch(dom, "input", input_event(value), target);
+}
+
+fn dispatch_focus(dom: &VirtualDom, target: ElementId) {
+    dispatch(dom, "focus", focus_event(), target);
+}
+
+/// 非 click 鼠标事件(如 contextmenu/mouseenter)与 click 共用 MouseData
+/// 转换路, 仅事件名不同。
+fn dispatch_mouse(dom: &VirtualDom, event_name: &str, target: ElementId) {
+    dispatch(dom, event_name, click_event(), target);
 }
 
 /// 按 aria-label 找元素(仅当该 aria-label 是动态 set_attribute 时可靠;
@@ -757,3 +791,70 @@ fn cropper_numeric_input_guards_and_updates() {
     dom.render_immediate(&mut Collector::default());
     assert_eq!(take_log(), vec!["crop:55,20,30,40".to_string()]);
 }
+
+// ---- Combobox(form.rs): onfocus 打开下拉 （新增 focus 转换路） ----------
+
+fn app_combobox_closed() -> Element {
+    rsx! {
+        Combobox {
+            value: "".to_string(),
+            options: vec!["苹果".to_string(), "香蕉".to_string()],
+            open: false,
+            placeholder: None,
+            onchange: move |v: String| push_log(format!("change:{v}")),
+            ontoggle: move |v: bool| push_log(format!("toggle:{v}")),
+            oninput: move |v: String| push_log(format!("input:{v}")),
+        }
+    }
+}
+
+#[test]
+fn combobox_focus_opens_via_ontoggle() {
+    clear_log();
+    let (mut dom, collector) = render(app_combobox_closed);
+    // Combobox 输入框同时有 input+focus 监听; focus_ids[0] 即该输入框
+    let input = nth_listener(&collector.focus_ids, 0, "Combobox");
+    dispatch_focus(&dom, input);
+    dom.render_immediate(&mut Collector::default());
+    // onfocus 分支无条件 ontoggle(true), 不读 FocusData 内容
+    assert_eq!(take_log(), vec!["toggle:true".to_string()]);
+}
+
+// ---- ContextMenu(overlay.rs): oncontextmenu 复用 MouseData 转换路 -------
+// 证明 converter 的 mouse 路不只 click: contextmenu 与 click 同走
+// convert_mouse_data, 事件名不同但载体相同(TestMouseData 全零坐标)。
+
+fn app_context_menu() -> Element {
+    rsx! {
+        ContextMenu {
+            label: "右键菜单".to_string(),
+            items: vec!["复制".to_string(), "删除".to_string()],
+            open: false,
+            ontoggle: move |v: bool| push_log(format!("toggle:{v}")),
+            onchoose: move |v: String| push_log(format!("choose:{v}")),
+        }
+    }
+}
+
+#[test]
+fn context_menu_right_click_opens_via_contextmenu_event() {
+    clear_log();
+    let (mut dom, collector) = render(app_context_menu);
+    // ContextMenu 触发按钮同时有 click+contextmenu; 从 click_ids[0] 取同一元素
+    // (contextmenu 监听器存在性未单独记账, 用 click 同元素分发验证 Mouse 路复用)
+    let trigger = nth_listener(&collector.click_ids, 0, "ContextMenu");
+    dispatch_mouse(&dom, "contextmenu", trigger);
+    dom.render_immediate(&mut Collector::default());
+    // oncontextmenu: prevent_default + ontoggle(true)
+    assert_eq!(take_log(), vec!["toggle:true".to_string()]);
+}
+
+// ---- 不可测登记(鼠标/焦点面普查, 2026-12-14) ---------------------------
+// 通读 src/stitch_primitives/{form,nav,overlay,data,feedback}.rs + lib.rs:
+// - onmouseenter/onmouseleave/onmouseover/onmouseout/onblur: 无任一组件挂载,
+//   Tooltip 仅靠 title 属性无监听器, 无分发目标 -> 登记不可测(非
+//   Serialized*Data 不可见问题: mouseenter 与 click 同走 MouseData,
+//   converter 已可构造 TestMouseData 全零坐标, 待组件出现时可直接补测);
+// - onfocus: 全仓唯一 Combobox(form.rs:701)已由上覆盖; onblur 无组件;
+// - 其余 trigger 类事件(pointer/touch/wheel/drag/scroll)组件层未挂载,
+//   且 Serialized* 变体在无 serialize feature 下不可见 -> 不可测登记。

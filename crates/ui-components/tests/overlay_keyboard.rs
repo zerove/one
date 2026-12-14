@@ -454,3 +454,67 @@ fn command_palette_arrow_moves_clamped_and_escape() {
     dom.render_immediate(&mut collector);
     assert_eq!(take_log(), vec!["toggle:false".to_string()]);
 }
+
+#[test]
+fn command_palette_enter_chooses_highlighted_after_arrows() {
+    clear_log();
+    let (mut dom, mut collector) = render(app_palette);
+    let target = first_keydown_target(&collector);
+    // 下移一次高亮从甲(0)到乙(1), Enter 应 choose:乙命令 并 toggle:false
+    dispatch_keydown(&dom, target, Key::ArrowDown);
+    dom.render_immediate(&mut collector);
+    dispatch_keydown(&dom, target, Key::Enter);
+    dom.render_immediate(&mut collector);
+    assert_eq!(
+        take_log(),
+        vec!["choose:乙命令".to_string(), "toggle:false".to_string()]
+    );
+}
+
+#[test]
+fn command_palette_enter_without_move_chooses_first() {
+    clear_log();
+    let (mut dom, mut collector) = render(app_palette);
+    let target = first_keydown_target(&collector);
+    // 未移动时 current_active=0, Enter 直接选首项
+    dispatch_keydown(&dom, target, Key::Enter);
+    dom.render_immediate(&mut collector);
+    assert_eq!(
+        take_log(),
+        vec!["choose:甲命令".to_string(), "toggle:false".to_string()]
+    );
+}
+
+fn app_palette_empty() -> Element {
+    rsx! {
+        CommandPalette {
+            query: String::new(),
+            items: vec![],
+            open: true,
+            ontoggle: move |v: bool| push_log(format!("toggle:{v}")),
+            onquery: move |v: String| push_log(format!("query:{v}")),
+            onchoose: move |v: String| push_log(format!("choose:{v}")),
+        }
+    }
+}
+
+#[test]
+fn command_palette_enter_on_empty_never_chooses() {
+    clear_log();
+    let (mut dom, mut collector) = render(app_palette_empty);
+    let target = first_keydown_target(&collector);
+    // 空列表: filtered.get(0) 为 None, Enter 分支不触发 choose/toggle
+    dispatch_keydown(&dom, target, Key::Enter);
+    dom.render_immediate(&mut collector);
+    assert!(take_log().is_empty(), "空列表 Enter 不应触发 choose/toggle");
+}
+
+// ---- 不可测登记(事件面普查, 2026-12-14) --------------------------------
+// 通读 src/stitch_primitives/{overlay,form,nav,data,feedback}.rs + lib.rs:
+// - onmouseenter/onmouseleave/onmouseover/onmouseout/onblur: 无任一组件挂载
+//   (Tooltip 仅 title 属性, 无监听器), 无分发目标, 登记不可测;
+// - Combobox onfocus 是全仓唯一 onfocus(见 interactions.rs 新增测试);
+// - onclick 已由 interactions.rs 覆盖(Pagination/TagInput/Signature/Cropper);
+// - contextmenu(Overlay ContextMenu)需 Mouse 转换且 evt.prevent_default,
+//   converter 的 mouse 路已在 interactions.rs 实现, 仅未找到键盘文件目标
+//   故本文件不测(其 click 已覆盖路径可复用)。
