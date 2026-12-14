@@ -279,6 +279,29 @@ fn status_text(status: u16) -> String {
     }
 }
 
+/// 传输错误分类决策（纯函数，无 IO / 无 reqwest 依赖，可表驱动单测）：
+///
+/// 规则（优先级固定，与 `connect_timeout` 语义一致）：
+/// 1. `is_connect` 为真 → `Transport`（优先）。
+/// 2. 仅 `is_timeout` 为真 → `Timeout`。
+/// 3. 都为假 → `Transport`。
+///
+/// `is_connect` 与 `is_timeout` 同时为真在 reqwest/hyper 语义下表示
+/// 「连接阶段超时」：`connect_timeout` 在 TCP 连接建立前到期时，hyper
+/// 以 TimedOut 为内层错误并保留 connect 来源，reqwest 的 `is_connect()`
+/// 与 `is_timeout()` 因此同时为真。这类停服/不可达必须归 `Transport`，
+/// 不能误报为「后端可达但忙」的 `Timeout`；只有连接已建立、请求总超时
+/// 到期时才仅 `is_timeout` 为真，归 `Timeout`。
+fn classify_transport(is_connect: bool, is_timeout: bool, message: &str) -> ApiError {
+    if is_connect {
+        ApiError::Transport(message.to_string())
+    } else if is_timeout {
+        ApiError::Timeout(message.to_string())
+    } else {
+        ApiError::Transport(message.to_string())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveOutcome<T> {
     pub value: T,
@@ -376,29 +399,18 @@ impl HttpApiClient {
             .map_err(|error| ApiError::Decode(error.to_string()))
     }
 
-    /// 由 reqwest 错误区分超时与连接失败：连接类先判（connect
-    /// 超时也置 `is_timeout`），再判纯请求超时单独成 `Timeout` 变体，
-    /// 避免高负载下登录超时被误报为后端未启动、停服被误报为后端忙。
-    /// wasm 端 reqwest 无 `is_connect`/`is_timeout` 之外的分类方法，
-    /// 连接错误只按超时与否归 Timeout，其余归 Transport。
+    /// 由 reqwest 错误区分超时与连接失败，走纯函数 `classify_transport`：
+    /// native 传真实 `is_connect()`，wasm 端无该分类信号（见下方版本）。
     #[cfg(not(target_arch = "wasm32"))]
     fn transport_error(error: reqwest::Error) -> ApiError {
-        if error.is_connect() {
-            ApiError::Transport(error.to_string())
-        } else if error.is_timeout() {
-            ApiError::Timeout(error.to_string())
-        } else {
-            ApiError::Transport(error.to_string())
-        }
+        classify_transport(error.is_connect(), error.is_timeout(), &error.to_string())
     }
 
     #[cfg(target_arch = "wasm32")]
     fn transport_error(error: reqwest::Error) -> ApiError {
-        if error.is_timeout() {
-            ApiError::Timeout(error.to_string())
-        } else {
-            ApiError::Transport(error.to_string())
-        }
+        // wasm 端 reqwest 无 `is_connect` 分类信号：按约定传 `false`，
+        // 保持现有「仅超时二分」语义（is_timeout → Timeout，其余 → Transport）。
+        classify_transport(false, error.is_timeout(), &error.to_string())
     }
 
     async fn send<T: DeserializeOwned>(
@@ -958,6 +970,79 @@ mod tests {
         };
         let json = serde_json::to_string(&service).unwrap();
         assert!(json.contains("svc"));
+    }
+
+    #[test]
+    fn classify_transport_table_exact() {
+        // 表驱动：(is_connect, is_timeout) 四行逐一精确断言变体与 Display。
+        // Display 前缀：Transport = "connection failed: "，Timeout = "request timed out: "。
+        let cases: [(bool, bool, ApiError, &str, bool, bool); 4] = [
+            (
+                true,
+                true,
+                ApiError::Transport("msg".into()),
+                "connection failed: msg",
+                true,
+                false,
+            ),
+            (
+                true,
+                false,
+                ApiError::Transport("msg".into()),
+                "connection failed: msg",
+                true,
+                false,
+            ),
+            (
+                false,
+                true,
+                ApiError::Timeout("msg".into()),
+                "request timed out: msg",
+                false,
+                true,
+            ),
+            (
+                false,
+                false,
+                ApiError::Transport("msg".into()),
+                "connection failed: msg",
+                true,
+                false,
+            ),
+        ];
+        for (is_connect, is_timeout, expected, display, want_transport, want_timeout) in cases {
+            let got = classify_transport(is_connect, is_timeout, "msg");
+            assert_eq!(
+                got, expected,
+                "is_connect={is_connect} is_timeout={is_timeout}"
+            );
+            assert_eq!(
+                got.to_string(),
+                display,
+                "is_connect={is_connect} is_timeout={is_timeout}"
+            );
+            assert_eq!(
+                got.is_transport(),
+                want_transport,
+                "is_connect={is_connect} is_timeout={is_timeout}"
+            );
+            assert_eq!(
+                got.is_timeout(),
+                want_timeout,
+                "is_connect={is_connect} is_timeout={is_timeout}"
+            );
+            assert!(got.is_connect_failure());
+            assert!(got.is_retryable());
+        }
+        // 空消息前缀同样精确（不吞消息、不加额外文案）。
+        assert_eq!(
+            classify_transport(true, true, "").to_string(),
+            "connection failed: "
+        );
+        assert_eq!(
+            classify_transport(false, true, "").to_string(),
+            "request timed out: "
+        );
     }
 
     #[test]
