@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scope": "crates/ui-components",
-  "note": "已存在 findings baseline；ERROR 永不入 baseline。请逐步减少，不要增加。lib.rs common-type-any 1 条为 Dioxus HasMouseData::as_any trait 签名误报，非业务 Any 滥用。25->19 收紧：SegmentedControl(data.rs)/TagInput(form.rs 每 tag)/Tabs(overlay.rs 每行) 删多余 Rc 引用计数 clone，onclick 直 move shared_str 结果、渲染改用借用原值；剩余原为 Rc 共享语义必需的 handler 捕获（EnvEditor 每行 shared_items 等）与该误报。19->17 收紧（round7 F2）：EnvEditor(form.rs) 行迭代抽中间变量 rows 后 shared_items 直 move 进添加按钮闭包，删 add_items clone（行为等价，justrust check+test 通过），form.rs clone 7->6；剩余 6 处为每行三 handler 共享整表、RichText 三按钮、TagInput 两闭包的 Rc 计数 clone 与 Tabs 每行 keydown/取值深拷贝，皆为 Dioxus 'static+FnMut 闭包必需，不可等价消除。",
+  "note": "已存在 findings baseline；ERROR 永不入 baseline。请逐步减少，不要增加。lib.rs common-type-any 1 条为 Dioxus HasMouseData::as_any trait 签名误报，非业务 Any 滥用。25->19 收紧：SegmentedControl(data.rs)/TagInput(form.rs 每 tag)/Tabs(overlay.rs 每行) 删多余 Rc 引用计数 clone，onclick 直 move shared_str 结果、渲染改用借用原值；剩余原为 Rc 共享语义必需的 handler 捕获（EnvEditor 每行 shared_items 等）与该误报。19->17 收紧（round7 F2）：EnvEditor(form.rs) 行迭代抽中间变量 rows 后 shared_items 直 move 进添加按钮闭包，删 add_items clone（行为等价，justrust check+test 通过），form.rs clone 7->6；剩余 6 处为每行三 handler 共享整表、RichText 三按钮、TagInput 两闭包的 Rc 计数 clone 与 Tabs 每行 keydown/取值深拷贝，皆为 Dioxus 'static+FnMut 闭包必需，不可等价消除。 round23 测试误报认领（逐行核实，零 ERROR）：tests/common/event_stubs.rs common-type-any 18 + interactions common-type-any 4 + overlay_keyboard common-type-any 4 = Dioxus Has*Data::as_any trait 签名强制 &dyn Any，与 lib.rs 1 条同性质；interactions rs-missing-error-context 4 为 Option 的 ?（strip_prefix 等），overlay rs-missing-error-context 2 为断言消息字符串含 Err( 子串误伤；overlay rs-n-plus-one 2 为事件日志字符串含 query: 被当查询误伤。全部为规则正则误报，非测试质量问题；src 存量 17 条维持冻结不扩大。",
   "counts": [
     {
       "file": "crates/ui-components/src/lib.rs",
@@ -31,6 +31,42 @@
       "file": "crates/ui-components/src/stitch_primitives/overlay.rs",
       "rule_id": "rs-clone-overuse",
       "severity": "info",
+      "count": 2
+    },
+    {
+      "file": "crates/ui-components/tests/common/event_stubs.rs",
+      "rule_id": "common-type-any",
+      "severity": "warning",
+      "count": 18
+    },
+    {
+      "file": "crates/ui-components/tests/interactions.rs",
+      "rule_id": "common-type-any",
+      "severity": "warning",
+      "count": 4
+    },
+    {
+      "file": "crates/ui-components/tests/interactions.rs",
+      "rule_id": "rs-missing-error-context",
+      "severity": "warning",
+      "count": 4
+    },
+    {
+      "file": "crates/ui-components/tests/overlay_keyboard.rs",
+      "rule_id": "common-type-any",
+      "severity": "warning",
+      "count": 4
+    },
+    {
+      "file": "crates/ui-components/tests/overlay_keyboard.rs",
+      "rule_id": "rs-missing-error-context",
+      "severity": "warning",
+      "count": 2
+    },
+    {
+      "file": "crates/ui-components/tests/overlay_keyboard.rs",
+      "rule_id": "rs-n-plus-one",
+      "severity": "warning",
       "count": 2
     }
   ]

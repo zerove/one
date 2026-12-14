@@ -61,7 +61,7 @@ PYTHONPATH="$HOME/dev/ai_developer_growth${PYTHONPATH:+:$PYTHONPATH}" \
 
 ## 分批清理已有 findings
 
-当前 `ui-components` baseline 共 **29 条** findings（2026-12-10 的 `1c920e1` 已将 clone findings 从 217 收敛到 29：stitch 原语事件回调改 `Rc<str>`/`Rc<…>` 共享捕获、冗余 clone 改借用）。剩余 29 条为 Rc 引用计数 clone（共享语义本身）与测试记录器 clone，均为必要花费；后续以防止新增为主，不再以降低计数为目标。CI 入口为独立的 `.github/workflows/adg.yml`（sparse-checkout ADG 规则源并设 `ADG_RULES_DIR`，运行 `bash scripts/adg-check.sh crates/ui-components`）。
+当前 `ui-components` baseline 共 **51 条** findings，其中 src 存量 17 条（2026-12-10 的 `1c920e1` 已将 clone findings 从 217 收敛：stitch 原语事件回调改 `Rc<str>`/`Rc<…>` 共享捕获、冗余 clone 改借用；余为 Rc 引用计数 clone 的共享语义本身）与 round23 测试误报认领 34 条（逐行核实：`common-type-any` 26 为 Dioxus `Has*Data::as_any` trait 签名强制 `&dyn Any`、`rs-missing-error-context` 6 为 `Option` 的 `?` 或断言消息含 `Err(` 子串、`rs-n-plus-one` 2 为事件日志含 `query:` 子串，均为规则正则误报）。后续以防止新增真实 findings 为主。CI 入口为独立的 `.github/workflows/adg.yml`（sparse-checkout ADG 规则源并设 `ADG_RULES_DIR`，运行 `bash scripts/adg-check.sh crates/ui-components`）。
 
 1. `rs-unwrap` / `common-*` ERROR：直接修，不进 baseline；
 2. `rs-clone-overuse` / `rs-clone-abuse`：先看热路径，改借用 / `Cow` /
