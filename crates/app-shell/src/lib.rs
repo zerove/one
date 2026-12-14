@@ -1397,6 +1397,405 @@ mod tests {
         assert!(BASE_CSS.contains(".app-shell {"));
         assert!(BASE_CSS.contains(".app-nav {"));
     }
+
+    // ---- Round 25: remaining uncovered branches ----
+    // Per-function inventory against the 27 pre-existing tests:
+    // * NoticeKind::as_str: Warning/Error already pinned; no other arms.
+    // * Notice: (Warning|Error) x (Some|None) already pinned by the 4
+    //   combined tests above. NOT covered: Some("") (empty-but-present
+    //   message must still render the detail span), "" title, and
+    //   long/special-char title+message passthrough.
+    // * Shell: title/subtitle/nav/children happy path + inactive nav
+    //   already pinned. NOT covered: multiple nav links (active +
+    //   inactive siblings), multiple children, empty title, long/
+    //   special-char title.
+    // * Empty: one non-empty message pinned. NOT covered: "" message
+    //   and long/special-char passthrough.
+    // * FormShell/LoginScreen: non-empty title/subtitle + one child
+    //   pinned for both. NOT covered: "" title/subtitle.
+    // * Badges (rendered only one variant each before): TicketStatus
+    //   Open/Resolved/Closed, ServiceStatus Degraded/Down/Unknown,
+    //   Role Viewer/Operator had exact-render coverage missing.
+    // * CSS rule bodies: only .notice-warning/.notice-error bodies
+    //   pinned. NOT covered: bodies of .notice/.notice-detail/.empty/
+    //   .login-shell/.login-error/.pager disabled+hover rules.
+    // No callbacks/conditionals exist in Shell/Notice/Empty/
+    // FormShell/LoginScreen beyond Notice's `if let Some(message)`.
+
+    // -- Notice: Some("") keeps the detail span (distinct from None) --
+    fn render_notice_empty_message() -> Element {
+        rsx! { Notice { kind: NoticeKind::Warning, title: "提示".to_string(), message: Some(String::new()) } }
+    }
+
+    #[test]
+    fn notice_some_empty_message_still_renders_detail_parens() {
+        // Branch: `if let Some(message)` with message == "" must take
+        // the Some arm (span present, "（）" text), unlike message=None.
+        let out = rendered(render_notice_empty_message);
+        assert_eq!(out.classes, vec!["notice notice-warning", "notice-detail"]);
+        assert_eq!(out.texts, vec!["（）", "提示"]);
+    }
+
+    fn render_notice_empty_title_no_message() -> Element {
+        rsx! { Notice { kind: NoticeKind::Error, title: String::new(), message: None } }
+    }
+
+    #[test]
+    fn notice_empty_title_without_message_has_no_detail() {
+        // Branch: empty title passthrough; None arm omits detail span.
+        let out = rendered(render_notice_empty_title_no_message);
+        assert_eq!(out.classes, vec!["notice notice-error"]);
+        assert!(!has_text(&out, "（）"), "texts={:?}", out.texts);
+        assert!(
+            out.texts.iter().all(|t| t.is_empty()),
+            "empty title should render only empty text, got {:?}",
+            out.texts
+        );
+    }
+
+    #[test]
+    fn notice_long_and_special_char_text_passes_through_exactly() {
+        // Branch: long/special-char (quotes, angle brackets, newline,
+        // full-width parens) title/message are emitted verbatim.
+        fn render_notice_special() -> Element {
+            rsx! { Notice {
+                kind: NoticeKind::Error,
+                title: "失败<err> \"x\" 'y' & 100%".to_string(),
+                message: Some(String::from("第一行\n第二行（备注）<tag>")),
+            } }
+        }
+        let out = rendered(render_notice_special);
+        assert_eq!(out.classes, vec!["notice notice-error", "notice-detail"]);
+        assert!(has_text(&out, "失败<err> \"x\" 'y' & 100%"));
+        assert!(has_text(&out, "（第一行\n第二行（备注）<tag>）"));
+    }
+
+    // -- Empty: empty message and long/special passthrough --
+    fn render_empty_message() -> Element {
+        rsx! { Empty { message: String::new() } }
+    }
+
+    #[test]
+    fn empty_with_empty_message_renders_class_only() {
+        // Branch: Empty with "" message still renders the .empty node.
+        let out = rendered(render_empty_message);
+        assert_eq!(out.classes, vec!["empty"]);
+        assert!(
+            out.texts.iter().all(|t| t.is_empty()),
+            "texts={:?}",
+            out.texts
+        );
+    }
+
+    #[test]
+    fn empty_long_and_special_char_message_passes_through_exactly() {
+        // Branch: long/special-char message passthrough for Empty.
+        fn render_empty_special() -> Element {
+            rsx! { Empty { message: "暂无数据<0条> \"retry\" & '加载'（请刷新）\n第二行".to_string() } }
+        }
+        let out = rendered(render_empty_special);
+        assert_eq!(out.classes, vec!["empty"]);
+        assert_eq!(
+            out.texts,
+            vec!["暂无数据<0条> \"retry\" & '加载'（请刷新）\n第二行"]
+        );
+    }
+
+    // -- Shell: multiple nav/children, empty & special title --
+    fn render_shell_multi_nav_and_children() -> Element {
+        rsx! {
+            Shell {
+                title: "多导航".to_string(),
+                subtitle: rsx! { p { class: "app-subtitle", "副" } },
+                nav: rsx! {
+                    a { class: "nav-link active", href: "/", "首页" }
+                    a { class: "nav-link", href: "/settings", "设置" }
+                    a { class: "nav-link", href: "/about", "关于" }
+                },
+                p { "第一段" }
+                p { "第二段" }
+            }
+        }
+    }
+
+    #[test]
+    fn shell_multiple_nav_links_only_one_active_and_multiple_children() {
+        // Branch: nav list with 3 links (exactly one .active sibling),
+        // and 2 children nodes; counts pin each slot's multiplicity.
+        let out = rendered(render_shell_multi_nav_and_children);
+        assert_eq!(
+            class_count(&out, "nav-link"),
+            3,
+            "classes={:?}",
+            out.classes
+        );
+        assert_eq!(class_count(&out, "active"), 1, "classes={:?}", out.classes);
+        assert_eq!(class_count(&out, "app-nav"), 1);
+        assert_eq!(class_count(&out, "app-shell"), 1);
+        for text in ["首页", "设置", "关于", "第一段", "第二段", "多导航", "副"] {
+            assert!(has_text(&out, text), "missing text {text}: {:?}", out.texts);
+        }
+    }
+
+    fn render_shell_empty_title() -> Element {
+        rsx! {
+            Shell {
+                title: String::new(),
+                subtitle: rsx! { p { class: "app-subtitle", "Sub" } },
+                nav: rsx! { a { class: "nav-link", href: "/a", "A" } },
+                p { "正文" }
+            }
+        }
+    }
+
+    #[test]
+    fn shell_empty_title_still_renders_all_slots() {
+        // Branch: "" title passthrough; subtitle/nav/children unaffected.
+        let out = rendered(render_shell_empty_title);
+        assert_eq!(
+            class_count(&out, "app-shell"),
+            1,
+            "classes={:?}",
+            out.classes
+        );
+        assert_eq!(class_count(&out, "app-header"), 1);
+        assert_eq!(class_count(&out, "app-nav"), 1);
+        assert!(has_text(&out, "Sub") && has_text(&out, "A") && has_text(&out, "正文"));
+        assert!(
+            out.texts
+                .iter()
+                .filter(|t| !t.is_empty())
+                .all(|t| { t.contains("app-shell") || *t == "Sub" || *t == "A" || *t == "正文" }),
+            "unexpected non-empty text from empty title: {:?}",
+            out.texts
+        );
+    }
+
+    #[test]
+    fn shell_long_and_special_char_title_passes_through() {
+        // Branch: long/special-char title passthrough in the h1 slot.
+        fn render_shell_special_title() -> Element {
+            rsx! {
+                Shell {
+                    title: "标题<Title> \"q\" & 'a'（全角）".to_string(),
+                    subtitle: rsx! { p { class: "app-subtitle", "S" } },
+                    nav: rsx! { a { class: "nav-link", href: "/", "Home" } },
+                    p { "Body" }
+                }
+            }
+        }
+        let out = rendered(render_shell_special_title);
+        assert!(has_text(&out, "标题<Title> \"q\" & 'a'（全角）"));
+        assert_eq!(class_count(&out, "app-shell"), 1);
+    }
+
+    // -- FormShell/LoginScreen: empty title/subtitle --
+    fn render_form_shell_empty_title_subtitle() -> Element {
+        rsx! { FormShell { title: String::new(), subtitle: String::new(), span { "kid" } } }
+    }
+
+    #[test]
+    fn form_shell_empty_title_and_subtitle_keep_classes_and_child() {
+        // Branch: "" title/subtitle passthrough; classes+child intact.
+        let out = rendered(render_form_shell_empty_title_subtitle);
+        assert_eq!(
+            out.classes,
+            vec!["login-shell", "login-card", "login-title", "login-subtitle"]
+        );
+        assert!(has_text(&out, "kid"));
+    }
+
+    fn render_login_screen_empty_title_subtitle() -> Element {
+        rsx! { LoginScreen { title: String::new(), subtitle: String::new(), span { "kid" } } }
+    }
+
+    #[test]
+    fn login_screen_empty_title_and_subtitle_keep_classes_and_child() {
+        // Branch: LoginScreen delegation with "" title/subtitle.
+        let out = rendered(render_login_screen_empty_title_subtitle);
+        assert_eq!(
+            out.classes,
+            vec!["login-shell", "login-card", "login-title", "login-subtitle"]
+        );
+        assert!(has_text(&out, "kid"));
+    }
+
+    // -- Remaining badge variants: exact render per variant --
+    fn render_ticket_badge_open() -> Element {
+        rsx! { ui_components::TicketStatusBadge { status: shared_types::TicketStatus::Open } }
+    }
+
+    #[test]
+    fn ticket_status_badge_open_renders_exact_class_and_label() {
+        let out = rendered(render_ticket_badge_open);
+        assert_eq!(out.classes, vec!["badge badge-open"]);
+        assert_eq!(out.texts, vec!["open"]);
+    }
+
+    fn render_ticket_badge_resolved() -> Element {
+        rsx! { ui_components::TicketStatusBadge { status: shared_types::TicketStatus::Resolved } }
+    }
+
+    #[test]
+    fn ticket_status_badge_resolved_renders_exact_class_and_label() {
+        let out = rendered(render_ticket_badge_resolved);
+        assert_eq!(out.classes, vec!["badge badge-resolved"]);
+        assert_eq!(out.texts, vec!["resolved"]);
+    }
+
+    fn render_ticket_badge_closed() -> Element {
+        rsx! { ui_components::TicketStatusBadge { status: shared_types::TicketStatus::Closed } }
+    }
+
+    #[test]
+    fn ticket_status_badge_closed_renders_exact_class_and_label() {
+        let out = rendered(render_ticket_badge_closed);
+        assert_eq!(out.classes, vec!["badge badge-closed"]);
+        assert_eq!(out.texts, vec!["closed"]);
+    }
+
+    fn render_status_badge_degraded() -> Element {
+        rsx! { ui_components::StatusBadge { status: shared_types::ServiceStatus::Degraded } }
+    }
+
+    #[test]
+    fn status_badge_degraded_renders_exact_class_and_label() {
+        let out = rendered(render_status_badge_degraded);
+        assert_eq!(out.classes, vec!["badge badge-degraded"]);
+        assert_eq!(out.texts, vec!["degraded"]);
+    }
+
+    fn render_status_badge_down() -> Element {
+        rsx! { ui_components::StatusBadge { status: shared_types::ServiceStatus::Down } }
+    }
+
+    #[test]
+    fn status_badge_down_renders_exact_class_and_label() {
+        let out = rendered(render_status_badge_down);
+        assert_eq!(out.classes, vec!["badge badge-down"]);
+        assert_eq!(out.texts, vec!["down"]);
+    }
+
+    fn render_status_badge_unknown() -> Element {
+        rsx! { ui_components::StatusBadge { status: shared_types::ServiceStatus::Unknown } }
+    }
+
+    #[test]
+    fn status_badge_unknown_renders_exact_class_and_label() {
+        // Branch: the #[default] ServiceStatus variant.
+        let out = rendered(render_status_badge_unknown);
+        assert_eq!(out.classes, vec!["badge badge-unknown"]);
+        assert_eq!(out.texts, vec!["unknown"]);
+    }
+
+    fn render_role_badge_viewer() -> Element {
+        rsx! { RoleBadge { role: shared_types::Role::Viewer } }
+    }
+
+    #[test]
+    fn role_badge_viewer_renders_exact_class_and_label() {
+        // Branch: the #[default] Role variant via the app-shell re-export.
+        let out = rendered(render_role_badge_viewer);
+        assert_eq!(out.classes, vec!["badge badge-role-viewer"]);
+        assert_eq!(out.texts, vec!["viewer"]);
+    }
+
+    fn render_role_badge_operator() -> Element {
+        rsx! { RoleBadge { role: shared_types::Role::Operator } }
+    }
+
+    #[test]
+    fn role_badge_operator_renders_exact_class_and_label() {
+        let out = rendered(render_role_badge_operator);
+        assert_eq!(out.classes, vec!["badge badge-role-operator"]);
+        assert_eq!(out.texts, vec!["operator"]);
+    }
+
+    // -- CSS rule bodies not previously pinned --
+    fn css_rule_body(selector: &str) -> Option<String> {
+        BASE_CSS
+            .split(selector)
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .map(|body| body.to_string())
+    }
+
+    #[test]
+    fn notice_base_and_detail_css_rule_bodies_are_exact() {
+        // Branch: .notice base body + .notice-detail body content.
+        let base = css_rule_body(".notice {");
+        assert!(base.is_some());
+        match base {
+            Some(body) => {
+                assert!(
+                    body.contains("border-radius: var(--rounded-md)"),
+                    "body={body}"
+                );
+                assert!(body.contains("line-height: 1.6"), "body={body}");
+            }
+            None => {}
+        }
+        let detail = css_rule_body(".notice-detail {");
+        assert!(detail.is_some());
+        match detail {
+            Some(body) => {
+                assert!(
+                    body.contains("color: var(--on-surface-variant)"),
+                    "body={body}"
+                );
+                assert!(body.contains("font-size: 13px"), "body={body}");
+            }
+            None => {}
+        }
+    }
+
+    #[test]
+    fn empty_and_login_css_rule_bodies_are_exact() {
+        // Branch: .empty / .login-shell / .login-error rule bodies.
+        let cases = [
+            (".empty {", "text-align: center"),
+            (".empty {", "padding: 32px 0"),
+            (".login-shell {", "max-width: 420px"),
+            (".login-error {", "color: var(--dark-error)"),
+            (".login-error {", "font-size: 13px"),
+        ];
+        for (selector, needle) in cases {
+            let body = css_rule_body(selector);
+            assert!(body.is_some(), "missing rule {selector}");
+            match body {
+                Some(found) => assert!(
+                    found.contains(needle),
+                    "rule {selector} should contain {needle:?}, body={found}"
+                ),
+                None => {}
+            }
+        }
+    }
+
+    #[test]
+    fn pager_css_rule_bodies_are_exact() {
+        // Branch: pager disabled/hover states (user-visible gating).
+        let disabled = css_rule_body(".pager button:disabled {");
+        assert!(disabled.is_some());
+        match disabled {
+            Some(body) => {
+                assert!(body.contains("opacity: 0.4"), "body={body}");
+                assert!(body.contains("cursor: not-allowed"), "body={body}");
+            }
+            None => {}
+        }
+        let hover = css_rule_body(".pager button:hover:not(:disabled) {");
+        assert!(hover.is_some());
+        match hover {
+            Some(body) => assert!(
+                body.contains("background: var(--surface-container-high)"),
+                "body={body}"
+            ),
+            None => {}
+        }
+        assert!(BASE_CSS.contains(".app-header {"));
+        assert!(BASE_CSS.contains(".app-subtitle {"));
+    }
 }
 
 /// 无业务语义的表单布局包装：登录页等表单类页面复用它以获得统一的暗色外观。
