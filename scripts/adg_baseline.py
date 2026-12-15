@@ -131,6 +131,20 @@ def snapshot(scope: str, baseline: Path) -> int:
         return 1
 
     current = counts(issues, include_errors=False)
+    # 棘轮保护：已有 baseline 时，current 总数超过既有基线总数即拒绝写入，
+    # 防止误运行 snapshot 时把新增 findings 扩大写入基线。基线只减不增。
+    if baseline.exists():
+        previous = load_baseline(baseline)
+        current_total = sum(current.values())
+        previous_total = sum(previous.values())
+        if current_total > previous_total:
+            print(
+                f"拒绝 snapshot：current findings 总数 {current_total} 超过既有 baseline 总数 "
+                f"{previous_total}；基线只减不增，禁止通过 snapshot 扩大基线。请先修复新增 findings。",
+                file=sys.stderr,
+            )
+            return 1
+
     baseline.parent.mkdir(parents=True, exist_ok=True)
     baseline.write_text(
         json.dumps(baseline_payload(scope, current), ensure_ascii=False, indent=2) + "\n",

@@ -47,18 +47,6 @@ jobs:
       - name: scripts/test.sh (fmt + clippy -D warnings + tests + demo)
         run: JUSTRUST=cargo bash scripts/test.sh
 
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Run tests
-        run: cargo test --workspace
-
-      - name: Clippy (demo feature)
-        run: cargo clippy -p service-mesh --all-targets --features demo -- -D warnings
-
-      - name: Run tests (demo feature)
-        run: cargo test -p service-mesh --features demo
-
       - name: Build server (release)
         run: cargo build -p server --release
 

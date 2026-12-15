@@ -8,6 +8,10 @@
 
 - **`error`：永远失败，不能写入 baseline。**
 - **新增 findings / 数量增加：失败。**
+- **基线只减不增**。运行 `snapshot` 时，若 current 非 ERROR findings 总数超过既有
+  baseline 总数，脚本会拒绝写入、输出明确 stderr 信息并返回非 0（不改写 baseline 文件）。
+  这仅防误运行 snapshot 扩大基线；不做 CI 侧的 baseline 计数比较（CI 仍跑 `check` 按 fingerprint 比较）。
+- **本地门禁唯一入口：`bash scripts/test.sh`**（fmt + clippy `-D warnings` + workspace 测试 + service-mesh demo）。禁止手敲 fmt/clippy/test 子集代替。
 - 已有 findings：可以冻结，但不能把“重新 snapshot”当作修复。
 - 数量减少：报告改善；定期重新生成 baseline 应由人工确认。
 - fingerprint 不含行号 / 列号，避免普通代码移动造成噪声；
@@ -38,7 +42,7 @@ python3 scripts/adg_baseline.py snapshot crates/ui-components \
   --baseline .adg-baseline/ui-components.json
 ```
 
-**只允许在当前 scope 没有 ERROR 时 snapshot。**
+**只允许在当前 scope 没有 ERROR 时 snapshot；且 current 总数超过既有 baseline 总数时会被拒绝写入（见上“基线只减不增”）。**
 更新 baseline 前必须：
 
 1. 先运行 `adg check <scope>` 查看完整 findings；
