@@ -1,15 +1,15 @@
 # Architecture
 
 ```text
-apps/web-client -> examples/service-mesh (+ platform)
-apps/desktop-app -> examples/service-mesh (+ platform)
-apps/mobile-app -> examples/service-mesh (+ platform)
+apps/web-client -> crates/service-mesh (+ platform)
+apps/desktop-app -> crates/service-mesh (+ platform)
+apps/mobile-app -> crates/service-mesh (+ platform)
 
 # The three apps are thin shells: each only installs a PlatformHandle
 # (detect / desktop / mobile) and launches service-mesh's Root/App.
 # All product business (Route enum, App component, pages) lives in service-mesh.
 
-examples/service-mesh (crate `service-mesh`, publish=false)
+crates/service-mesh (crate `service-mesh`, publish=false)
   -> shared-types, api-client, app-state, app-shell, platform, ui-components
      (no storage-db / core-engine: business state goes over HTTP via
       api-client, or uses built-in demo data under the `demo` feature)
@@ -29,20 +29,20 @@ crates/cli (one-cli, bin) -> api-client + shared-types（脚手架本地命令 +
 - `shared-types`: contract only. No UI or runtime dependencies.
 - `api-client`: pure Rust HTTP client. Used by `app-state` and Service Mesh pages. Bearer `token`, `is_unauthorized`, auth + user endpoints.
 - `app-state`: pagination state machine + auth session. Owns `LoadState`, page math, `ListState<T>`, `Session`/`SessionState`, `LoginClient`, `sign_in`, and returns plain values.
-- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain. Provides `Shell`/`Notice`/`Empty`, `FormShell`, `LoginScreen`, CSS. (`AppNav` and `Pager` are local to `examples/service-mesh/src/lib.rs`, not app-shell; there is no `Table` component in app-shell.) Actual Cargo.toml `dioxus` + `ui-components` + `shared-types`; `RoleBadge` is `ui-components` (re-exported by app-shell), `app-shell::Notice` is separate.
+- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain. Provides `Shell`/`Notice`/`Empty`, `FormShell`, `LoginScreen`, CSS. (`AppNav` and `Pager` are local to `crates/service-mesh/src/lib.rs`, not app-shell; there is no `Table` component in app-shell.) Actual Cargo.toml `dioxus` + `ui-components` + `shared-types`; `RoleBadge` is `ui-components` (re-exported by app-shell), `app-shell::Notice` is separate.
 - `platform`: platform capability abstraction used by apps via `PlatformHandle`. Actual `serde_json` + `thiserror` + `shared-types` + wasm. `get_item`/`set_item`/`remove_item` + session helpers (`SESSION_STORAGE_KEY`, `remember_session`/`recall_session`/`forget_session`).
-- `examples/service-mesh` (crate `service-mesh`): the shared product business layer for all three apps (`web-client`/`desktop-app`/`mobile-app` each depend on it). It holds the `Route` enum and `App` component (`examples/service-mesh/src/lib.rs`) plus the page modules (`services`/`tickets`/`auth`/`playground`, etc.). It is not a removable/example-only slice: removing it would remove the product UI of all three apps. `examples/` is only a repository-layout choice. Renaming the crate or moving the directory would touch the three apps' dependencies, CI and dx configuration, so it needs a separate cost/benefit assessment; it is intentionally not done here.
+- `crates/service-mesh` (crate `service-mesh`): the shared product business layer for all three apps (`web-client`/`desktop-app`/`mobile-app` each depend on it). It holds the `Route` enum and `App` component (`crates/service-mesh/src/lib.rs`) plus the page modules (`services`/`tickets`/`auth`/`playground`, etc.). It is not a removable/example-only slice: removing it would remove the product UI of all three apps. It lives under `crates/` as the product layer alongside the 11 base crates (base crates are the ones with no product business; `service-mesh` only composes base interfaces).
 - `server`: binary entrypoint. Reads env (`DATABASE_PATH`/`BIND_ADDR`/`AUTH_ENABLED`/`SEED_ADMIN_USERNAME`/`SEED_ADMIN_PASSWORD`), seeds admin, starts `api-server`.
 - `cli` (`one`): scaffold (`new`/`add`/`dev`/`build`) plus backend command group (`login`/`logout`/`me`/`users`/`services`/`tickets`/`resources`/`sync`) via `api-client`. CLI token is stored separately from the frontend: `~/.config/one/token` (XDG_CONFIG_HOME first, mode `0600`); `ONE_TOKEN` overrides the file. Passwords arrive via `--password`/`ONE_PASSWORD` and are never written to disk.
 
 ## How to add a page
 
-1. Add a route variant and route component in `examples/service-mesh/src/lib.rs`.
+1. Add a route variant and route component in `crates/service-mesh/src/lib.rs`.
 2. Put the page in `services.rs`, `tickets.rs` or a new module.
 3. Return a `Shell` with `AppNav` and use `ListState` + `load_*` for data.
 4. Add CSS to `crates/app-shell/src/lib.rs` if needed.
 
-Example: the services page lives in `examples/service-mesh/src/services.rs` (registered in `examples/service-mesh/src/lib.rs`).
+Example: the services page lives in `crates/service-mesh/src/services.rs` (registered in `crates/service-mesh/src/lib.rs`).
 
 ## How to add an API method
 

@@ -1,6 +1,6 @@
 # Rust 高性能全栈跨平台基础框架（含 Service Mesh 产品业务层）
 
-一套用于快速开发全栈跨平台不同类型应用的高性能、低资源占用、极致使用体验的基础框架，其中 `examples/service-mesh`（crate `service-mesh`，位于 `examples/` 仅为仓库布局选择）是三端共享的产品业务层，不可删除。架构口径以 [`docs/architecture.md`](docs/architecture.md) 为唯一事实来源。
+一套用于快速开发全栈跨平台不同类型应用的高性能、低资源占用、极致使用体验的基础框架，其中 `crates/service-mesh`（crate `service-mesh`，位于 `crates/` 产品层）是三端共享的产品业务层，不可删除。架构口径以 [`docs/architecture.md`](docs/architecture.md) 为唯一事实来源。
 
 ## 架构
 
@@ -26,7 +26,7 @@ api-server -> core-engine -> storage-db -> shared-types
 
 ```text
 apps/*/src/main.rs          由平台注入 PlatformHandle，启动 service_mesh::App
-examples/service-mesh       产品业务层：Router、登录、服务页、工单页、Mock 数据（三端唯一产品业务层，不可删除）
+crates/service-mesh       产品业务层（与 11 个底座 crate 并列，见下方项目结构）：Router、登录、服务页、工单页、Mock 数据（三端唯一产品业务层，不可删除）
 crates/api-client           纯 Rust HTTP 客户端，支持 Web/native 运行时配置
 crates/app-state            分页状态机 + 认证会话（Session/LoginClient），负责统一的 Loaded/Failed 语义
 crates/app-shell            Dioxus 通用布局：Shell/Notice/Empty、FormShell/LoginScreen（`ui-components` + `shared-types`；`RoleBadge` 由 `ui-components` 再导出；`Table` 在 `ui-components`、本地 `Pager`/`AppNav` 在 `service-mesh`，均不在 app-shell）
@@ -39,7 +39,7 @@ crates/storage-db           SQLite 持久化、迁移
 分层边界：
 
 - `api-client`、`app-state`、`shared-types` 是无 UI 的基础层；`app-shell` 只负责通用布局；实际 `dioxus` + `ui-components` + `shared-types`；`RoleBadge` 在 `ui-components`；`app-shell::Notice` 独立于 `ui-components::Notice`。
-- Service Mesh 业务（`service-mesh` crate）是三端共享的产品业务层，位于 `examples/service-mesh` 仅为仓库布局选择，不可直接删除；删除它将同时移除三端产品 UI。完整分层与依赖以 [`docs/architecture.md`](docs/architecture.md) 为准。
+- Service Mesh 业务（`service-mesh` crate）是三端共享的产品业务层，位于 `crates/service-mesh`，不可直接删除；删除它将同时移除三端产品 UI。完整分层与依赖以 [`docs/architecture.md`](docs/architecture.md) 为准。
 - 平台能力通过 `platform::PlatformHandle` 注入到应用，产品业务层只消费接口。
 
 ## 快速开始
@@ -178,7 +178,7 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 - 鉴权开启时：`/health` + `POST /api/auth/login` 免鉴权；其余需 Bearer；写操作需 `can_write`；`/api/users` 需 admin `can_manage_users`。
 - 用户管理（admin）：`GET /api/users` / `POST /api/users`（`201`）/ `DELETE /api/users/{id}`（`204`，禁止删除最后一个 admin）。
 - 种子管理员：`SEED_ADMIN_USERNAME` + `SEED_ADMIN_PASSWORD`，启动 `seed_admin`（幂等；仅两者非空时尝试）。
-- 前端 `examples/service-mesh`：`Route::Login` + `LoginForm`；token 存 `platform` `app.session`；启动 `me()` 恢复；`401` 自动登出；`demo` 用 `admin/admin-demo-pass` 跳过网络。
+- 前端 `crates/service-mesh`：`Route::Login` + `LoginForm`；token 存 `platform` `app.session`；启动 `me()` 恢复；`401` 自动登出；`demo` 用 `admin/admin-demo-pass` 跳过网络。
 - 角色 `viewer`/`operator`/`admin`；密码 `pbkdf2-sha256$120000$salt_hex$hash_hex`；token TTL `SESSION_TTL_SECONDS`（8h）。
 - 详见 [`docs/service-mesh.md`](docs/service-mesh.md#认证与用户管理)。
 
@@ -239,11 +239,11 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 
 ## 如何替换业务层并开始自定义开发
 
-`examples/service-mesh`（crate `service-mesh`）是三端（web/desktop/mobile）唯一的产品业务层，不可直接删除：三端的 `Cargo.toml` 都依赖它，直接删目录只会断裂三端，不会得到可运行底座。口径以 [`docs/architecture.md`](docs/architecture.md) 为准。
+`crates/service-mesh`（crate `service-mesh`）是三端（web/desktop/mobile）唯一的产品业务层，不可直接删除：三端的 `Cargo.toml` 都依赖它，直接删目录只会断裂三端，不会得到可运行底座。口径以 [`docs/architecture.md`](docs/architecture.md) 为准。
 
 若要换成自己的业务，按“替换业务层”而非“删除示例”推进：
 
-1. 在 `examples/service-mesh` 的位置新建或替换业务 crate（保持 crate 名、根组件入口与 `Root`/`App` 契约不变），或另建业务 crate 后同步修改三端 `apps/*/Cargo.toml` 依赖、根 `Cargo.toml` workspace members、`scripts/test.sh` 及 CI/dx 配置。
+1. 在 `crates/service-mesh` 的位置新建或替换业务 crate（保持 crate 名、根组件入口与 `Root`/`App` 契约不变），或另建业务 crate 后同步修改三端 `apps/*/Cargo.toml` 依赖、根 `Cargo.toml` workspace members、`scripts/test.sh` 及 CI/dx 配置。
 2. 复用底座接口：业务状态经 `api-client` 走 HTTP（或 `demo` feature 下用内置演示数据），不要把业务耦合进 `crates/*` 底座 crate；领域校验与持久化落在后端链 `server -> api-server -> core-engine -> storage-db -> shared-types`。
 3. 按 [`docs/architecture.md`](docs/architecture.md) 的「How to add a page」在业务层内增加 Route 与页面模块。
 4. 替换完成后删除旧业务代码前先保证三端可编译并通过 `bash scripts/test.sh`；`scripts/clean-example.sh` 是带守卫的历史脚本，默认拒绝执行，不再承诺删了能跑，不要用它一键净化。
@@ -267,8 +267,7 @@ crates/
   shared-types/     跨端契约类型
   storage-db/       SQLite 持久化
   ui-components/    展示组件
-examples/
-  service-mesh/     产品业务层（crate `service-mesh`，三端共用，不可删除，见 docs/architecture.md）
+  service-mesh/     产品层：三端共享产品业务（crate `service-mesh`，三端共用，不可删除，见 docs/architecture.md；与上方 11 个底座 crate 并列）
 scripts/
   test.sh
   e2e.sh

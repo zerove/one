@@ -50,7 +50,7 @@ justrust test -p <crate>
 - 共享类型唯一来源：`shared-types` 的 DTO 与常量；api-client、app-state、app-shell 只消费不另定义同名 DTO。
 - 平台能力：只经 `platform::PlatformHandle` trait 注入（Web localStorage / Desktop 文件 / Mobile 打开链接）；禁止在业务 crate 直接读 `cfg(target_os)` 做行为分支，确需时抽纯函数并补单测（见提交 823fb19 前例）。
 - 会话：token 存储键 `app.session`；Session 含 `expires_at`，过期判定在 app-state，禁止各端自判。
-- 分层边界：api-client、app-state、shared-types 无 UI；app-shell 只做布局导航通知，不含业务状态；service-mesh 是三端共享的产品业务层（位于 `examples/service-mesh` 仅为布局选择），不可删除，替换见 README「如何替换业务层」；分层以 docs/architecture.md 为唯一事实来源。
+- 分层边界：api-client、app-state、shared-types 无 UI；app-shell 只做布局导航通知，不含业务状态；service-mesh 是三端共享的产品业务层（位于 `crates/service-mesh` 产品层），不可删除，替换见 README「如何替换业务层」；分层以 docs/architecture.md 为唯一事实来源。
 
 ## 4. 测试矩阵要求（四角色：设计者列矩阵，实现者照做，验证者核对）
 

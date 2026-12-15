@@ -6,7 +6,6 @@ module.exports = {
         content: [
     './index.html',
     '../../crates/**/*.rs',
-    '../../examples/**/*.rs',
     '../../apps/**/*.rs',
   ],
   plugins: [

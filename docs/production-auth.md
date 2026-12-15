@@ -23,7 +23,7 @@
 
 ## 可选但建议
 
-- [ ] `scripts/clean-example.sh` 移除 `examples/service-mesh` 后，确认 `apps/*` 不再依赖 `service_mesh`。
+- [ ] `scripts/clean-example.sh` 移除 `crates/service-mesh` 后，确认 `apps/*` 不再依赖 `service_mesh`。
 - [ ] `AUTH_ENABLED=1` + `SEED_ADMIN_*` smoke：`/health`、`POST /api/auth/login`、`GET /api/auth/me`、受保护写、admin `/api/users`、`POST /api/auth/logout`。
 - [ ] `AUTH_ENABLED=0` 仅在隔离环境 smoke；确认不能被生产继承。
 - [ ] Linux/Windows/macOS desktop smoke；Android/iOS 真机；不把 `scripts/build.sh` 当真机 E2E。

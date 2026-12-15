@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // feedback/overlay extended primitives (feedback.rs / overlay.rs / nav.rs +
-// examples/service-mesh/src/playground.rs extended-demo instances).
+// crates/service-mesh/src/playground.rs extended-demo instances).
 // External-url primitives assert only static container/alt/src contracts,
 // never network load completion. Interactive tests each goto fresh page to
 // isolate shared signals (open_drawer etc.).

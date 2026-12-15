@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 // P2 static singleton contract tests (round10). Each id/variant/text below was
 // verified against crates/ui-components/src/stitch_primitives/{data,nav,feedback,form}.rs
-// and examples/service-mesh/src/playground.rs before landing. Shared-signal
+// and crates/service-mesh/src/playground.rs before landing. Shared-signal
 // "active" items (nav_active / filter_active) are deliberately NOT asserted.
 
 test('Steps SegmentedControl PageHeader static contracts on playground', async ({ page }) => {

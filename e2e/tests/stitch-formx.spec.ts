@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // Round 11 formx lane: contract tests for extended form primitives instantiated
-// in examples/service-mesh/src/playground.rs extended-demo area.
+// in crates/service-mesh/src/playground.rs extended-demo area.
 // Every assertion below was derived by personally reading
 // crates/ui-components/src/stitch_primitives/form.rs + playground.rs instances:
 //   - NumberInput  form.rs:609-611 id number-input-default/type number-input/variant default;

@@ -11,7 +11,7 @@ members = [
     "crates/api-server",
     "crates/server",
     "crates/ui-components",
-    "examples/service-mesh",
+    "crates/service-mesh",
     "apps/web-client",
     "apps/desktop-app",
     "apps/mobile-app",
