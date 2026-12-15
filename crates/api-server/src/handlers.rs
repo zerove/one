@@ -57,6 +57,29 @@ pub(crate) async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { status: "ok" })
 }
 
+/// 就绪探针：执行一次轻量存储读探活。成功 200 `{"status":"ok"}`；
+/// 存储读失败返回 503 与现有错误信封 `{"error":{"code","message"}}` 一致
+/// （code=`not_ready`）。不记录任何请求头/体；错误经 `tracing::error!` 留痕。
+pub(crate) async fn readiness(
+    State(state): State<AppState>,
+) -> Result<Json<HealthResponse>, ApiError> {
+    // get_services(limit=1) 是一次真实只读查询：表缺失/IO/锁异常在此暴露，
+    // 比 SELECT 1 更贴近实际读路径，且零新增 core-engine 接口。
+    if let Err(error) = run_blocking(state, |engine| {
+        engine.get_services(None, Some(1), Some(0)).map(|_| ())
+    })
+    .await
+    {
+        tracing::error!(error = %error, "readiness check failed");
+        return Err(ApiError::Client {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "not_ready",
+            message: "storage not ready".into(),
+        });
+    }
+    Ok(Json(HealthResponse { status: "ok" }))
+}
+
 pub(crate) async fn route_not_found() -> ApiError {
     ApiError::route_not_found()
 }
