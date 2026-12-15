@@ -9,7 +9,7 @@ Rust 全栈跨平台基础框架（11 crate：api-client、api-server、app-shel
 
 ## 本项目特有规则
 
-- **唯一门禁入口**：`bash scripts/test.sh`（fmt --check + clippy -D warnings + workspace 测试 + service-mesh demo）。禁止手敲子集命令代替；窄验证可用 `justrust check -p <crate>`，但宣称完成前必须跑全量入口。
+- **门禁分三级**（细节与 job 清单以 CONSTRAINTS.md 第 1 节为准）：开发迭代用本地窄验证 `justrust check/test -p <crate>`，只算迭代不算完成；宣称完成前必须本地跑全量 `bash scripts/test.sh`；跨平台 check、web `dx build`、cargo-deny、ADG、E2E 等本地跑不到的项以远端 CI 该提交全绿为最终验收，CI 未绿不得宣称完成。禁止手敲子集命令代替全量入口。
 - **TS 侧**：apps/web-client 的 public/app.css 非空、`dx build --release --platform web` 在 CI 校验；改前端后本地至少跑该构建。
 - **跨平台**：desktop-app 需过 windows/macos check，mobile-app 需过 `aarch64-linux-android` check；只在 Linux 绿不等于完成。
 - **基线只减不增**：`.adg-baseline/ui-components.json` 只许减少，禁止以重新 snapshot 代替修复；error 级别永不进基线。机制见 `docs/adg-baseline.md`。

@@ -212,11 +212,13 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 ## 验证
 
 ```bash
-./scripts/test.sh       # fmt 检查 + clippy(-D warnings) + workspace 测试 + demo feature 检查
+./scripts/test.sh       # 本地全量门禁：fmt 检查 + clippy(-D warnings) + workspace 测试 + demo feature 检查
 ./scripts/e2e.sh        # release server + Web E2E
 ./scripts/build.sh      # server + desktop + web
 ./validate_build.sh     # test + build
 ```
+
+完成口径分三级，细节以 `CONSTRAINTS.md` 第 1 节为准：开发迭代用窄验证 `justrust check/test -p <crate>`（不算完成）；宣称完成前须本地 `scripts/test.sh` 全绿；跨平台 check、web 发布构建、cargo-deny、ADG、E2E 以推送后远端 CI 在该提交上全绿为最终验收。
 
 注：`.plan/` 被 `.gitignore` 排除、不入库，仅作本地只读开发契约参考。
 
