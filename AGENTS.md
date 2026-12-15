@@ -1,0 +1,29 @@
+# one 项目代理入口（薄覆盖层）
+
+> 全局基准在 `~/.jcode/AGENTS.md`（分级路由、四角色契约、SOP），本文件只写本项目特有覆盖，不重复全局条文。
+> 机器可验门禁见同目录 `CONSTRAINTS.md`，与本文件冲突时以 CONSTRAINTS.md 的数字与命令为准。
+
+## 项目一句话
+
+Rust 全栈跨平台基础框架（11 crate：api-client、api-server、app-shell、app-state、cli、core-engine、platform、server、shared-types、storage-db、ui-components），Service Mesh 业务示例在 `examples/service-mesh`，删示例底座仍完整。分层与依赖方向以 README「架构」节为准。
+
+## 本项目特有规则
+
+- **唯一门禁入口**：`bash scripts/test.sh`（fmt --check + clippy -D warnings + workspace 测试 + service-mesh demo）。禁止手敲子集命令代替；窄验证可用 `justrust check -p <crate>`，但宣称完成前必须跑全量入口。
+- **TS 侧**：apps/web-client 的 public/app.css 非空、`dx build --release --platform web` 在 CI 校验；改前端后本地至少跑该构建。
+- **跨平台**：desktop-app 需过 windows/macos check，mobile-app 需过 `aarch64-linux-android` check；只在 Linux 绿不等于完成。
+- **基线只减不增**：`.adg-baseline/ui-components.json` 只许减少，禁止以重新 snapshot 代替修复；error 级别永不进基线。机制见 `docs/adg-baseline.md`。
+- **错误模型**：API 错误统一 `{"error":{"code","message"}}`；crate 层错误用 thiserror 定义，禁用字符串错误与吞错（全局禁令的本项目落点）。
+- **平台注入**：`platform::PlatformHandle` 由各 app 入口注入，业务代码只消费 trait 接口，禁止在 crate 内直读环境决定平台行为。
+- **语言**：注释、文档、提交信息中文，标识符英文（承接全局语言一致性，不再展开）。
+
+##Bad ↔ Good 正反例
+
+- Bad：为过 clippy 加 `#![allow(...)]` 或删测试。Good：修根因；确需豁免时只在 CONSTRAINTS.md 登记并限期。
+- Bad：改 `shared-types` 的 DTO 字段不同步 api-client 与测试矩阵。Good：先改契约（CONSTRAINTS 接口节）→ 改类型 → 改消费方 → 跑矩阵测试。
+- Bad：在 `examples/service-mesh` 里沉淀底座能力。Good：示例只组合底座接口，底座能力落对应 crate 并补单测。
+
+## 任务路由补充
+
+- 改单个 crate 内部逻辑按 standard；改 shared-types/platform trait 或跨 crate 契约按 ultra，走全局技能 `role-coordination` 四角色。
+- 计划文档与 README 架构冲突时先改 README 口径再动代码，不许两套并存。
