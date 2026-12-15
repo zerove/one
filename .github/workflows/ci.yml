@@ -232,6 +232,126 @@ jobs:
       - name: Check mobile app (Android)
         run: cargo check -p mobile-app --target aarch64-linux-android --all-targets
 
+  # Android APK 构建（mobile-check 之后）：本机 dx 0.7.10 的 `dx build --help`
+  # 确认支持 `--android`/`--platform android`，故优先用 dx 而非 cargo-apk /
+  # cargo-ndk+gradle 模板（后两者需自备 AndroidManifest/gradle 模板，与 Dioxus
+  # 的 mobile 入口重复）。前置：钉版工具链 Android target、NDK r27（与
+  # mobile-check 同法裸名链接）、Android SDK（runner 预装，本步显式校验
+  # build-tools/platforms，缺失则 sdkmanager 补装）、JDK 17（dx 的 android
+  # 构建走 gradle 模板）、dx 0.7.10（与 web job 同版同 sha256）。风险：dx 0.7
+  # android 还可能要求应用图标/AndroidManifest 等模板文件，mobile-app 目前
+  # 只有 Cargo.toml + src/main.rs，首次 CI 若因模板缺失失败属真实信号（非
+  # 配置错误），届时按 dx 报错补模板文件，不得靠放宽容忍变绿。
+  mobile-android-apk:
+    name: Mobile APK (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install pinned toolchain target
+        run: rustup toolchain install 1.100.1 --target aarch64-linux-android
+
+      - name: Install Android NDK
+        run: |
+          set -euo pipefail
+          ndk_home="$RUNNER_TEMP/android-ndk/android-ndk-r27"
+          mkdir -p "$RUNNER_TEMP/android-ndk"
+          curl --fail --location --retry 3 \
+            --output "$RUNNER_TEMP/android-ndk-r27-linux.zip" \
+            https://dl.google.com/android/repository/android-ndk-r27-linux.zip
+          echo "5e5cd517bdb98d7e0faf2c494a3041291e71bdcc  $RUNNER_TEMP/android-ndk-r27-linux.zip" | sha1sum -c -
+          unzip -q "$RUNNER_TEMP/android-ndk-r27-linux.zip" -d "$RUNNER_TEMP/android-ndk"
+          llvm_bin="$ndk_home/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$llvm_bin/aarch64-linux-android21-clang"
+          ln -sf "aarch64-linux-android21-clang" "$llvm_bin/aarch64-linux-android-clang"
+          ln -sf "aarch64-linux-android21-clang++" "$llvm_bin/aarch64-linux-android-clang++"
+          ln -sf "llvm-ar" "$llvm_bin/aarch64-linux-android-ar"
+          ln -sf "ld.lld" "$llvm_bin/aarch64-linux-android-ld"
+          for tool in nm objcopy objdump ranlib strip; do
+            ln -sf "llvm-$tool" "$llvm_bin/aarch64-linux-android-$tool"
+          done
+          echo "$llvm_bin" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_HOME=$ndk_home" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk_home" >> "$GITHUB_ENV"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK build-tools/platforms
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          test -d "$sdk" || { echo "::error::Android SDK not found at $sdk"; exit 1; }
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          if ! ls "$sdk/build-tools" >/dev/null 2>&1 || ! ls "$sdk/platforms" >/dev/null 2>&1; then
+            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
+          fi
+          ls "$sdk/build-tools" "$sdk/platforms"
+
+      - name: Install dx 0.7.10
+        run: |
+          curl -fsSL -o /tmp/dx.tar.gz \
+            https://github.com/DioxusLabs/dioxus/releases/download/v0.7.10/dx-x86_64-unknown-linux-gnu.tar.gz
+          echo "4363e4ed2a3f1eb7f4d38d2d59aed59ce43271c44c16b425e92c89a64761fbe7  /tmp/dx.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/dx.tar.gz -C /tmp
+          sudo install -m 755 /tmp/dx /usr/local/bin/dx
+          dx --version
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.1
+
+      - name: Build Android APK with dx
+        working-directory: apps/mobile-app
+        run: dx build --release --platform android
+
+      - name: Locate APK
+        run: |
+          find target/dx -name '*.apk' -print 2>/dev/null || true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-app-android-apk
+          path: target/dx/mobile-app/release/android/**/*.apk
+          if-no-files-found: error
+
+  # iOS 编译检查（独立 job，不阻塞 mobile-check）：mobile-app 用
+  # dioxus `mobile`+`minimal` features；`cargo check` 只做类型/宏检查，
+  # 理论上不需最终链接，但 dioxus-mobile 的 build script 可能读
+  # SDKROOT/Xcode 工具，无 Xcode 环境下能否通过未经 CI 首跑验证。
+  # 故设 continue-on-error：仅作覆盖信号，首次运行结果决定 README 矩阵
+  # 措辞与是否转正；若必失败（如需 Xcode SDK），在此登记失败原因与
+  # 可行替代（在 macos runner 上先装 Xcode 再 check），不在本文件假装通过。
+  mobile-ios-check:
+    name: Mobile check (iOS)
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Install pinned toolchain target
+        run: rustup toolchain install 1.100.1 --target aarch64-apple-ios
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.1
+
+      - name: Check mobile app (iOS)
+        run: cargo check -p mobile-app --target aarch64-apple-ios --all-targets
+
   build:
     name: Build (scripts/build.sh)
     runs-on: ubuntu-latest
