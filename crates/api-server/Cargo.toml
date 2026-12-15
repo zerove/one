@@ -4,6 +4,7 @@ name = "api-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 core-engine = { path = "../core-engine" }
@@ -21,3 +22,6 @@ core-engine = { path = "../core-engine", features = ["testing"] }
 serde_json = { workspace = true }
 tower = { workspace = true }
 uuid = { workspace = true }
+
+[dependencies.uuid]
+workspace = true

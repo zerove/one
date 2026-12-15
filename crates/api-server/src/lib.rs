@@ -1,6 +1,9 @@
 mod auth;
 mod error;
 mod handlers;
+mod observability;
+
+pub use observability::MetricsRegistry;
 
 pub use auth::UserParams;
 pub use error::ApiError;
@@ -15,6 +18,7 @@ pub(crate) use auth::{
 pub(crate) use handlers::health;
 #[cfg(test)]
 pub(crate) use handlers::parse_ticket_status;
+pub(crate) use handlers::readiness;
 pub(crate) use handlers::{
     create_ticket, delete_resource, get_resource, get_service, get_ticket, list_resources,
     list_services, list_tickets, method_not_allowed, register_service, route_not_found, sync_count,
@@ -79,6 +83,7 @@ pub struct AppState {
     pub(crate) engine: Arc<Mutex<CoreEngine>>,
     pub(crate) auth: AuthConfig,
     pub(crate) login_limiter: Arc<LoginRateLimiter>,
+    pub(crate) metrics: MetricsRegistry,
 }
 
 impl AppState {
@@ -89,7 +94,12 @@ impl AppState {
 
     /// 指定鉴权配置。
     pub fn with_auth(engine: CoreEngine, auth: AuthConfig) -> Self {
-        Self::with_login_limiter(engine, auth, Arc::new(LoginRateLimiter::default()))
+        Self::with_login_limiter_and_metrics(
+            engine,
+            auth,
+            Arc::new(LoginRateLimiter::default()),
+            MetricsRegistry::new(),
+        )
     }
 
     /// 指定鉴权配置与登录限流器（窗口/阈值可注入，供测试在不等待真实时间窗下覆盖恢复路径）。
@@ -98,10 +108,21 @@ impl AppState {
         auth: AuthConfig,
         login_limiter: Arc<LoginRateLimiter>,
     ) -> Self {
+        Self::with_login_limiter_and_metrics(engine, auth, login_limiter, MetricsRegistry::new())
+    }
+
+    /// 指定鉴权配置、登录限流器与指标注册表（保持同一注册表跨多 router 复用时注入快照句柄）。
+    pub fn with_login_limiter_and_metrics(
+        engine: CoreEngine,
+        auth: AuthConfig,
+        login_limiter: Arc<LoginRateLimiter>,
+        metrics: MetricsRegistry,
+    ) -> Self {
         Self {
             engine: Arc::new(Mutex::new(engine)),
             auth,
             login_limiter,
+            metrics,
         }
     }
 }
@@ -200,8 +221,13 @@ impl LoginRateLimiter {
 }
 
 pub fn create_router(state: AppState) -> Router {
+    // observability 需完整 Router 匹配后再计数：先建带状态的内层 router，
+    // 再用 from_fn_with_state 包裹 metrics 状态（路由在 observability 内层）。
+    let metrics = state.metrics.clone();
     Router::new()
         .route("/health", get(health))
+        .route("/ready", get(readiness))
+        .route("/metrics", get(observability::metrics_handler))
         .route("/api/workspace/sync", post(sync_count))
         .route("/api/services", get(list_services).post(register_service))
         .route("/api/services/{service_id}", get(get_service))
@@ -230,6 +256,8 @@ pub fn create_router(state: AppState) -> Router {
         ))
         .layer(TraceLayer::new_for_http())
         .layer(cors_layer())
+        .layer(middleware::from_fn(observability::observability_middleware))
+        .layer(axum::Extension(metrics))
         .with_state(state)
 }
 
@@ -2567,5 +2595,143 @@ mod tests {
             )
             .await;
         }
+    }
+
+    // ---- 可观测性：request-id /ready ----
+
+    async fn send_with_request_id(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        request_id: Option<&str>,
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(uri);
+        if let Some(id) = request_id {
+            builder = builder.header("x-request-id", id);
+        }
+        app.clone()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn health_and_ready_responses_carry_generated_request_id() {
+        let app = test_app();
+        for uri in ["/health", "/ready"] {
+            let first = send(&app, Method::GET, uri).await;
+            assert_eq!(first.status(), StatusCode::OK, "{uri}");
+            let first_id = header_str(&first, &axum::http::HeaderName::from_static("x-request-id"))
+                .unwrap_or_else(|| panic!("missing x-request-id on {uri}"));
+            // 生成值必须是合法 UUID v4 形状。
+            let parsed = uuid::Uuid::parse_str(&first_id)
+                .unwrap_or_else(|e| panic!("generated request id {first_id:?} not uuid: {e}"));
+            assert_eq!(parsed.get_version(), Some(uuid::Version::Random), "{uri}");
+            let second = send(&app, Method::GET, uri).await;
+            let second_id = header_str(
+                &second,
+                &axum::http::HeaderName::from_static("x-request-id"),
+            )
+            .unwrap();
+            assert_ne!(first_id, second_id, "{uri} 两次请求 id 必须不同");
+        }
+    }
+
+    #[tokio::test]
+    async fn valid_inbound_request_id_is_echoed_and_invalid_is_regenerated() {
+        let app = test_app();
+        let echoed =
+            send_with_request_id(&app, Method::GET, "/health", Some("trace-abc-123")).await;
+        assert_eq!(echoed.status(), StatusCode::OK);
+        assert_eq!(
+            header_str(
+                &echoed,
+                &axum::http::HeaderName::from_static("x-request-id")
+            )
+            .as_deref(),
+            Some("trace-abc-123")
+        );
+        // 超长（>128）入站值不得回显，必须重新生成 UUID。
+        let too_long = "x".repeat(129);
+        let regenerated = send_with_request_id(&app, Method::GET, "/health", Some(&too_long)).await;
+        let regenerated_id = header_str(
+            &regenerated,
+            &axum::http::HeaderName::from_static("x-request-id"),
+        )
+        .unwrap();
+        assert_ne!(regenerated_id, too_long);
+        assert!(
+            uuid::Uuid::parse_str(&regenerated_id).is_ok(),
+            "{regenerated_id}"
+        );
+    }
+
+    #[tokio::test]
+    async fn ready_ok_when_storage_readable_and_exempt_from_auth() {
+        // 鉴权开启下免 token 访问 /ready 仍应 200（且带 request-id 头）。
+        let app = auth_app();
+        let response = send(&app, Method::GET, "/ready").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = decode(response).await;
+        assert_eq!(body, serde_json::json!({"status": "ok"}));
+        let with_id =
+            send_with_request_id(&app, Method::GET, "/ready", Some("ready-trace-1")).await;
+        assert_eq!(
+            header_str(
+                &with_id,
+                &axum::http::HeaderName::from_static("x-request-id")
+            )
+            .as_deref(),
+            Some("ready-trace-1")
+        );
+        // /health 在鉴权开启下存活语义不变：200 {"status":"ok"} 且非 503。
+        let health = send(&app, Method::GET, "/health").await;
+        assert_eq!(health.status(), StatusCode::OK);
+        let health_body: serde_json::Value = decode(health).await;
+        assert_eq!(health_body, serde_json::json!({"status": "ok"}));
+    }
+
+    #[tokio::test]
+    async fn query_string_never_leaks_into_error_envelope_or_request_id_echo() {
+        // 带敏感 query 的未知路径：404 信封形状精确断言，且响应不回显 query 原文。
+        let app = test_app();
+        let response = send_with_request_id(
+            &app,
+            Method::GET,
+            "/no-such-route?token=secret-value-123",
+            Some("q-trace-9"),
+        )
+        .await;
+        assert_eq!(
+            header_str(
+                &response,
+                &axum::http::HeaderName::from_static("x-request-id")
+            )
+            .as_deref(),
+            Some("q-trace-9")
+        );
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let body: serde_json::Value = decode(response).await;
+        assert_eq!(body["error"]["code"], "not_found");
+        assert_eq!(body["error"]["message"], "route not found");
+        assert!(!body.to_string().contains("secret-value-123"));
+    }
+
+    #[tokio::test]
+    async fn unauthenticated_response_still_carries_request_id() {
+        // 鉴权短路响应（401）也必须带 x-request-id：中间件在 auth 外层，
+        // 且错误信封精确断言不因中间件回归而被吞。
+        let app = auth_app();
+        let response =
+            send_with_request_id(&app, Method::GET, "/api/services", Some("auth-trace-7")).await;
+        assert_eq!(
+            header_str(
+                &response,
+                &axum::http::HeaderName::from_static("x-request-id")
+            )
+            .as_deref(),
+            Some("auth-trace-7")
+        );
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
     }
 }

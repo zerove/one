@@ -31,8 +31,14 @@ pub(crate) async fn auth_middleware(
     let method = request.method().clone();
     let path = request.uri().path().to_string();
 
-    // 免鉴权：`/health`、`POST /api/auth/login`。
+    // 免鉴权：`/health`、`GET /ready`、`GET /metrics`、`POST /api/auth/login`。
     if method == Method::GET && path == "/health" {
+        return next.run(request).await;
+    }
+    if method == Method::GET && path == "/ready" {
+        return next.run(request).await;
+    }
+    if method == Method::GET && path == "/metrics" {
         return next.run(request).await;
     }
     if method == Method::POST && path == "/api/auth/login" {
