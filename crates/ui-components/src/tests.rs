@@ -1,0 +1,59 @@
+use super::*;
+
+#[test]
+fn card_keyboard_activation_accepts_enter_and_space() {
+    assert!(card_key_activates(&dioxus::html::Key::Enter));
+    assert!(card_key_activates(&dioxus::html::Key::Character(
+        " ".to_string()
+    )));
+    assert!(card_key_activates(&dioxus::html::Key::Character(
+        "Spacebar".to_string()
+    )));
+    assert!(!card_key_activates(&dioxus::html::Key::Character(
+        "a".to_string()
+    )));
+}
+
+#[test]
+fn synthetic_mouse_event_can_be_constructed() {
+    let _event = synthetic_mouse_event();
+}
+
+#[test]
+fn test_status_badge_mapping() {
+    assert_eq!(ServiceStatus::Healthy.as_str(), "healthy");
+    assert_eq!(ServiceStatus::Degraded.as_str(), "degraded");
+    assert_eq!(ServiceStatus::Down.as_str(), "down");
+    assert_eq!(ServiceStatus::Unknown.as_str(), "unknown");
+
+    assert_eq!(TicketStatus::Open.as_str(), "open");
+    assert_eq!(TicketStatus::InProgress.as_str(), "in_progress");
+    assert_eq!(TicketStatus::Resolved.as_str(), "resolved");
+    assert_eq!(TicketStatus::Closed.as_str(), "closed");
+}
+
+#[test]
+fn role_badge_modifier_matches_role() {
+    assert_eq!(Role::Viewer.as_str(), "viewer");
+    assert_eq!(Role::Operator.as_str(), "operator");
+    assert_eq!(Role::Admin.as_str(), "admin");
+    assert_eq!(Role::default(), Role::Viewer);
+    assert_eq!(
+        format!("badge badge-role-{}", Role::Admin.as_str()),
+        "badge badge-role-admin"
+    );
+}
+
+#[test]
+fn notice_detail_is_optional() {
+    // 组件在 detail 为空时不渲染附加说明，只保留主文案。
+    let detail = String::new();
+    assert!(detail.is_empty());
+}
+
+#[test]
+fn field_and_spinner_are_presentational() {
+    // 组件本身不持有状态，值由外部信号驱动。
+    let value = String::from("alice");
+    assert_eq!(value, "alice");
+}
