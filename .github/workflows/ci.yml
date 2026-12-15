@@ -176,7 +176,10 @@ jobs:
       # aarch64-linux-android21-clang），而 binutils 只有通用名（llvm-ar 等，
       # ld 只有 ld.lld）；ring/cc-rs 按裸名 aarch64-linux-android-clang 查找，
       # 所以建裸名链接：clang/clang++ 指 21 版，ar/nm/objcopy/objdump/ranlib/
-      # strip 指对应 llvm-*，ld 指 ld.lld。并显式写 ANDROID_NDK_HOME/ROOT。
+      # strip 指对应 llvm-*，ld 指 ld.lld。注意 21 版 clang/clang++ 本身是按
+      # $0 目录找同级 clang 的 bash 包装脚本，所以 link_dir 里还必须放 clang/
+      # clang++ 链接，否则包装脚本会到 link_dir 找 clang 并报 No such file。
+      # 并显式写 ANDROID_NDK_HOME/ROOT。
       - name: Install Android NDK
         run: |
           set -euo pipefail
@@ -194,6 +197,8 @@ jobs:
           mkdir -p "$link_dir"
           ln -sf "$llvm_bin/aarch64-linux-android21-clang" "$link_dir/aarch64-linux-android-clang"
           ln -sf "$llvm_bin/aarch64-linux-android21-clang++" "$link_dir/aarch64-linux-android-clang++"
+          ln -sf "$llvm_bin/clang" "$link_dir/clang"
+          ln -sf "$llvm_bin/clang++" "$link_dir/clang++"
           ln -sf "$llvm_bin/llvm-ar" "$link_dir/aarch64-linux-android-ar"
           ln -sf "$llvm_bin/ld.lld" "$link_dir/aarch64-linux-android-ld"
           for tool in nm objcopy objdump ranlib strip; do
