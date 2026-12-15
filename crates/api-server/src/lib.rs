@@ -1,25 +1,34 @@
+mod auth;
+mod error;
+mod handlers;
+
+pub use auth::UserParams;
+pub use error::ApiError;
+pub use handlers::{ResourceParams, ServiceParams, SyncCountRequest, TicketParams};
+
+pub(crate) use auth::{auth_middleware, create_user, delete_user, list_users, login, logout, me};
+#[cfg(test)]
+pub(crate) use auth::{
+    bearer_token, bearer_token_header, is_auth_logout_path, is_users_path, is_write_method,
+    login_client_ip,
+};
+pub(crate) use handlers::health;
+#[cfg(test)]
+pub(crate) use handlers::parse_ticket_status;
+pub(crate) use handlers::{
+    create_ticket, delete_resource, get_resource, get_service, get_ticket, list_resources,
+    list_services, list_tickets, method_not_allowed, register_service, route_not_found, sync_count,
+    update_ticket, upsert_resource,
+};
+
 use axum::{
-    extract::{
-        connect_info::ConnectInfo,
-        rejection::{JsonRejection, QueryRejection},
-        Extension, Path, Query, Request, State,
-    },
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
-    middleware::{self, Next},
-    response::{IntoResponse, Response},
+    http::{header, HeaderValue, Method},
+    middleware,
     routing::{delete, get, post},
-    Json, Router,
+    Router,
 };
-use core_engine::{verify_password, CoreEngine, EngineError, DUMMY_PASSWORD_HASH};
-use percent_encoding::{utf8_percent_encode, CONTROLS};
-use serde::{Deserialize, Serialize};
-use shared_types::{
-    CreateTicketRequest, CreateUserRequest, GenericResource, LoginRequest, Page, ServiceItem,
-    ServiceTicket, TicketStatus, UpdateTicketStatusRequest, UpsertResourceRequest, User,
-};
+use core_engine::CoreEngine;
 use std::collections::HashMap;
-use std::net::SocketAddr;
-use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tower_http::{
@@ -27,17 +36,25 @@ use tower_http::{
     trace::TraceLayer,
 };
 
+// 测试模块通过 `super::*` 使用以下名称（保留原字面引用面）。
+#[cfg(test)]
+pub(crate) use axum::{
+    extract::connect_info::ConnectInfo,
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
+#[cfg(test)]
+pub(crate) use serde::Serialize;
+#[cfg(test)]
+pub(crate) use shared_types::{
+    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
+    UpdateTicketStatusRequest, UpsertResourceRequest, User,
+};
+#[cfg(test)]
+pub(crate) use std::net::SocketAddr;
+
 const DEFAULT_CORS_ORIGINS: &str =
     "http://localhost:8080,http://127.0.0.1:8080,http://localhost:3000,http://127.0.0.1:3000";
-const LOCATION_SEGMENT: &percent_encoding::AsciiSet = &CONTROLS
-    .add(b'/')
-    .add(b' ')
-    .add(b'"')
-    .add(b'<')
-    .add(b'>')
-    .add(b'`')
-    .add(b'?')
-    .add(b'#');
 
 /// 鉴权配置。
 #[derive(Clone, Debug)]
@@ -59,9 +76,9 @@ impl Default for AuthConfig {
 
 #[derive(Clone)]
 pub struct AppState {
-    engine: Arc<Mutex<CoreEngine>>,
-    auth: AuthConfig,
-    login_limiter: Arc<LoginRateLimiter>,
+    pub(crate) engine: Arc<Mutex<CoreEngine>>,
+    pub(crate) auth: AuthConfig,
+    pub(crate) login_limiter: Arc<LoginRateLimiter>,
 }
 
 impl AppState {
@@ -182,162 +199,6 @@ impl LoginRateLimiter {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct ServiceParams {
-    pub category: Option<String>,
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TicketParams {
-    pub service_id: Option<String>,
-    pub status: Option<String>,
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ResourceParams {
-    pub kind: Option<String>,
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ApiError {
-    #[error("{message}")]
-    Client {
-        status: StatusCode,
-        code: &'static str,
-        message: String,
-    },
-    #[error(transparent)]
-    Engine(#[from] EngineError),
-    #[error("internal task error: {0}")]
-    Task(String),
-    #[error("unauthorized: {0}")]
-    Unauthorized(String),
-    #[error("forbidden: {0}")]
-    Forbidden(String),
-}
-
-impl ApiError {
-    fn bad_request(code: &'static str, message: impl Into<String>) -> Self {
-        Self::Client {
-            status: StatusCode::BAD_REQUEST,
-            code,
-            message: message.into(),
-        }
-    }
-
-    fn invalid_ticket_status(status: &str) -> Self {
-        Self::bad_request(
-            "invalid_ticket_status",
-            format!(
-                "invalid ticket status: {status}; expected open, in_progress, resolved, closed"
-            ),
-        )
-    }
-
-    fn route_not_found() -> Self {
-        Self::Client {
-            status: StatusCode::NOT_FOUND,
-            code: "not_found",
-            message: "route not found".into(),
-        }
-    }
-
-    fn method_not_allowed() -> Self {
-        Self::Client {
-            status: StatusCode::METHOD_NOT_ALLOWED,
-            code: "method_not_allowed",
-            message: "method not allowed".into(),
-        }
-    }
-
-    fn unauthorized(message: impl Into<String>) -> Self {
-        Self::Unauthorized(message.into())
-    }
-
-    fn forbidden(message: impl Into<String>) -> Self {
-        Self::Forbidden(message.into())
-    }
-
-    fn rate_limited() -> Self {
-        Self::Client {
-            status: StatusCode::TOO_MANY_REQUESTS,
-            code: "too_many_requests",
-            message: "too many failed login attempts; try again later".into(),
-        }
-    }
-}
-
-#[derive(Serialize)]
-struct ErrorBody {
-    error: ErrorDetail,
-}
-
-#[derive(Serialize)]
-struct ErrorDetail {
-    code: &'static str,
-    message: String,
-}
-
-impl ErrorBody {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            error: ErrorDetail {
-                code,
-                message: message.into(),
-            },
-        }
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let (status, code, message) = match self {
-            ApiError::Client {
-                status,
-                code,
-                message,
-            } => (status, code, message),
-            ApiError::Engine(EngineError::Validation(message)) => {
-                (StatusCode::BAD_REQUEST, "validation_error", message)
-            }
-            ApiError::Engine(EngineError::NotFound(message)) => {
-                (StatusCode::NOT_FOUND, "not_found", message)
-            }
-            ApiError::Engine(EngineError::Conflict(message)) => {
-                (StatusCode::CONFLICT, "conflict", message)
-            }
-            ApiError::Engine(EngineError::Unauthorized(message))
-            | ApiError::Unauthorized(message) => {
-                (StatusCode::UNAUTHORIZED, "unauthorized", message)
-            }
-            ApiError::Engine(EngineError::Forbidden(message)) | ApiError::Forbidden(message) => {
-                (StatusCode::FORBIDDEN, "forbidden", message)
-            }
-            other => {
-                tracing::error!(error = %other, "request failed");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal_error",
-                    "internal server error".to_string(),
-                )
-            }
-        };
-
-        (status, Json(ErrorBody::new(code, message))).into_response()
-    }
-}
-
-#[derive(Serialize)]
-struct HealthResponse {
-    status: &'static str,
-}
-
 pub fn create_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -370,449 +231,6 @@ pub fn create_router(state: AppState) -> Router {
         .layer(TraceLayer::new_for_http())
         .layer(cors_layer())
         .with_state(state)
-}
-
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse { status: "ok" })
-}
-
-async fn route_not_found() -> ApiError {
-    ApiError::route_not_found()
-}
-
-async fn method_not_allowed() -> ApiError {
-    ApiError::method_not_allowed()
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SyncCountRequest {
-    pub instances: u32,
-}
-
-async fn sync_count(
-    State(state): State<AppState>,
-    payload: Result<Json<SyncCountRequest>, JsonRejection>,
-) -> Result<Json<u32>, ApiError> {
-    let Json(request) = payload.map_err(json_rejection)?;
-    let instances = request.instances;
-    let synced = run_blocking(state, move |engine| engine.sync_count(instances)).await?;
-    Ok(Json(synced))
-}
-
-async fn list_services(
-    State(state): State<AppState>,
-    query: Result<Query<ServiceParams>, QueryRejection>,
-) -> Result<Json<Page<ServiceItem>>, ApiError> {
-    let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking(state, move |engine| {
-        engine.get_services(params.category.as_deref(), params.limit, params.offset)
-    })
-    .await?;
-    Ok(Json(page))
-}
-
-async fn register_service(
-    State(state): State<AppState>,
-    payload: Result<Json<ServiceItem>, JsonRejection>,
-) -> Result<(StatusCode, HeaderMap, Json<ServiceItem>), ApiError> {
-    let Json(item) = payload.map_err(json_rejection)?;
-    let item_to_store = item.clone();
-    let created =
-        run_blocking(state, move |engine| engine.register_service(&item_to_store)).await?;
-
-    let mut headers = HeaderMap::new();
-    if created {
-        let location = format!(
-            "/api/services/{}",
-            utf8_percent_encode(&item.id, LOCATION_SEGMENT)
-        );
-        if let Ok(value) = HeaderValue::from_str(&location) {
-            headers.insert(header::LOCATION, value);
-        }
-    }
-
-    let status = if created {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
-    Ok((status, headers, Json(item)))
-}
-
-async fn get_service(
-    State(state): State<AppState>,
-    Path(service_id): Path<String>,
-) -> Result<Json<ServiceItem>, ApiError> {
-    let item = run_blocking(state, move |engine| engine.get_service(&service_id)).await?;
-    Ok(Json(item))
-}
-
-async fn create_ticket(
-    State(state): State<AppState>,
-    payload: Result<Json<CreateTicketRequest>, JsonRejection>,
-) -> Result<(StatusCode, Json<ServiceTicket>), ApiError> {
-    let Json(request) = payload.map_err(json_rejection)?;
-    let ticket = run_blocking(state, move |engine| engine.create_ticket(&request)).await?;
-    Ok((StatusCode::CREATED, Json(ticket)))
-}
-
-async fn get_ticket(
-    State(state): State<AppState>,
-    Path(ticket_id): Path<String>,
-) -> Result<Json<ServiceTicket>, ApiError> {
-    let ticket = run_blocking(state, move |engine| engine.get_ticket(&ticket_id)).await?;
-    Ok(Json(ticket))
-}
-
-async fn list_tickets(
-    State(state): State<AppState>,
-    query: Result<Query<TicketParams>, QueryRejection>,
-) -> Result<Json<Page<ServiceTicket>>, ApiError> {
-    let Query(params) = query.map_err(query_rejection)?;
-    let status = parse_ticket_status(params.status.as_deref())?;
-    let page = run_blocking(state, move |engine| {
-        engine.list_tickets(
-            params.service_id.as_deref(),
-            status,
-            params.limit,
-            params.offset,
-        )
-    })
-    .await?;
-    Ok(Json(page))
-}
-
-async fn update_ticket(
-    State(state): State<AppState>,
-    Path(ticket_id): Path<String>,
-    payload: Result<Json<UpdateTicketStatusRequest>, JsonRejection>,
-) -> Result<Json<ServiceTicket>, ApiError> {
-    let Json(request) = payload.map_err(json_rejection)?;
-    let ticket = run_blocking(state, move |engine| {
-        engine.update_ticket_status(&ticket_id, request.status)
-    })
-    .await?;
-    Ok(Json(ticket))
-}
-
-async fn list_resources(
-    State(state): State<AppState>,
-    query: Result<Query<ResourceParams>, QueryRejection>,
-) -> Result<Json<Page<GenericResource>>, ApiError> {
-    let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking(state, move |engine| {
-        engine.list_resources(params.kind.as_deref(), params.limit, params.offset)
-    })
-    .await?;
-    Ok(Json(page))
-}
-
-async fn upsert_resource(
-    State(state): State<AppState>,
-    payload: Result<Json<UpsertResourceRequest>, JsonRejection>,
-) -> Result<(StatusCode, HeaderMap, Json<GenericResource>), ApiError> {
-    let Json(request) = payload.map_err(json_rejection)?;
-    let request_to_store = request.clone();
-    let resource = run_blocking(state, move |engine| {
-        engine.upsert_resource(&request_to_store)
-    })
-    .await?;
-
-    let mut headers = HeaderMap::new();
-    let location = format!(
-        "/api/resources/{}",
-        utf8_percent_encode(&resource.id, LOCATION_SEGMENT)
-    );
-    if let Ok(value) = HeaderValue::from_str(&location) {
-        headers.insert(header::LOCATION, value);
-    }
-
-    Ok((StatusCode::OK, headers, Json(resource)))
-}
-
-async fn get_resource(
-    State(state): State<AppState>,
-    Path(resource_id): Path<String>,
-) -> Result<Json<GenericResource>, ApiError> {
-    let resource = run_blocking(state, move |engine| engine.get_resource(&resource_id)).await?;
-    Ok(Json(resource))
-}
-
-async fn delete_resource(
-    State(state): State<AppState>,
-    Path(resource_id): Path<String>,
-) -> Result<StatusCode, ApiError> {
-    run_blocking(state, move |engine| engine.delete_resource(&resource_id)).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-fn parse_ticket_status(value: Option<&str>) -> Result<Option<TicketStatus>, ApiError> {
-    value
-        .map(|raw| TicketStatus::from_str(raw).map_err(|_| ApiError::invalid_ticket_status(raw)))
-        .transpose()
-}
-fn query_rejection(rejection: QueryRejection) -> ApiError {
-    ApiError::bad_request("invalid_query", rejection.body_text())
-}
-
-fn json_rejection(rejection: JsonRejection) -> ApiError {
-    let status = rejection.status();
-    let code = if status == StatusCode::UNSUPPORTED_MEDIA_TYPE {
-        "unsupported_media_type"
-    } else {
-        "invalid_json"
-    };
-    ApiError::Client {
-        status,
-        code,
-        message: rejection.body_text(),
-    }
-}
-
-async fn run_blocking<T, F>(state: AppState, operation: F) -> Result<T, ApiError>
-where
-    T: Send + 'static,
-    F: FnOnce(&mut CoreEngine) -> Result<T, EngineError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(move || {
-        let mut engine = state
-            .engine
-            .lock()
-            .map_err(|_| ApiError::Task("engine mutex poisoned".into()))?;
-        operation(&mut engine).map_err(ApiError::from)
-    })
-    .await
-    .map_err(|error| ApiError::Task(error.to_string()))?
-}
-
-// ---- 认证中间件 ----
-
-async fn auth_middleware(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    // `enabled == false` 时全部放行。
-    if !state.auth.enabled {
-        return next.run(request).await;
-    }
-
-    let method = request.method().clone();
-    let path = request.uri().path().to_string();
-
-    // 免鉴权：`/health`、`POST /api/auth/login`。
-    if method == Method::GET && path == "/health" {
-        return next.run(request).await;
-    }
-    if method == Method::POST && path == "/api/auth/login" {
-        return next.run(request).await;
-    }
-
-    // 其余全部要求 `Authorization: Bearer <token>`，缺失/无效 -> 401 `unauthorized`。
-    let token = match bearer_token(&request) {
-        Some(token) => token,
-        None => return ApiError::unauthorized("missing or invalid bearer token").into_response(),
-    };
-
-    let user = {
-        let token = token.clone();
-        match run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await {
-            Ok(user) => user,
-            Err(_) => return ApiError::unauthorized("invalid or expired token").into_response(),
-        }
-    };
-
-    // `/api/users` 的 GET/POST/DELETE 要求 `can_manage_users()`。
-    if is_users_path(&path) && !user.role.can_manage_users() {
-        return ApiError::forbidden("requires admin").into_response();
-    }
-
-    // 写操作（POST/PATCH/DELETE）要求 `can_write()`，否则 403 `forbidden`。
-    // `/api/auth/logout` 仅要求已认证，不要求写权限（登出不修改业务资源）。
-    if is_write_method(&method) && !is_auth_logout_path(&method, &path) && !user.role.can_write() {
-        return ApiError::forbidden("requires write permission").into_response();
-    }
-
-    next.run(request).await
-}
-
-/// 从 `Authorization: Bearer <token>` 头提取 token。
-fn bearer_token(request: &Request) -> Option<String> {
-    let value = request
-        .headers()
-        .get(header::AUTHORIZATION)?
-        .to_str()
-        .ok()?;
-    let (scheme, token) = value.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("Bearer") {
-        return None;
-    }
-    let token = token.trim();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token.to_string())
-    }
-}
-
-fn is_write_method(method: &Method) -> bool {
-    matches!(*method, Method::POST | Method::PATCH | Method::DELETE)
-}
-
-fn is_users_path(path: &str) -> bool {
-    path == "/api/users" || path.starts_with("/api/users/")
-}
-
-fn is_auth_logout_path(method: &Method, path: &str) -> bool {
-    *method == Method::POST && path == "/api/auth/logout"
-}
-
-// ---- 认证 / 用户管理 handlers ----
-
-/// 登录来源 IP：优先已注入的 `ConnectInfo`（需 serve 端
-/// `into_make_service_with_connect_info`，当前 server 未注入则取不到），
-/// 其次 `X-Forwarded-For` 首跳（仅当部署在可信反向代理之后才可信，
-/// 直连时可被伪造绕过限流维度或嫁祸他人），再其次 `X-Real-IP`，
-/// 都取不到时用 `"unknown"`：此时维度退化为纯用户名维度。
-fn login_client_ip(headers: &HeaderMap, connect: Option<&ConnectInfo<SocketAddr>>) -> String {
-    if let Some(ConnectInfo(addr)) = connect {
-        return addr.ip().to_string();
-    }
-    for name in ["x-forwarded-for", "x-real-ip"] {
-        if let Some(value) = headers.get(name).and_then(|v| v.to_str().ok()) {
-            let first = value.split(',').next().unwrap_or_default().trim();
-            if !first.is_empty() {
-                return first.to_string();
-            }
-        }
-    }
-    "unknown".to_string()
-}
-
-async fn login(
-    State(state): State<AppState>,
-    connect: Option<Extension<ConnectInfo<SocketAddr>>>,
-    headers: HeaderMap,
-    payload: Result<Json<LoginRequest>, JsonRejection>,
-) -> Result<Json<shared_types::LoginResponse>, ApiError> {
-    let Json(request) = payload.map_err(json_rejection)?;
-    // 限流维度：来源 IP + 用户名（trim 后小写，与 DB 的 NOCASE 查询一致）。
-    let key = format!(
-        "{}\0{}",
-        login_client_ip(&headers, connect.as_ref().map(|Extension(c)| c)),
-        request.username.trim().to_lowercase()
-    );
-    // 限流判定在 PBKDF2 之前：被拒绝的请求不再消耗哈希 CPU。
-    if !state.login_limiter.is_allowed(&key) {
-        return Err(ApiError::rate_limited());
-    }
-    // 阶段一（短锁）：仅取 user+password_hash 副本，随即释放引擎锁。
-    let username = request.username.clone();
-    let found = run_blocking(state.clone(), move |engine| {
-        engine.get_user_by_username(&username)
-    })
-    .await?;
-    // 阶段二（锁外，blocking 线程池）：慢速 PBKDF2。用户不存在走 dummy
-    // 匀时同样锁外；错误语义与 engine.login 一致（统一 Unauthorized）。
-    let (user, password_hash) = match found {
-        Some((user, hash)) => (Some(user), hash),
-        None => (None, DUMMY_PASSWORD_HASH.to_string()),
-    };
-    let password = request.password.clone();
-    let hash_for_verify = password_hash.clone();
-    let verified =
-        tokio::task::spawn_blocking(move || verify_password(&password, &hash_for_verify))
-            .await
-            .map_err(|error| ApiError::Task(error.to_string()))?;
-    if user.is_none() || !verified {
-        state.login_limiter.record_failure(&key);
-        return Err(ApiError::unauthorized("invalid username or password"));
-    }
-    let user = user.unwrap_or_else(|| unreachable!("verified implies user present"));
-    // 阶段三（短锁）：仅签发 token。
-    let response =
-        run_blocking(state.clone(), move |engine| engine.issue_login_token(&user)).await?;
-    state.login_limiter.record_success(&key);
-    Ok(Json(response))
-}
-
-async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
-    if let Some(token) = bearer_token_header(&headers) {
-        run_blocking(state, move |engine| engine.logout(&token)).await?;
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<User>, ApiError> {
-    // 有 token 且有效 -> 已认证用户。
-    if let Some(token) = bearer_token_header(&headers) {
-        if let Ok(user) =
-            run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await
-        {
-            return Ok(Json(user));
-        }
-    }
-    // 无/无效 token：`enabled==false` 全部放行 -> 匿名用户；`enabled==true` -> 401。
-    if state.auth.enabled {
-        Err(ApiError::unauthorized("missing or invalid bearer token"))
-    } else {
-        Ok(Json(anonymous_user()))
-    }
-}
-
-/// 鉴权关闭时返回的占位匿名用户。
-fn anonymous_user() -> User {
-    User {
-        id: String::new(),
-        username: String::new(),
-        role: shared_types::Role::default(),
-        created_at: String::new(),
-    }
-}
-
-async fn list_users(
-    State(state): State<AppState>,
-    query: Result<Query<UserParams>, QueryRejection>,
-) -> Result<Json<Page<User>>, ApiError> {
-    let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking(state, move |engine| {
-        engine.list_users(params.limit, params.offset)
-    })
-    .await?;
-    Ok(Json(page))
-}
-
-async fn create_user(
-    State(state): State<AppState>,
-    payload: Result<Json<CreateUserRequest>, JsonRejection>,
-) -> Result<(StatusCode, Json<User>), ApiError> {
-    let Json(request) = payload.map_err(json_rejection)?;
-    let user = run_blocking(state, move |engine| engine.create_user(&request)).await?;
-    Ok((StatusCode::CREATED, Json(user)))
-}
-
-async fn delete_user(
-    State(state): State<AppState>,
-    Path(user_id): Path<String>,
-) -> Result<StatusCode, ApiError> {
-    run_blocking(state, move |engine| engine.delete_user(&user_id)).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UserParams {
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
-}
-
-fn bearer_token_header(headers: &HeaderMap) -> Option<String> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let (scheme, token) = value.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("Bearer") {
-        return None;
-    }
-    let token = token.trim();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token.to_string())
-    }
 }
 
 fn cors_layer() -> CorsLayer {
@@ -1908,7 +1326,9 @@ mod tests {
         assert_eq!(resource.kind, "workspace");
         assert_eq!(resource.data, serde_json::json!({ "instances": 7 }));
 
-        // 再次同步覆盖同一行，不新增第二条 workspace 资源。
+        // 再次同步覆盖同一专用状态，不新增第二条 workspace 资源。
+        // 优化轮（选 A）：workspace-sync 已迁入专用表，list 不含合成行（total=0），
+        // 单资源 GET 仍可读到合成形状（本测试前段已精确断言）。
         let response = send_json(
             &app,
             Method::POST,
@@ -1919,8 +1339,11 @@ mod tests {
         assert_eq!(decode::<u32>(response).await, 3);
         let response = send(&app, Method::GET, "/api/resources?kind=workspace").await;
         let page: Page<GenericResource> = decode(response).await;
-        assert_eq!(page.total, 1);
-        assert_eq!(page.items[0].data, serde_json::json!({ "instances": 3 }));
+        assert_eq!(page.total, 0);
+        assert!(page.items.is_empty());
+        let response = send(&app, Method::GET, "/api/resources/workspace-sync").await;
+        let resource: GenericResource = decode(response).await;
+        assert_eq!(resource.data, serde_json::json!({ "instances": 3 }));
 
         // 缺 instances 字段 -> 422 invalid_json（JsonRejection 分支）。
         let response = send_json(

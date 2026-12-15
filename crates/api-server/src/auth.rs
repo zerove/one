@@ -1,0 +1,260 @@
+use crate::handlers::{json_rejection, query_rejection, run_blocking};
+use crate::{ApiError, AppState};
+use axum::{
+    extract::{
+        connect_info::ConnectInfo,
+        rejection::{JsonRejection, QueryRejection},
+        Extension, Path, Query, Request, State,
+    },
+    http::{header, HeaderMap, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+use core_engine::{verify_password, DUMMY_PASSWORD_HASH};
+use serde::Deserialize;
+use shared_types::{CreateUserRequest, LoginRequest, Page, User};
+use std::net::SocketAddr;
+
+// ---- 认证中间件 ----
+
+pub(crate) async fn auth_middleware(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    // `enabled == false` 时全部放行。
+    if !state.auth.enabled {
+        return next.run(request).await;
+    }
+
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+
+    // 免鉴权：`/health`、`POST /api/auth/login`。
+    if method == Method::GET && path == "/health" {
+        return next.run(request).await;
+    }
+    if method == Method::POST && path == "/api/auth/login" {
+        return next.run(request).await;
+    }
+
+    // 其余全部要求 `Authorization: Bearer <token>`，缺失/无效 -> 401 `unauthorized`。
+    let token = match bearer_token(&request) {
+        Some(token) => token,
+        None => return ApiError::unauthorized("missing or invalid bearer token").into_response(),
+    };
+
+    let user = {
+        let token = token.clone();
+        match run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await {
+            Ok(user) => user,
+            Err(_) => return ApiError::unauthorized("invalid or expired token").into_response(),
+        }
+    };
+
+    // `/api/users` 的 GET/POST/DELETE 要求 `can_manage_users()`。
+    if is_users_path(&path) && !user.role.can_manage_users() {
+        return ApiError::forbidden("requires admin").into_response();
+    }
+
+    // 写操作（POST/PATCH/DELETE）要求 `can_write()`，否则 403 `forbidden`。
+    // `/api/auth/logout` 仅要求已认证，不要求写权限（登出不修改业务资源）。
+    if is_write_method(&method) && !is_auth_logout_path(&method, &path) && !user.role.can_write() {
+        return ApiError::forbidden("requires write permission").into_response();
+    }
+
+    next.run(request).await
+}
+
+/// 从 `Authorization: Bearer <token>` 头提取 token。
+pub(crate) fn bearer_token(request: &Request) -> Option<String> {
+    let value = request
+        .headers()
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return None;
+    }
+    let token = token.trim();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_string())
+    }
+}
+
+pub(crate) fn is_write_method(method: &Method) -> bool {
+    matches!(*method, Method::POST | Method::PATCH | Method::DELETE)
+}
+
+pub(crate) fn is_users_path(path: &str) -> bool {
+    path == "/api/users" || path.starts_with("/api/users/")
+}
+
+pub(crate) fn is_auth_logout_path(method: &Method, path: &str) -> bool {
+    *method == Method::POST && path == "/api/auth/logout"
+}
+
+// ---- 认证 / 用户管理 handlers ----
+
+/// 登录来源 IP：优先已注入的 `ConnectInfo`（需 serve 端
+/// `into_make_service_with_connect_info`，当前 server 未注入则取不到），
+/// 其次 `X-Forwarded-For` 首跳（仅当部署在可信反向代理之后才可信，
+/// 直连时可被伪造绕过限流维度或嫁祸他人），再其次 `X-Real-IP`，
+/// 都取不到时用 `"unknown"`：此时维度退化为纯用户名维度。
+pub(crate) fn login_client_ip(
+    headers: &HeaderMap,
+    connect: Option<&ConnectInfo<SocketAddr>>,
+) -> String {
+    if let Some(ConnectInfo(addr)) = connect {
+        return addr.ip().to_string();
+    }
+    for name in ["x-forwarded-for", "x-real-ip"] {
+        if let Some(value) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            let first = value.split(',').next().unwrap_or_default().trim();
+            if !first.is_empty() {
+                return first.to_string();
+            }
+        }
+    }
+    "unknown".to_string()
+}
+
+pub(crate) async fn login(
+    State(state): State<AppState>,
+    connect: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    payload: Result<Json<LoginRequest>, JsonRejection>,
+) -> Result<Json<shared_types::LoginResponse>, ApiError> {
+    let Json(request) = payload.map_err(json_rejection)?;
+    // 限流维度：来源 IP + 用户名（trim 后小写，与 DB 的 NOCASE 查询一致）。
+    let key = format!(
+        "{}\0{}",
+        login_client_ip(&headers, connect.as_ref().map(|Extension(c)| c)),
+        request.username.trim().to_lowercase()
+    );
+    // 限流判定在 PBKDF2 之前：被拒绝的请求不再消耗哈希 CPU。
+    if !state.login_limiter.is_allowed(&key) {
+        return Err(ApiError::rate_limited());
+    }
+    // 阶段一（短锁）：仅取 user+password_hash 副本，随即释放引擎锁。
+    let username = request.username.clone();
+    let found = run_blocking(state.clone(), move |engine| {
+        engine.get_user_by_username(&username)
+    })
+    .await?;
+    // 阶段二（锁外，blocking 线程池）：慢速 PBKDF2。用户不存在走 dummy
+    // 匀时同样锁外；错误语义与 engine.login 一致（统一 Unauthorized）。
+    let (user, password_hash) = match found {
+        Some((user, hash)) => (Some(user), hash),
+        None => (None, DUMMY_PASSWORD_HASH.to_string()),
+    };
+    let password = request.password.clone();
+    let hash_for_verify = password_hash.clone();
+    let verified =
+        tokio::task::spawn_blocking(move || verify_password(&password, &hash_for_verify))
+            .await
+            .map_err(|error| ApiError::Task(error.to_string()))?;
+    if user.is_none() || !verified {
+        state.login_limiter.record_failure(&key);
+        return Err(ApiError::unauthorized("invalid username or password"));
+    }
+    let user = user.unwrap_or_else(|| unreachable!("verified implies user present"));
+    // 阶段三（短锁）：仅签发 token。
+    let response =
+        run_blocking(state.clone(), move |engine| engine.issue_login_token(&user)).await?;
+    state.login_limiter.record_success(&key);
+    Ok(Json(response))
+}
+
+pub(crate) async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    if let Some(token) = bearer_token_header(&headers) {
+        run_blocking(state, move |engine| engine.logout(&token)).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<User>, ApiError> {
+    // 有 token 且有效 -> 已认证用户。
+    if let Some(token) = bearer_token_header(&headers) {
+        if let Ok(user) =
+            run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await
+        {
+            return Ok(Json(user));
+        }
+    }
+    // 无/无效 token：`enabled==false` 全部放行 -> 匿名用户；`enabled==true` -> 401。
+    if state.auth.enabled {
+        Err(ApiError::unauthorized("missing or invalid bearer token"))
+    } else {
+        Ok(Json(anonymous_user()))
+    }
+}
+
+/// 鉴权关闭时返回的占位匿名用户。
+pub(crate) fn anonymous_user() -> User {
+    User {
+        id: String::new(),
+        username: String::new(),
+        role: shared_types::Role::default(),
+        created_at: String::new(),
+    }
+}
+
+pub(crate) async fn list_users(
+    State(state): State<AppState>,
+    query: Result<Query<UserParams>, QueryRejection>,
+) -> Result<Json<Page<User>>, ApiError> {
+    let Query(params) = query.map_err(query_rejection)?;
+    let page = run_blocking(state, move |engine| {
+        engine.list_users(params.limit, params.offset)
+    })
+    .await?;
+    Ok(Json(page))
+}
+
+pub(crate) async fn create_user(
+    State(state): State<AppState>,
+    payload: Result<Json<CreateUserRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<User>), ApiError> {
+    let Json(request) = payload.map_err(json_rejection)?;
+    let user = run_blocking(state, move |engine| engine.create_user(&request)).await?;
+    Ok((StatusCode::CREATED, Json(user)))
+}
+
+pub(crate) async fn delete_user(
+    State(state): State<AppState>,
+    Path(user_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    run_blocking(state, move |engine| engine.delete_user(&user_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UserParams {
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+}
+
+pub(crate) fn bearer_token_header(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return None;
+    }
+    let token = token.trim();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_string())
+    }
+}
