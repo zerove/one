@@ -170,10 +170,18 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      # nttld/setup-ndk@v1.0.5 拼旧文件名 android-ndk-r27-linux-x86_64.zip（现 404）；
+      # Google 当前文件名是 android-ndk-r27-linux.zip，直接下载官方 zip 解压并加入 PATH。
       - name: Install Android NDK
-        uses: nttld/setup-ndk@v1.0.5
-        with:
-          ndk-version: r27
+        run: |
+          set -euo pipefail
+          ndk_dir="$RUNNER_TEMP/android-ndk"
+          mkdir -p "$ndk_dir"
+          curl --fail --location --retry 3 \
+            --output "$RUNNER_TEMP/android-ndk-r27-linux.zip" \
+            https://dl.google.com/android/repository/android-ndk-r27-linux.zip
+          unzip -q "$RUNNER_TEMP/android-ndk-r27-linux.zip" -d "$ndk_dir"
+          echo "$ndk_dir/android-ndk-r27" >> "$GITHUB_PATH"
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
