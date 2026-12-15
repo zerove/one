@@ -142,21 +142,35 @@ impl CoreEngine {
         Ok(self.db.upsert_resource(request)?)
     }
 
-    /// 全栈工作台同步示例：写入 SQLite `generic_resources` 并返回已同步实例数。
+    /// 全栈工作台同步示例：写入专用表 `workspace_sync_state` 并返回已同步实例数。
+    /// 不再写 `generic_resources`（v8 迁移）；外部可见形状由 [`Self::get_resource`]
+    /// 对 id="workspace-sync" 的合成读保持。
     pub fn sync_count(&mut self, instances: u32) -> Result<u32, EngineError> {
-        let request = UpsertResourceRequest {
-            id: "workspace-sync".into(),
-            kind: "workspace".into(),
-            data: serde_json::json!({ "instances": instances }),
-        };
-        self.db.upsert_resource(&request)?;
+        self.db.set_workspace_sync(instances)?;
         Ok(instances)
     }
 
     pub fn get_resource(&self, id: &str) -> Result<GenericResource, EngineError> {
-        self.db
-            .get_resource(id)?
-            .ok_or_else(|| EngineError::NotFound(format!("resource not found: {id}")))
+        // 普通通用资源优先：用户显式 upsert 的同 id 资源按其自身数据返回，
+        // 不被合成视图遮蔽（upsert 往返语义不变）；专用状态与之互不干扰。
+        if let Some(resource) = self.db.get_resource(id)? {
+            return Ok(resource);
+        }
+        // 选项 A 合成读：无普通资源时，workspace-sync 从专用表合成
+        // id/kind/data/created_at（created_at 保首次同步时刻），形状与旧通用行一致。
+        // 注意：list_resources 不含合成行（选 A 的显式取舍，见车道报告）。
+        if id == "workspace-sync" {
+            if let Some(state) = self.db.get_workspace_sync()? {
+                return Ok(GenericResource {
+                    id: "workspace-sync".into(),
+                    kind: "workspace".into(),
+                    data: serde_json::json!({ "instances": state.instances }),
+                    created_at: state.created_at,
+                    updated_at: state.updated_at,
+                });
+            }
+        }
+        Err(EngineError::NotFound(format!("resource not found: {id}")))
     }
 
     pub fn list_resources(
@@ -2115,6 +2129,11 @@ mod tests {
     #[test]
     fn sync_count_zero_and_u32_max_exact() -> Result<(), EngineError> {
         let mut engine = empty_engine()?;
+        // 从未同步：合成读无状态 -> NotFound。
+        assert!(matches!(
+            engine.get_resource("workspace-sync"),
+            Err(EngineError::NotFound(_))
+        ));
         assert_eq!(engine.sync_count(0)?, 0);
         let zeroed = engine.get_resource("workspace-sync")?;
         assert_eq!(zeroed.data["instances"], serde_json::json!(0));
@@ -2122,10 +2141,13 @@ mod tests {
         let maxed = engine.get_resource("workspace-sync")?;
         assert_eq!(maxed.data["instances"], serde_json::json!(u32::MAX));
         assert_eq!(maxed.data["instances"], serde_json::json!(4_294_967_295u64));
+        // 选 A：专用状态不在通用列表中（显式行为变化，旧语义为 total=1）。
+        assert_eq!(maxed.created_at, zeroed.created_at);
         assert_eq!(
             engine.list_resources(Some("workspace"), None, None)?.total,
-            1
+            0
         );
+        assert_eq!(engine.list_resources(None, None, None)?.total, 0);
         Ok(())
     }
 
@@ -2215,23 +2237,40 @@ mod tests {
         assert_eq!(second.data, serde_json::json!({"instances": 3}));
         assert_eq!(second.id, "workspace-sync");
         assert_eq!(second.kind, "workspace");
-        // Same fixed id: created_at preserved across syncs (upsert semantics), one row).
+        // Same fixed id: created_at preserved across syncs (专用表 upsert 语义)。
         assert_eq!(second.created_at, first.created_at);
+        // 选 A：合成行不在通用列表中（显式行为变化）。
         assert_eq!(
             engine.list_resources(Some("workspace"), None, None)?.total,
-            1
+            0
         );
         assert_eq!(
             engine.get_resource("other")?.data,
             serde_json::json!({"v": 9})
         );
-        // Direct upsert to workspace-sync id is then overwritten by sync_count.
+        // 新语义：直接 upsert 同 id 是普通资源，与专用状态互不干扰——
+        // upsert 后 get 返回用户数据（普通优先），sync_count 只改专用状态、
+        // 不覆盖该普通资源；删除普通资源后合成读恢复专用状态值。
         engine.upsert_resource(&UpsertResourceRequest {
             id: "workspace-sync".into(),
             kind: "workspace".into(),
             data: serde_json::json!({"instances": 99, "extra": true}),
         })?;
+        assert_eq!(
+            engine.get_resource("workspace-sync")?.data,
+            serde_json::json!({"instances": 99, "extra": true})
+        );
         assert_eq!(engine.sync_count(5)?, 5);
+        // 普通资源优先：sync 不覆盖它，get 仍见 99。
+        assert_eq!(
+            engine.get_resource("workspace-sync")?.data,
+            serde_json::json!({"instances": 99, "extra": true})
+        );
+        assert_eq!(
+            engine.list_resources(Some("workspace"), None, None)?.total,
+            1
+        );
+        engine.delete_resource("workspace-sync")?;
         assert_eq!(
             engine.get_resource("workspace-sync")?.data,
             serde_json::json!({"instances": 5})

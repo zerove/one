@@ -23,6 +23,15 @@ pub enum StorageError {
 
 pub type Result<T> = std::result::Result<T, StorageError>;
 
+/// 工作区同步专用状态（单行）：`instances` 为已同步实例数，
+/// `created_at` 为首次同步时刻（后续同步不变，与旧 generic upsert 语义一致）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceSyncState {
+    pub instances: u32,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 const MIGRATIONS: &[(i64, &str)] = &[
     (
         1,
@@ -145,6 +154,47 @@ const MIGRATIONS: &[(i64, &str)] = &[
         ALTER TABLE api_tokens_new RENAME TO api_tokens;
         CREATE INDEX idx_api_tokens_user ON api_tokens (user_id);
         CREATE INDEX idx_api_tokens_expiry ON api_tokens (expires_at);
+        ",
+    ),
+    (
+        // v8：workspace-sync 退出 generic_resources 储物间，迁入单行专用表。
+        // id 固定 1 + CHECK(id=1)：同步计数是全局单值，禁止多行（单行设计理由）。
+        // 迁移把现存 id='workspace-sync' 行的 instances / created_at / updated_at
+        // 搬入新表后 DELETE 该行，此后专用表是唯一事实源。json_valid 先行守卫
+        // 非法 JSON；instances 非整数/缺失/负数/超 u32 一律置 0（旧行本就由
+        // sync_count 写入的合法 u32 整数居多，非法值无可信含义，置 0 而非失败整库)。
+        // IF NOT EXISTS + INSERT...WHERE EXISTS + DELETE 均为 no-op 安全语句，
+        // 对已 v8 的库（user_version 门禁跳过）与无该行的库均无副作用，迁移幂等。
+        8,
+        "
+        CREATE TABLE IF NOT EXISTS workspace_sync_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            instances INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        INSERT INTO workspace_sync_state (id, instances, created_at, updated_at)
+        SELECT 1,
+            CASE WHEN EXISTS (
+                SELECT 1 FROM generic_resources
+                WHERE id = 'workspace-sync'
+                  AND json_valid(data)
+                  AND typeof(json_extract(data, '$.instances')) = 'integer'
+                  AND json_extract(data, '$.instances') >= 0
+                  AND json_extract(data, '$.instances') <= 4294967295
+            ) THEN CAST(
+                (SELECT json_extract(data, '$.instances')
+                 FROM generic_resources WHERE id = 'workspace-sync') AS INTEGER)
+            ELSE 0 END,
+            (SELECT created_at FROM generic_resources WHERE id = 'workspace-sync'),
+            (SELECT updated_at FROM generic_resources WHERE id = 'workspace-sync')
+        WHERE EXISTS (SELECT 1 FROM generic_resources WHERE id = 'workspace-sync')
+        ON CONFLICT(id) DO NOTHING;
+
+        DELETE FROM generic_resources WHERE id = 'workspace-sync'
+          AND EXISTS (SELECT name FROM sqlite_master
+                      WHERE type = 'table' AND name = 'generic_resources');
         ",
     ),
 ];
@@ -413,6 +463,47 @@ impl Database {
             .conn
             .execute("DELETE FROM generic_resources WHERE id = ?1", params![id])?;
         Ok(deleted > 0)
+    }
+
+    /// 写入/覆盖全局单例同步计数：首次插入 created_at=updated_at=now，
+    /// 后续仅更新 instances 与 updated_at，created_at 保持不变（与旧 upsert_resource 同语义）。
+    pub fn set_workspace_sync(&mut self, instances: u32) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO workspace_sync_state (id, instances, created_at, updated_at)
+             VALUES (1, ?1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+             ON CONFLICT(id) DO UPDATE SET
+                instances = excluded.instances,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            params![i64::from(instances)],
+        )?;
+        Ok(())
+    }
+
+    /// 读取全局单例同步状态；从未同步过返回 None。
+    pub fn get_workspace_sync(&self) -> Result<Option<WorkspaceSyncState>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT instances, created_at, updated_at \
+                 FROM workspace_sync_state WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        row.map(
+            |(instances, created_at, updated_at): (i64, String, String)| {
+                let instances = u32::try_from(instances).map_err(|_| {
+                    StorageError::InvalidData("workspace sync instances out of u32 range".into())
+                })?;
+                Ok(WorkspaceSyncState {
+                    instances,
+                    created_at,
+                    updated_at,
+                })
+            },
+        )
+        .transpose()
     }
 
     /// 插入或更新用户，密码哈希由调用方（core-engine）生成。
@@ -719,6 +810,31 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         if *version <= current {
             continue;
         }
+        // v8 的搬迁 SQL 引用 generic_resources：对从未建该表即跳到高版本的
+        // 合成/残缺库（测试夹具），先判表存在，无表时只建专用表，跳过搬迁与删除。
+        if *version == 8 {
+            let has_generic: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM sqlite_master \
+                 WHERE type = 'table' AND name = 'generic_resources'",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_generic == 0 {
+                let transaction = conn.transaction()?;
+                transaction.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS workspace_sync_state (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        instances INTEGER NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );",
+                )?;
+                transaction.pragma_update(None, "user_version", *version)?;
+                transaction.commit()?;
+                current = *version;
+                continue;
+            }
+        }
         let transaction = conn.transaction()?;
         transaction.execute_batch(sql)?;
         transaction.pragma_update(None, "user_version", *version)?;
@@ -1014,7 +1130,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         let tickets: i64 = database
             .conn
@@ -1053,7 +1169,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         let tickets: i64 = database
             .conn
@@ -1118,7 +1234,7 @@ mod tests {
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         let columns: Vec<String> = database
             .conn
@@ -1255,7 +1371,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         let has_users_after: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='app_users'",
@@ -1377,7 +1493,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         // 存量明文令牌不搬迁（摘要无法反解）：表清空，用户须重新登录。
         let rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM api_tokens", [], |row| row.get(0))
@@ -2188,7 +2304,7 @@ mod tests {
     }
 
     #[test]
-    fn round27_migrates_v3_database_preserving_rows_to_v7() -> Result<()> {
+    fn round27_migrates_v3_database_preserving_rows_to_v7_v8() -> Result<()> {
         let directory = tempdir().unwrap();
         let path = directory.path().join("v3.db");
         {
@@ -2204,7 +2320,7 @@ mod tests {
         }
         let mut db = Database::new(&path)?;
         let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         assert_eq!(service_some(&db, "svc-1")?.name, "Auth");
         match db.get_ticket("t1")? {
             Some(t) => {
@@ -2237,7 +2353,7 @@ mod tests {
         }
         let db = Database::new(&path)?;
         let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         assert_eq!(db.get_services(None, 50, 0)?.total, 1);
         assert!(db.get_ticket("t1")?.is_some());
         // get_services category-filtered pagination echoes exactly.
@@ -2247,6 +2363,103 @@ mod tests {
         assert_eq!((page.limit, page.offset), (0, 99));
         let miss = db.get_services(Some("security"), 50, 0)?;
         assert_eq!(miss.total, 0);
+        Ok(())
+    }
+
+    // ---- v8 workspace-sync 专用表迁移专项 ----
+
+    /// 构造停在 v7 的文件库并塞入一行 workspace-sync（及一行他资源作对照）。
+    fn v7_db_with_workspace_sync(path: &Path, data: &str) -> Result<()> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "CREATE TABLE generic_resources (
+                 id TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL,
+                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+             PRAGMA user_version = 7;",
+        )?;
+        conn.execute(
+            "INSERT INTO generic_resources (id, kind, data, created_at, updated_at) \
+             VALUES ('workspace-sync', 'workspace', ?1, \
+                     '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z')",
+            params![data],
+        )?;
+        conn.execute(
+            "INSERT INTO generic_resources (id, kind, data, created_at, updated_at) \
+             VALUES ('other', 'note', '{\"v\":9}', \
+                     '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            [],
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn v8_migrates_workspace_sync_row_and_deletes_generic() -> Result<()> {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("v8.db");
+        v7_db_with_workspace_sync(&path, "{\"instances\": 42}")?;
+        let db = Database::new(&path)?;
+        // 专用表值精确（含迁移保留的 created_at/updated_at），通用行已删，他资源不变。
+        let state = db.get_workspace_sync()?.expect("migrated state");
+        assert_eq!(state.instances, 42);
+        assert_eq!(state.created_at, "2026-01-01T00:00:00.000Z");
+        assert_eq!(state.updated_at, "2026-01-02T00:00:00.000Z");
+        assert!(db.get_resource("workspace-sync")?.is_none());
+        assert_eq!(
+            db.get_resource("other")?.unwrap().data,
+            serde_json::json!({"v": 9})
+        );
+        let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 8);
+        drop(db);
+        // 重开 noop：值与通用行状态都不变。
+        let db = Database::new(&path)?;
+        let state = db.get_workspace_sync()?.expect("reopened state");
+        assert_eq!(state.instances, 42);
+        assert_eq!(state.created_at, "2026-01-01T00:00:00.000Z");
+        assert!(db.get_resource("workspace-sync")?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn v8_no_row_database_get_workspace_sync_is_none() -> Result<()> {
+        let mut db = Database::new(":memory:")?;
+        assert!(db.get_workspace_sync()?.is_none());
+        // 仅建表无迁入行：set 首次写入后可读，created_at 保首次。
+        db.set_workspace_sync(5)?;
+        let first = db.get_workspace_sync()?.expect("state after set");
+        assert_eq!(first.instances, 5);
+        assert!(!first.created_at.is_empty());
+        db.set_workspace_sync(0)?;
+        let second = db.get_workspace_sync()?.expect("state after reset");
+        assert_eq!(second.instances, 0);
+        assert_eq!(second.created_at, first.created_at);
+        Ok(())
+    }
+
+    #[test]
+    fn v8_illegal_instances_migrate_to_zero_and_u32_max_round_trips() -> Result<()> {
+        for data in [
+            "not-json{",
+            "{\"instances\":\"x\"}",
+            "{\"instances\":-1}",
+            "{\"instances\":4294967296}",
+            "{\"instances\":1.5}",
+            "{}",
+            "null",
+        ] {
+            let directory = tempdir().unwrap();
+            let path = directory.path().join("v8bad.db");
+            v7_db_with_workspace_sync(&path, data)?;
+            let db = Database::new(&path)?;
+            let state = db.get_workspace_sync()?.expect("migrated state");
+            assert_eq!(state.instances, 0, "data={data}");
+            assert!(db.get_resource("workspace-sync")?.is_none(), "data={data}");
+        }
+        let mut db = Database::new(":memory:")?;
+        db.set_workspace_sync(u32::MAX)?;
+        assert_eq!(db.get_workspace_sync()?.unwrap().instances, u32::MAX);
+        db.set_workspace_sync(0)?;
+        assert_eq!(db.get_workspace_sync()?.unwrap().instances, 0);
         Ok(())
     }
 }
