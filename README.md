@@ -218,7 +218,7 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 ./validate_build.sh     # test + build
 ```
 
-完成口径分三级，细节以 `CONSTRAINTS.md` 第 1 节为准：开发迭代用窄验证 `justrust check/test -p <crate>`（不算完成）；宣称完成前须本地 `scripts/test.sh` 全绿；跨平台 check、web 发布构建、cargo-deny、ADG、E2E 以推送后远端 CI 在该提交上全绿为最终验收。
+完成口径分三级，细节以 `CONSTRAINTS.md` 第 1 节为准：开发迭代用串行窄验证 `justrust check/test -p <crate>`（不算完成）；宣称完成前须本地 `scripts/test.sh` 全绿；跨平台 check、web 发布构建、cargo-deny、ADG、E2E 以推送后远端 CI 在该提交上全绿为最终验收。本机负载极高跑不完全量时以远端 CI 全绿验收并如实说明本地未完整跑完的原因，不得以窄验证冒充全量。
 
 注：`.plan/` 被 `.gitignore` 排除、不入库，仅作本地只读开发契约参考。
 

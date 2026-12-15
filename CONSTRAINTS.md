@@ -21,13 +21,14 @@ justrust test -p <crate>
 
 | 级别 | 证据 | 能宣称什么 |
 |---|---|---|
-| 1 开发迭代 | 本地窄验证：`justrust check/test -p <crate>`（改动哪个 crate 跑哪个，fmt 可单跑 `cargo fmt --all -- --check`） | 只能说「该 crate 窄验证通过」，**不得**说已完成 |
+| 1 开发迭代 | 本地窄验证（串行）：`justrust check/test -p <crate>`（改动哪个 crate 跑哪个，不与全量并行抢占，fmt 可单跑 `cargo fmt --all -- --check`） | 只能说「该 crate 窄验证通过」，**不得**说已完成 |
 | 2 本地全量 | `bash scripts/test.sh` 全绿（fmt + workspace clippy `-D warnings` + workspace 测试 + service-mesh demo）；改前端另跑 web 构建、改部署链另跑 `scripts/build.sh`/`scripts/e2e.sh`（本地环境具备时） | 可宣称「本地全量通过」，跨平台项仍不算过 |
 | 3 远端 CI 最终验收 | 推送后 GitHub Actions 在该提交上全绿：`ci.yml` 的 quality（含 `JUSTRUST=cargo` 重跑 `scripts/test.sh` + server release 构建）、supply-chain（cargo-deny）、web（`dx build --release --platform web` + `app.css` 非空）、desktop、desktop-cross-platform（windows/macos `cargo check -p desktop-app --all-targets`）、mobile-check（`aarch64-linux-android` check）、build、e2e，及 `adg.yml` 基线检查 | 全部绿才算完成；任一 job 红即未完成，本地绿不能抵消 |
 
 口径要点：
 
 - 本地跑不到的项（windows/macos/Android check、dx 发布构建、cargo-deny、ADG 基线、release 产物与浏览器 E2E）以远端 CI 为唯一验收，不要求开发者在本地复刻全套 CI 环境；但必须等 CI 绿后才能宣称完成，CI 未出结果时只能报「待远端验收」。
+- 本地负载例外（只补第 2 级证据缺口，不放宽任何数字）：本机负载极高、全量门禁本地跑不完（如 exit 143 外力终止、构建进程被饿死）时，先按第 1 级串行窄验证（`JUSTRUST_TEST_PARALLEL=0` 串行跑 `-p <crate>`）维持快速反馈，并核查进程树确认是否被外力终止，不得把被终止误报为测试失败或通过；待推送后以远端 CI 在该提交上全绿为验收依据，报告中如实说明本地未完整跑完的原因与已跑到的阶段。禁止用窄验证代替第 2 级宣称完成，禁止以此为由跳步、放宽 `-D warnings` 或删改测试。
 - CI 失败先分流：本地可复现的（fmt/clippy/测试）修完重跑 `scripts/test.sh` 再推；只在 CI 环境出现的（工具链目标、系统依赖、产物路径、平台差异）按 job 日志定位，禁止改阈值、跳 job 或把检查挪回本地口径凑绿。
 - 例外与豁免仍按第 5 节登记；任何一级证据都不能用「已跑过别的提交」代替本次提交的证据。
 
