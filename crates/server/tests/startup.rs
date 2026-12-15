@@ -13,32 +13,14 @@
 //! 4. 临时库路径生效：起服后临时 DB 文件存在，且重启后数据（admin）仍在。
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use api_server::AuthConfig;
 use server::{prepare_server, ServerConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-static COUNTER: AtomicU32 = AtomicU32::new(0);
-
-fn temp_db_path(tag: &str) -> PathBuf {
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path =
-        std::env::temp_dir().join(format!("one-server-it-{tag}-{}-{n}.db", std::process::id()));
-    // 清理同名残留（含 WAL/SHM 旁文件），保证每条用例从空库开始。
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
-    }
-    path
-}
-
-fn remove_db_files(path: &std::path::Path) {
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
-    }
-}
+mod common;
+use common::temp_db;
 
 fn config_for(db: &std::path::Path, seed: Option<(&str, &str)>) -> ServerConfig {
     ServerConfig {
@@ -167,21 +149,21 @@ async fn login(addr: SocketAddr, username: &str, password: &str) -> (u16, String
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_reachable_after_prepare_server_startup() {
-    let db = temp_db_path("health");
-    let (addr, handle) = start_server(&config_for(&db, None)).await;
+    let db = temp_db("health");
+    let (addr, handle) = start_server(&config_for(db.path(), None)).await;
 
     let (status, _headers, body) = http_request(addr, "GET", "/health", None, None).await;
     assert_eq!(status, 200);
     assert_eq!(body.trim(), "{\"status\":\"ok\"}");
 
     stop_server(handle).await;
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn seeded_admin_can_login_and_wrong_password_rejected() {
-    let db = temp_db_path("login");
-    let (addr, handle) = start_server(&config_for(&db, Some(("it-admin", "it-secret-123")))).await;
+    let db = temp_db("login");
+    let (addr, handle) =
+        start_server(&config_for(db.path(), Some(("it-admin", "it-secret-123")))).await;
 
     let (status, _h, body) = login(addr, "it-admin", "it-secret-123").await;
     assert_eq!(status, 200, "seeded admin login body: {body}");
@@ -210,13 +192,12 @@ async fn seeded_admin_can_login_and_wrong_password_rejected() {
     assert_eq!(anon_status, 401);
 
     stop_server(handle).await;
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn seed_admin_is_idempotent_across_restarts_on_same_temp_db() {
-    let db = temp_db_path("idem");
-    let config = config_for(&db, Some(("idem-admin", "idem-secret-123")));
+    let db = temp_db("idem");
+    let config = config_for(db.path(), Some(("idem-admin", "idem-secret-123")));
 
     // 第一次起服：seed 建出 admin 并可登录。
     let (addr1, handle1) = start_server(&config).await;
@@ -236,17 +217,15 @@ async fn seed_admin_is_idempotent_across_restarts_on_same_temp_db() {
     );
     assert_eq!(json_str(&body2, "role").as_deref(), Some("admin"));
     stop_server(handle2).await;
-
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn temp_database_path_takes_effect_and_persists_across_restarts() {
-    let db = temp_db_path("persist");
-    assert!(!db.exists(), "temp db must start absent");
+    let db = temp_db("persist");
+    assert!(!db.path().exists(), "temp db must start absent");
 
     let (addr, handle) = start_server(&config_for(
-        &db,
+        db.path(),
         Some(("persist-admin", "persist-secret-123")),
     ))
     .await;
@@ -256,11 +235,11 @@ async fn temp_database_path_takes_effect_and_persists_across_restarts() {
 
     // 临时库路径生效：文件已落盘，且重启后不 seed 亦可登录（数据来自该文件）。
     assert!(
-        db.exists(),
+        db.path().exists(),
         "server must create the database at the configured temp path {}",
-        db.display()
+        db.path().display()
     );
-    let (addr2, handle2) = start_server(&config_for(&db, None)).await;
+    let (addr2, handle2) = start_server(&config_for(db.path(), None)).await;
     let (status2, _h, body2) = login(addr2, "persist-admin", "persist-secret-123").await;
     assert_eq!(
         status2, 200,
@@ -271,31 +250,26 @@ async fn temp_database_path_takes_effect_and_persists_across_restarts() {
         Some("persist-admin")
     );
     stop_server(handle2).await;
-
-    remove_db_files(&db);
 }
 
 // ---- round21: prepare_server 配置边界 ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn invalid_bind_addr_fails_prepare() {
-    let db = temp_db_path("badbind");
-    let mut cfg = config_for(&db, None);
+    let db = temp_db("badbind");
+    let mut cfg = config_for(db.path(), None);
     cfg.bind_addr = "999.999.999.999:99999".to_string();
     assert!(
         prepare_server(&cfg).await.is_err(),
         "invalid bind addr must error"
     );
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn database_path_in_missing_dir_fails_prepare() {
     // 父目录不存在：CoreEngine::new 建库应报错而非静默成功（prepare 返回 Err）。
-    let db = std::env::temp_dir().join(format!(
-        "one-server-it-missing-dir-{}/no.db",
-        std::process::id()
-    ));
+    let holder = common::temp_dir();
+    let db = holder.path().join("missing-dir/no.db");
     let cfg = config_for(&db, None);
     assert!(
         prepare_server(&cfg).await.is_err(),
@@ -305,9 +279,9 @@ async fn database_path_in_missing_dir_fails_prepare() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn second_bind_on_same_port_fails() {
-    let db = temp_db_path("sameport");
-    let (addr, handle) = start_server(&config_for(&db, None)).await;
-    let mut cfg2 = config_for(&db, None);
+    let db = temp_db("sameport");
+    let (addr, handle) = start_server(&config_for(db.path(), None)).await;
+    let mut cfg2 = config_for(db.path(), None);
     cfg2.bind_addr = addr.to_string();
     // 端口已被占用（addr 已 bind），第二次 bind 必失败（不走重试助手）。
     assert!(
@@ -315,13 +289,12 @@ async fn second_bind_on_same_port_fails() {
         "occupied port must error"
     );
     stop_server(handle).await;
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn auth_disabled_allows_anonymous_me_and_protected_read() {
-    let db = temp_db_path("noauth");
-    let mut cfg = config_for(&db, None);
+    let db = temp_db("noauth");
+    let mut cfg = config_for(db.path(), None);
     cfg.auth = AuthConfig { enabled: false };
     let (addr, handle) = start_server(&cfg).await;
     // 无 token 读受保护端点：鉴权关闭全部放行。
@@ -331,5 +304,4 @@ async fn auth_disabled_allows_anonymous_me_and_protected_read() {
     let (status2, _h2, _b2) = http_request(addr, "GET", "/api/services?limit=10", None, None).await;
     assert_eq!(status2, 200);
     stop_server(handle).await;
-    remove_db_files(&db);
 }

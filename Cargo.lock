@@ -4871,6 +4871,7 @@ dependencies = [
  "api-server",
  "axum",
  "core-engine",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",

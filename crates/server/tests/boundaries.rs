@@ -13,28 +13,12 @@
 use api_server::AuthConfig;
 use server::{prepare_server, ServerConfig};
 use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
+
+mod common;
+use common::{temp_db, ChildGuard};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-static COUNTER: AtomicU32 = AtomicU32::new(0);
-fn temp_db_path(tag: &str) -> PathBuf {
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "one-server-boundary-{tag}-{}-{n}.db",
-        std::process::id()
-    ));
-    remove_db_files(&path);
-    path
-}
-fn remove_db_files(path: &std::path::Path) {
-    for suffix in ["", "-wal", "-shm"] {
-        let _ =
-            std::fs::remove_file(format!("{suffix}{}", path.display()).replace("{suffix}", suffix));
-        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
-    }
-}
 fn config_for(db: &std::path::Path, seed: Option<(&str, &str)>) -> ServerConfig {
     ServerConfig {
         database_path: db.to_string_lossy().into_owned(),
@@ -285,13 +269,12 @@ async fn prepare_seed_invalid_username_or_password_fails() {
         ("ok-user", ""),
     ];
     for (u, pw) in cases {
-        let db = temp_db_path("seedbad");
-        let cfg = config_for(&db, Some((u, pw)));
+        let db = temp_db("seedbad");
+        let cfg = config_for(db.path(), Some((u, pw)));
         assert!(
             prepare_server(&cfg).await.is_err(),
             "seed must fail prepare"
         );
-        remove_db_files(&db);
     }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -303,8 +286,8 @@ async fn prepare_seed_boundary_lengths_can_login() {
         ("seedmax", user64.as_str(), pw128.as_str()),
     ];
     for (tag, u, pw) in cases {
-        let db = temp_db_path(tag);
-        let (addr, handle) = start_server(&config_for(&db, Some((u, pw)))).await;
+        let db = temp_db(tag);
+        let (addr, handle) = start_server(&config_for(db.path(), Some((u, pw)))).await;
         let (status, body) = login_status_and_body(addr, u, pw).await;
         assert_eq!(status, 200, "boundary login {tag}: {body}");
         assert!(
@@ -312,14 +295,13 @@ async fn prepare_seed_boundary_lengths_can_login() {
             "body: {body}"
         );
         stop_server(handle).await;
-        remove_db_files(&db);
     }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_seed_username_is_trimmed_before_storage() {
-    let db = temp_db_path("trimseed");
+    let db = temp_db("trimseed");
     let (addr, handle) = start_server(&config_for(
-        &db,
+        db.path(),
         Some(("  trim-admin  ", "trim-secret-123")),
     ))
     .await;
@@ -332,30 +314,28 @@ async fn prepare_seed_username_is_trimmed_before_storage() {
     let (status2, _) = login_status_and_body(addr, "  trim-admin  ", "trim-secret-123").await;
     assert_eq!(status2, 200);
     stop_server(handle).await;
-    remove_db_files(&db);
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_repeated_same_db_idempotent_and_password_not_overwritten() {
-    let db = temp_db_path("idem2");
-    let cfg1 = config_for(&db, Some(("idem2-admin", "first-secret-123")));
+    let db = temp_db("idem2");
+    let cfg1 = config_for(db.path(), Some(("idem2-admin", "first-secret-123")));
     let (l1, _) = prepare_server(&cfg1).await.expect("first");
     drop(l1);
     let (l2, _) = prepare_server(&cfg1).await.expect("second same seed");
     drop(l2);
-    let cfg2 = config_for(&db, Some(("idem2-admin", "second-secret-456")));
+    let cfg2 = config_for(db.path(), Some(("idem2-admin", "second-secret-456")));
     let (l3, _) = prepare_server(&cfg2).await.expect("diff pw same user");
     drop(l3);
-    let (l4, _) = prepare_server(&config_for(&db, None))
+    let (l4, _) = prepare_server(&config_for(db.path(), None))
         .await
         .expect("no seed");
     drop(l4);
-    let (addr, handle) = start_server(&config_for(&db, None)).await;
+    let (addr, handle) = start_server(&config_for(db.path(), None)).await;
     let (old, _) = login_status_and_body(addr, "idem2-admin", "first-secret-123").await;
     assert_eq!(old, 200);
     let (new_pw, _) = login_status_and_body(addr, "idem2-admin", "second-secret-456").await;
     assert_eq!(new_pw, 401);
     stop_server(handle).await;
-    remove_db_files(&db);
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_invalid_bind_addr_variants_fail() {
@@ -371,20 +351,19 @@ async fn prepare_invalid_bind_addr_variants_fail() {
         "256.0.0.1:80",
         "not-an-addr",
     ] {
-        let db = temp_db_path("badbind2");
-        let mut cfg = config_for(&db, None);
+        let db = temp_db("badbind2");
+        let mut cfg = config_for(db.path(), None);
         cfg.bind_addr = bind.to_string();
         assert!(
             prepare_server(&cfg).await.is_err(),
             "bind_addr={bind:?} must fail"
         );
-        remove_db_files(&db);
     }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_database_path_is_directory_fails() {
-    let mut cfg = config_for(&std::env::temp_dir(), None);
-    cfg.database_path = std::env::temp_dir().to_string_lossy().into_owned();
+    let holder = common::temp_dir();
+    let cfg = config_for(holder.path(), None);
     assert!(prepare_server(&cfg).await.is_err());
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -393,16 +372,14 @@ async fn prepare_database_in_readonly_dir_fails() {
         return;
     }
     use std::os::unix::fs::PermissionsExt;
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("one-server-rodir-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create ro dir");
+    let ro = common::temp_dir();
+    let dir = ro.path().to_path_buf();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let db = dir.join("no.db");
     let cfg = config_for(&db, None);
     let result = prepare_server(&cfg).await;
     let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
     assert!(result.is_err(), "readonly dir db must error");
-    remove_db_files(&db);
     let _ = std::fs::remove_dir(&dir);
 }
 #[cfg(unix)]
@@ -421,7 +398,7 @@ fn current_euid() -> Option<u32> {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn from_env_truthy_auth_variant_still_requires_token() {
-    let db = temp_db_path("truthy");
+    let db = temp_db("truthy");
     let cfg = {
         let _lock = lock_env();
         let _guard = EnvGuard::new(&ALL_KEYS);
@@ -429,7 +406,7 @@ async fn from_env_truthy_auth_variant_still_requires_token() {
         std::env::remove_var("SEED_ADMIN_USERNAME");
         std::env::remove_var("SEED_ADMIN_PASSWORD");
         let mut c = ServerConfig::from_env();
-        c.database_path = db.to_string_lossy().into_owned();
+        c.database_path = db.path().to_string_lossy().into_owned();
         c.bind_addr = "127.0.0.1:0".to_string();
         c
     };
@@ -438,7 +415,6 @@ async fn from_env_truthy_auth_variant_still_requires_token() {
     assert_eq!(http_get_status(addr, "/api/auth/me").await, 401);
     assert_eq!(http_get_status(addr, "/health").await, 200);
     stop_server(handle).await;
-    remove_db_files(&db);
 }
 #[cfg(unix)]
 fn sigterm_log_tail(log_path: &std::path::Path) -> String {
@@ -465,11 +441,11 @@ fn sigterm_log_tail(log_path: &std::path::Path) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sigterm_graceful_shutdown_releases_port() {
     use std::process::Stdio;
-    let db = temp_db_path("sigterm");
-    // Subprocess output goes to a log file next to the db (unique via the
-    // same counter) instead of Stdio::null, so a startup timeout under
-    // heavy load is diagnosable: the tail shows how far startup got.
-    let log_path = db.with_extension("sigterm-server.log");
+    let db = temp_db("sigterm");
+    // Subprocess output goes to a log file in the db's temp dir instead of
+    // Stdio::null, so a startup timeout under heavy load is diagnosable
+    // from the panic tail; on success the temp dir is removed on drop.
+    let log_path = db.path().with_extension("sigterm-server.log");
     let _ = std::fs::remove_file(&log_path);
     let log_file = std::fs::File::create(&log_path).expect("create sigterm server log");
     let log_err = log_file.try_clone().expect("clone sigterm server log");
@@ -478,7 +454,7 @@ async fn sigterm_graceful_shutdown_releases_port() {
     drop(probe);
     let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_server"));
-    cmd.env("DATABASE_PATH", &db)
+    cmd.env("DATABASE_PATH", db.path())
         .env("BIND_ADDR", addr.to_string())
         .env("AUTH_ENABLED", "0")
         .env_remove("SEED_ADMIN_USERNAME")
@@ -487,7 +463,7 @@ async fn sigterm_graceful_shutdown_releases_port() {
         .stdin(Stdio::null())
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_err));
-    let mut child = cmd.spawn().expect("spawn server binary");
+    let mut child = ChildGuard::new(cmd.spawn().expect("spawn server binary"));
     let pid = child.id();
     // Cold start + db create + seed can exceed 15s under heavy machine load
     // (load 20-65 observed). Listen deadline is therefore 60s; the poll also
@@ -517,8 +493,7 @@ async fn sigterm_graceful_shutdown_releases_port() {
         }
         if now >= deadline {
             let tail = sigterm_log_tail(&log_path);
-            let _ = child.kill();
-            let _ = child.wait();
+            child.kill_and_wait();
             panic!("server did not listen in 60s; {tail}");
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -558,8 +533,7 @@ async fn sigterm_graceful_shutdown_releases_port() {
         Ok(s) => s,
         Err(_) => {
             let tail = sigterm_log_tail(&log_path);
-            let _ = child.kill();
-            let _ = child.wait();
+            child.kill_and_wait();
             panic!("no exit in 60s after SIGTERM; {tail}");
         }
     };
@@ -568,8 +542,7 @@ async fn sigterm_graceful_shutdown_releases_port() {
         std::net::TcpListener::bind(addr).is_ok(),
         "port must be released"
     );
-    remove_db_files(&db);
-    let _ = std::fs::remove_file(&log_path);
+    // TempDb (and the log inside its dir) is removed on drop.
 }
 
 // ---- r23: exact-assertion boundary additions ----
@@ -700,8 +673,8 @@ async fn prepare_seed_validation_exact_error_messages() {
         ),
     ];
     for (u, pw, expected) in cases {
-        let db = temp_db_path("seedexact");
-        let cfg = config_for(&db, Some((u, pw)));
+        let db = temp_db("seedexact");
+        let cfg = config_for(db.path(), Some((u, pw)));
         let err = prepare_server(&cfg)
             .await
             .expect_err("seed must fail prepare");
@@ -711,7 +684,6 @@ async fn prepare_seed_validation_exact_error_messages() {
             "seed user={u:?} pw_len={}",
             pw.chars().count()
         );
-        remove_db_files(&db);
     }
 }
 
@@ -719,9 +691,12 @@ async fn prepare_seed_validation_exact_error_messages() {
 async fn prepare_seed_password_not_trimmed_but_username_trimmed() {
     // Username is trimmed by validate_username; password is length-checked
     // and hashed verbatim (no trim anywhere in core-engine).
-    let db = temp_db_path("pwtrim");
-    let (addr, handle) =
-        start_server(&config_for(&db, Some(("  pwtrim-admin  ", " pass-1234 ")))).await;
+    let db = temp_db("pwtrim");
+    let (addr, handle) = start_server(&config_for(
+        db.path(),
+        Some(("  pwtrim-admin  ", " pass-1234 ")),
+    ))
+    .await;
     // Stored username is the trimmed form.
     let (s1, b1) = login_status_and_body(addr, "pwtrim-admin", " pass-1234 ").await;
     assert_eq!(s1, 200, "verbatim (untrimmed) password must login: {b1}");
@@ -736,7 +711,6 @@ async fn prepare_seed_password_not_trimmed_but_username_trimmed() {
     let (s3, _) = login_status_and_body(addr, "  pwtrim-admin  ", " pass-1234 ").await;
     assert_eq!(s3, 200);
     stop_server(handle).await;
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -748,8 +722,8 @@ async fn prepare_seed_trim_only_whitespace_variants() {
         ("\u{a0}trim-nbsp\u{a0}", "trim-nbsp", 200),
         ("trim interior", "trim interior", 0), // prepare must Err; marker
     ] {
-        let db = temp_db_path("trimvar");
-        let cfg = config_for(&db, Some((seed_user, "trim-secret-123")));
+        let db = temp_db("trimvar");
+        let cfg = config_for(db.path(), Some((seed_user, "trim-secret-123")));
         if expected_status == 0 {
             let err = prepare_server(&cfg)
                 .await
@@ -758,7 +732,6 @@ async fn prepare_seed_trim_only_whitespace_variants() {
                 err.to_string(),
                 "invalid service: username may only contain [A-Za-z0-9_.-]"
             );
-            remove_db_files(&db);
             continue;
         }
         let (addr, handle) = start_server(&cfg).await;
@@ -769,7 +742,6 @@ async fn prepare_seed_trim_only_whitespace_variants() {
             "body: {body}"
         );
         stop_server(handle).await;
-        remove_db_files(&db);
     }
 }
 
@@ -784,8 +756,8 @@ async fn prepare_malformed_bind_exact_io_error() {
         ("127.0.0.1:abc", "invalid port value"),
         ("not-an-addr", "invalid socket address"),
     ] {
-        let db = temp_db_path("bindexact");
-        let mut cfg = config_for(&db, None);
+        let db = temp_db("bindexact");
+        let mut cfg = config_for(db.path(), None);
         cfg.bind_addr = bind.to_string();
         let err = prepare_server(&cfg)
             .await
@@ -797,17 +769,16 @@ async fn prepare_malformed_bind_exact_io_error() {
             io.to_string().contains(needle),
             "bind={bind:?} io={io} must contain {needle:?}"
         );
-        remove_db_files(&db);
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_occupied_port_exact_addr_in_use() {
-    let db = temp_db_path("occupied");
-    let cfg = config_for(&db, None);
+    let db = temp_db("occupied");
+    let cfg = config_for(db.path(), None);
     let (listener, _app) = prepare_server(&cfg).await.expect("first bind");
     let addr = listener.local_addr().expect("local addr");
-    let mut cfg2 = config_for(&db, None);
+    let mut cfg2 = config_for(db.path(), None);
     cfg2.bind_addr = addr.to_string();
     let err = prepare_server(&cfg2)
         .await
@@ -825,14 +796,13 @@ async fn prepare_occupied_port_exact_addr_in_use() {
         "linux EADDRINUSE=98, got {io:?}"
     );
     drop(listener);
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_ipv6_loopback_bind_succeeds() {
     // Host variant not covered before: bracketed IPv6 loopback with :0.
-    let db = temp_db_path("ipv6");
-    let mut cfg = config_for(&db, None);
+    let db = temp_db("ipv6");
+    let mut cfg = config_for(db.path(), None);
     cfg.bind_addr = "[::1]:0".to_string();
     match prepare_server(&cfg).await {
         Ok((listener, _)) => {
@@ -843,15 +813,14 @@ async fn prepare_ipv6_loopback_bind_succeeds() {
         }
         Err(e) => panic!("IPv6 loopback bind must succeed on this host, got {e} (environmental IPv6 absence would be a defect of the host, not the code)"),
     }
-    remove_db_files(&db);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_db_path_parent_is_file_exact() {
     // Parent component is a regular file -> storage error naming the path.
-    let parent = temp_db_path("parentfile");
-    std::fs::write(&parent, b"not a dir").expect("write parent file");
-    let bad = parent.join("child.db");
+    let parent = temp_db("parentfile");
+    std::fs::write(parent.path(), b"not a dir").expect("write parent file");
+    let bad = parent.path().join("child.db");
     let cfg = config_for(&bad, None);
     let err = prepare_server(&cfg)
         .await
@@ -869,15 +838,12 @@ async fn prepare_db_path_parent_is_file_exact() {
             bad.display()
         )
     );
-    let _ = std::fs::remove_file(&parent);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_db_in_missing_dir_exact_storage_error() {
-    let missing = std::env::temp_dir().join(format!(
-        "one-server-missingdir-{}/no.db",
-        std::process::id()
-    ));
+    let holder = common::temp_dir();
+    let missing = holder.path().join("missing/no.db");
     let cfg = config_for(&missing, None);
     let err = prepare_server(&cfg)
         .await
@@ -908,12 +874,12 @@ async fn prepare_empty_db_or_bind_exact_errors() {
         ("", "", "DATABASE_PATH must not be empty"),
     ];
     for (db, bind, expected) in cases {
-        let temp_db = temp_db_path("emptycfg");
+        let temp_db = temp_db("emptycfg");
         // For bind-only cases the db field is replaced with empty-check
         // bypass: use a real temp path so bind validation is reached.
-        let mut cfg = config_for(&temp_db, None);
+        let mut cfg = config_for(temp_db.path(), None);
         cfg.database_path = if db == "ignored.db" {
-            temp_db.to_string_lossy().into_owned()
+            temp_db.path().to_string_lossy().into_owned()
         } else {
             db.to_string()
         };
@@ -938,10 +904,9 @@ async fn prepare_empty_db_or_bind_exact_errors() {
         }
         if db != "ignored.db" {
             assert!(
-                !temp_db.exists(),
+                !temp_db.path().exists(),
                 "fail-fast must not create temp db for db={db:?}"
             );
         }
-        remove_db_files(&temp_db);
     }
 }
