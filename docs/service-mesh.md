@@ -1,6 +1,6 @@
-# Service Mesh 示例 API
+# Service Mesh API
 
-示例业务关注服务与工单。
+> 说明：`service-mesh`（crate，位于 `examples/service-mesh/`，仅为仓库目录布局）是三端（web/desktop/mobile）共享的产品业务层，不是可移除的示例切片。本文记录其页面所调用的后端 API。
 
 ## 健康检查
 
