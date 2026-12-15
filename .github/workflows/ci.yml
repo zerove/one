@@ -171,17 +171,37 @@ jobs:
           targets: aarch64-linux-android
 
       # nttld/setup-ndk@v1.0.5 拼旧文件名 android-ndk-r27-linux-x86_64.zip（现 404）；
-      # Google 当前文件名是 android-ndk-r27-linux.zip，直接下载官方 zip 解压并加入 PATH。
+      # Google 当前文件名是 android-ndk-r27-linux.zip。NDK 的 clang 在
+      # toolchains/llvm/prebuilt/linux-x86_64/bin 下、带 API 级别后缀（如
+      # aarch64-linux-android21-clang），而 binutils 只有通用名（llvm-ar 等，
+      # ld 只有 ld.lld）；ring/cc-rs 按裸名 aarch64-linux-android-clang 查找，
+      # 所以建裸名链接：clang/clang++ 指 21 版，ar/nm/objcopy/objdump/ranlib/
+      # strip 指对应 llvm-*，ld 指 ld.lld。并显式写 ANDROID_NDK_HOME/ROOT。
       - name: Install Android NDK
         run: |
           set -euo pipefail
-          ndk_dir="$RUNNER_TEMP/android-ndk"
-          mkdir -p "$ndk_dir"
+          ndk_home="$RUNNER_TEMP/android-ndk/android-ndk-r27"
+          mkdir -p "$RUNNER_TEMP/android-ndk"
           curl --fail --location --retry 3 \
             --output "$RUNNER_TEMP/android-ndk-r27-linux.zip" \
             https://dl.google.com/android/repository/android-ndk-r27-linux.zip
-          unzip -q "$RUNNER_TEMP/android-ndk-r27-linux.zip" -d "$ndk_dir"
-          echo "$ndk_dir/android-ndk-r27" >> "$GITHUB_PATH"
+          unzip -q "$RUNNER_TEMP/android-ndk-r27-linux.zip" -d "$RUNNER_TEMP/android-ndk"
+          llvm_bin="$ndk_home/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$llvm_bin/aarch64-linux-android21-clang"
+          test -x "$llvm_bin/llvm-ar"
+          test -x "$llvm_bin/ld.lld"
+          link_dir="$RUNNER_TEMP/android-ndk-bin"
+          mkdir -p "$link_dir"
+          ln -sf "$llvm_bin/aarch64-linux-android21-clang" "$link_dir/aarch64-linux-android-clang"
+          ln -sf "$llvm_bin/aarch64-linux-android21-clang++" "$link_dir/aarch64-linux-android-clang++"
+          ln -sf "$llvm_bin/llvm-ar" "$link_dir/aarch64-linux-android-ar"
+          ln -sf "$llvm_bin/ld.lld" "$link_dir/aarch64-linux-android-ld"
+          for tool in nm objcopy objdump ranlib strip; do
+            ln -sf "$llvm_bin/llvm-$tool" "$link_dir/aarch64-linux-android-$tool"
+          done
+          echo "$link_dir" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_HOME=$ndk_home" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk_home" >> "$GITHUB_ENV"
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
