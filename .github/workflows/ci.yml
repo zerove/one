@@ -174,12 +174,12 @@ jobs:
       # Google 当前文件名是 android-ndk-r27-linux.zip。NDK 的 clang 在
       # toolchains/llvm/prebuilt/linux-x86_64/bin 下、带 API 级别后缀（如
       # aarch64-linux-android21-clang），而 binutils 只有通用名（llvm-ar 等，
-      # ld 只有 ld.lld）；ring/cc-rs 按裸名 aarch64-linux-android-clang 查找，
-      # 所以建裸名链接：clang/clang++ 指 21 版，ar/nm/objcopy/objdump/ranlib/
-      # strip 指对应 llvm-*，ld 指 ld.lld。注意 21 版 clang/clang++ 本身是按
-      # $0 目录找同级 clang 的 bash 包装脚本，所以 link_dir 里还必须放 clang/
-      # clang++ 链接，否则包装脚本会到 link_dir 找 clang 并报 No such file。
-      # 并显式写 ANDROID_NDK_HOME/ROOT。
+      # ld 只有 ld.lld）；ring/cc-rs 按裸名 aarch64-linux-android-clang 查找。
+      # 不能在异目录建裸名链接：21 版包装脚本以 $0 目录找同级 clang，经链接调用时
+      # clang 的 InstalledDir 变成链接目录、sysroot 解析回退到宿主机 /usr/include，
+      # 于是 bits/libc-header-start.h 之类头文件找不到。改在 llvm bin 里直接建裸名
+      # 链接（与同级 clang 同目录），再把 llvm bin 加入 PATH；binutils 链接同理放
+      # 同目录。并显式写 ANDROID_NDK_HOME/ROOT。
       - name: Install Android NDK
         run: |
           set -euo pipefail
@@ -193,18 +193,16 @@ jobs:
           test -x "$llvm_bin/aarch64-linux-android21-clang"
           test -x "$llvm_bin/llvm-ar"
           test -x "$llvm_bin/ld.lld"
-          link_dir="$RUNNER_TEMP/android-ndk-bin"
-          mkdir -p "$link_dir"
-          ln -sf "$llvm_bin/aarch64-linux-android21-clang" "$link_dir/aarch64-linux-android-clang"
-          ln -sf "$llvm_bin/aarch64-linux-android21-clang++" "$link_dir/aarch64-linux-android-clang++"
-          ln -sf "$llvm_bin/clang" "$link_dir/clang"
-          ln -sf "$llvm_bin/clang++" "$link_dir/clang++"
-          ln -sf "$llvm_bin/llvm-ar" "$link_dir/aarch64-linux-android-ar"
-          ln -sf "$llvm_bin/ld.lld" "$link_dir/aarch64-linux-android-ld"
+          # 裸名链接必须建在 llvm bin 同目录：这样包装脚本拼出的同级 clang 路径
+          # 仍在 llvm bin 下，clang 的 InstalledDir/sysroot 不会漂移到别处。
+          ln -sf "aarch64-linux-android21-clang" "$llvm_bin/aarch64-linux-android-clang"
+          ln -sf "aarch64-linux-android21-clang++" "$llvm_bin/aarch64-linux-android-clang++"
+          ln -sf "llvm-ar" "$llvm_bin/aarch64-linux-android-ar"
+          ln -sf "ld.lld" "$llvm_bin/aarch64-linux-android-ld"
           for tool in nm objcopy objdump ranlib strip; do
-            ln -sf "$llvm_bin/llvm-$tool" "$link_dir/aarch64-linux-android-$tool"
+            ln -sf "llvm-$tool" "$llvm_bin/aarch64-linux-android-$tool"
           done
-          echo "$link_dir" >> "$GITHUB_PATH"
+          echo "$llvm_bin" >> "$GITHUB_PATH"
           echo "ANDROID_NDK_HOME=$ndk_home" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ndk_home" >> "$GITHUB_ENV"
 
