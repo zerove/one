@@ -66,7 +66,7 @@ impl MetricsRegistry {
         Self::default()
     }
 
-    fn record(&self, route: &str, status: u16, elapsed_ms: f64) {
+    pub(crate) fn record(&self, route: &str, status: u16, elapsed_ms: f64) {
         self.total.fetch_add(1, Ordering::Relaxed);
         let mut routes = self.inner.routes.lock().unwrap_or_else(|e| e.into_inner());
         let entry = routes.entry(route.to_string()).or_default();
@@ -82,7 +82,7 @@ impl MetricsRegistry {
 
     /// 某归一化路由的快照：(请求数, 状态计数, 累计桶, 总耗时毫秒)。
     #[cfg(test)]
-    fn route_snapshot(&self, route: &str) -> Option<RouteSnapshot> {
+    pub(crate) fn route_snapshot(&self, route: &str) -> Option<RouteSnapshot> {
         let routes = self.inner.routes.lock().unwrap_or_else(|e| e.into_inner());
         routes
             .get(route)
@@ -148,7 +148,7 @@ impl MetricsRegistry {
 
 /// 测试快照返回形状：请求数 / 状态计数 / 累计延迟桶 / 累计耗时毫秒。
 #[cfg(test)]
-type RouteSnapshot = (u64, HashMap<u16, u64>, [u64; 8], f64);
+pub(crate) type RouteSnapshot = (u64, HashMap<u16, u64>, [u64; 8], f64);
 
 fn sorted_statuses(m: &RouteMetrics) -> Vec<(u16, u64)> {
     let mut v: Vec<(u16, u64)> = m.by_status.iter().map(|(k, c)| (*k, *c)).collect();
@@ -165,7 +165,7 @@ fn trim_num(v: f64) -> String {
 }
 
 /// 入站请求 ID：只接受可见 ASCII 且长度在限内者，避免日志/头注入。
-fn inbound_request_id(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn inbound_request_id(headers: &HeaderMap) -> Option<String> {
     let raw = headers.get(REQUEST_ID_HEADER)?.to_str().ok()?;
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > 128 {
@@ -261,77 +261,4 @@ pub(crate) fn normalize_path(path: &str) -> String {
 /// `GET /metrics` handler：与 `/health` 同级免鉴权。
 pub(crate) async fn metrics_handler(State(state): State<crate::AppState>) -> impl IntoResponse {
     state.metrics.render()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize_path_collapses_params_and_unknowns() {
-        assert_eq!(
-            normalize_path("/api/services/svc-1"),
-            "/api/services/{param}"
-        );
-        assert_eq!(normalize_path("/api/tickets/t-9"), "/api/tickets/{param}");
-        assert_eq!(normalize_path("/api/users/u-1"), "/api/users/{param}");
-        assert_eq!(normalize_path("/api/services"), "/api/services");
-        assert_eq!(normalize_path("/health"), "/health");
-        assert_eq!(normalize_path("/ready"), "/ready");
-        assert_eq!(normalize_path("/metrics"), "metrics");
-        assert_eq!(normalize_path("/nope"), "unmatched");
-        assert_eq!(normalize_path("/api/services/"), "unmatched");
-        assert_eq!(normalize_path("/api/services/a/b"), "unmatched");
-        assert_eq!(normalize_path("/api/servicesx"), "unmatched");
-    }
-
-    #[test]
-    fn inbound_request_id_validation() {
-        let mut h = HeaderMap::new();
-        assert_eq!(inbound_request_id(&h), None);
-        h.insert(REQUEST_ID_HEADER, HeaderValue::from_static("abc-123"));
-        assert_eq!(inbound_request_id(&h).as_deref(), Some("abc-123"));
-        h.insert(REQUEST_ID_HEADER, HeaderValue::from_static("   "));
-        assert_eq!(inbound_request_id(&h), None);
-        h.insert(
-            REQUEST_ID_HEADER,
-            HeaderValue::from_str(&"x".repeat(129)).unwrap(),
-        );
-        assert_eq!(inbound_request_id(&h), None);
-        h.insert(
-            REQUEST_ID_HEADER,
-            HeaderValue::from_bytes(b"a\xffb").unwrap(),
-        );
-        assert_eq!(inbound_request_id(&h), None);
-    }
-
-    #[test]
-    fn registry_buckets_are_cumulative_and_render_is_deterministic() {
-        let reg = MetricsRegistry::new();
-        reg.record("GET\u{1f}GET", 200, 3.0);
-        reg.record("/api/services\u{1f}GET", 200, 3.0);
-        reg.record("/api/services\u{1f}GET", 201, 600.0);
-        reg.record("/api/services\u{1f}GET", 404, 0.5);
-        let (count, statuses, buckets, total) =
-            reg.route_snapshot("/api/services\u{1f}GET").unwrap();
-        assert_eq!(count, 3);
-        assert_eq!(statuses.get(&200), Some(&1));
-        assert_eq!(statuses.get(&404), Some(&1));
-        // 0.5ms 入全部桶；3ms 入 >=5 的桶；600ms 不入有限桶。
-        assert_eq!(buckets[0], 1);
-        assert_eq!(buckets[1], 2);
-        assert_eq!(buckets[7], 2);
-        assert!((total - 603.5).abs() < 1e-9);
-        let rendered = reg.render();
-        assert!(
-            rendered.contains(
-                "http_requests_total{route=\"/api/services\",method=\"GET\",status=\"200\"} 1\n"
-            ),
-            "{rendered}"
-        );
-        assert!(rendered.contains("http_request_duration_ms_bucket{route=\"/api/services\",method=\"GET\",le=\"+Inf\"} 3\n"));
-        assert!(rendered.contains("http_server_requests_total 4\n"));
-        // 排序稳定：两次渲染全等。
-        assert_eq!(rendered, reg.render());
-    }
 }
