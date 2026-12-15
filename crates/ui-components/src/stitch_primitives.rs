@@ -10,6 +10,8 @@ pub mod data;
 pub mod feedback;
 /// 表单与输入域原语。
 pub mod form;
+/// 日期/时间与高级复合输入域原语。
+pub mod form_advanced;
 /// 内联 SVG 图标（字体无关，三端统一）。
 pub(crate) mod icon;
 /// 导航与布局辅助域原语。
@@ -22,6 +24,7 @@ mod tests;
 pub use data::*;
 pub use feedback::*;
 pub use form::*;
+pub use form_advanced::*;
 pub use nav::*;
 pub use overlay::*;
 
