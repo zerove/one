@@ -4,6 +4,7 @@ name = "web-client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 service-mesh = { path = "../../examples/service-mesh" }

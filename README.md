@@ -1,13 +1,16 @@
-# Rust 高性能全栈跨平台基础框架（含 Service Mesh 示例）
+# Rust 高性能全栈跨平台基础框架（含 Service Mesh 产品业务层）
 
-一套用于快速开发全栈跨平台不同类型应用的高性能、低资源占用、极致使用体验的基础框架，自带可替换的 Service Mesh 示例。
+一套用于快速开发全栈跨平台不同类型应用的高性能、低资源占用、极致使用体验的基础框架，其中 `examples/service-mesh`（crate `service-mesh`，位于 `examples/` 仅为仓库布局选择）是三端共享的产品业务层，不可删除。架构口径以 [`docs/architecture.md`](docs/architecture.md) 为唯一事实来源。
 
 ## 架构
 
 ```text
-apps/web-client    -> service-mesh
-apps/desktop-app   -> service-mesh -> platform
-apps/mobile-app    -> service-mesh -> platform
+apps/web-client    -> service-mesh (+ platform)
+apps/desktop-app   -> service-mesh (+ platform)
+apps/mobile-app    -> service-mesh (+ platform)
+
+# 三端是薄壳：只注入 PlatformHandle 并启动 service-mesh 的 Root/App，
+# 全部产品业务（Route、App、页面）都在 service-mesh 中，见 docs/architecture.md。
 
 service-mesh
   -> app-shell, app-state, api-client, ui-components
@@ -16,14 +19,17 @@ api-client -> shared-types
 app-state  -> api-client
 app-shell  -> dioxus + ui-components + shared-types
 platform   -> wasm32 / native + serde_json + thiserror + shared-types
+
+server     -> api-server + core-engine
+api-server -> core-engine -> storage-db -> shared-types
 ```
 
 ```text
 apps/*/src/main.rs          由平台注入 PlatformHandle，启动 service_mesh::App
-examples/service-mesh       业务示例：Router、登录、服务页、工单页、Mock 数据
+examples/service-mesh       产品业务层：Router、登录、服务页、工单页、Mock 数据（三端唯一产品业务层，不可删除）
 crates/api-client           纯 Rust HTTP 客户端，支持 Web/native 运行时配置
 crates/app-state            分页状态机 + 认证会话（Session/LoginClient），负责统一的 Loaded/Failed 语义
-crates/app-shell            Dioxus 通用布局、导航、通知、FormShell/LoginScreen 和 Table/Pager（`ui-components` + `shared-types`；`RoleBadge` 在 `ui-components`）
+crates/app-shell            Dioxus 通用布局：Shell/Notice/Empty、FormShell/LoginScreen（`ui-components` + `shared-types`；`RoleBadge` 由 `ui-components` 再导出；`Table` 在 `ui-components`、本地 `Pager`/`AppNav` 在 `service-mesh`，均不在 app-shell）
 crates/platform             平台能力抽象：Web localStorage / Desktop 文件存储 / Mobile 打开链接；会话 token 存储 app.session
 crates/api-server           Axum API，错误统一为 {"error":{"code","message"}}
 crates/core-engine          业务校验与状态流转
@@ -33,8 +39,8 @@ crates/storage-db           SQLite 持久化、迁移
 分层边界：
 
 - `api-client`、`app-state`、`shared-types` 是无 UI 的基础层；`app-shell` 只负责通用布局；实际 `dioxus` + `ui-components` + `shared-types`；`RoleBadge` 在 `ui-components`；`app-shell::Notice` 独立于 `ui-components::Notice`。
-- Service Mesh 业务都在 `examples/service-mesh`，删除它后底座依然完整。
-- 平台能力通过 `platform::PlatformHandle` 注入到应用，示例 UI 只消费接口。
+- Service Mesh 业务（`service-mesh` crate）是三端共享的产品业务层，位于 `examples/service-mesh` 仅为仓库布局选择，不可直接删除；删除它将同时移除三端产品 UI。完整分层与依赖以 [`docs/architecture.md`](docs/architecture.md) 为准。
+- 平台能力通过 `platform::PlatformHandle` 注入到应用，产品业务层只消费接口。
 
 ## 快速开始
 
@@ -220,24 +226,25 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 |---|---|---|
 | Web | `dx build --release --platform web`, CI, E2E | 完整支持 |
 | Linux Desktop | `justrust build -p desktop-app --release`, CI | 完整支持 |
-| Windows/macOS Desktop | `justrust check -p desktop-app --all-targets`, CI | 手动桌面入口，未在本地验证 |
-| Android/iOS | `justrust check -p mobile-app`（宿主） | 只有入口，未验证真机构建 |
+| Windows/macOS Desktop | CI `desktop-cross-platform` job 编译检查（windows-latest/macos-latest 上 `cargo check -p desktop-app --all-targets`） | 仅编译检查，未在本地验证、未验证真机运行 |
+| Android | CI `mobile-check` job 用 NDK 对 `aarch64-linux-android` 做 `cargo check -p mobile-app --target aarch64-linux-android --all-targets` | 仅编译检查，未验证真机 |
+| iOS | 无 CI 覆盖，未验证 | 仅入口，最低可引用 |
 
 ## 当前限制
 
 - 认证默认开启；`AUTH_ENABLED=1`/非 `0` 要求 Bearer + RBAC；`AUTH_ENABLED=0` 时放行。`SEED_ADMIN_*` 可植入 admin。Mock 默认关闭；`demo` 显式；**E2E `AUTH_ENABLED=0`**；本地可 `AUTH_ENABLED=1` smoke；生产 `AUTH_ENABLED=1`。
 - E2E 目前覆盖 Web，桌面/移动入口由 `justrust check` 保证。
 
-## 如何移除示例并开始自定义开发
+## 如何替换业务层并开始自定义开发
 
-本框架设计为纯净、高性能的跨平台基础底座。`examples/service-mesh` 仅作为全栈架构参考示例。若需将其移除以开发您自己的应用：
+`examples/service-mesh`（crate `service-mesh`）是三端（web/desktop/mobile）唯一的产品业务层，不可直接删除：三端的 `Cargo.toml` 都依赖它，直接删目录只会断裂三端，不会得到可运行底座。口径以 [`docs/architecture.md`](docs/architecture.md) 为准。
 
-```bash
-# 运行一键净化脚本，自动清理示例目录并更新 Cargo.toml
-./scripts/clean-example.sh
-```
+若要换成自己的业务，按“替换业务层”而非“删除示例”推进：
 
-之后，您可以在 `apps/*/src/main.rs` 中接入您自己的业务 UI 和模块。
+1. 在 `examples/service-mesh` 的位置新建或替换业务 crate（保持 crate 名、根组件入口与 `Root`/`App` 契约不变），或另建业务 crate 后同步修改三端 `apps/*/Cargo.toml` 依赖、根 `Cargo.toml` workspace members、`scripts/test.sh` 及 CI/dx 配置。
+2. 复用底座接口：业务状态经 `api-client` 走 HTTP（或 `demo` feature 下用内置演示数据），不要把业务耦合进 `crates/*` 底座 crate；领域校验与持久化落在后端链 `server -> api-server -> core-engine -> storage-db -> shared-types`。
+3. 按 [`docs/architecture.md`](docs/architecture.md) 的「How to add a page」在业务层内增加 Route 与页面模块。
+4. 替换完成后删除旧业务代码前先保证三端可编译并通过 `bash scripts/test.sh`；`scripts/clean-example.sh` 是带守卫的历史脚本，默认拒绝执行，不再承诺删了能跑，不要用它一键净化。
 
 ## 项目结构
 
@@ -250,7 +257,7 @@ crates/
   api-client/       纯 Rust HTTP 客户端
   api-server/       Axum API 服务端
   app-state/        分页状态与加载状态
-  app-shell/        Dioxus 通用布局、导航、通知、Table/Pager
+  app-shell/        Dioxus 通用布局：Shell/Notice/Empty、FormShell/LoginScreen
   cli/              `one` 命令行（脚手架 + 后端命令组）
   core-engine/      业务校验与状态流转
   platform/         Web/Native 平台能力
@@ -259,7 +266,7 @@ crates/
   storage-db/       SQLite 持久化
   ui-components/    展示组件
 examples/
-  service-mesh/     Service Mesh 示例（可删除）
+  service-mesh/     产品业务层（crate `service-mesh`，三端共用，不可删除，见 docs/architecture.md）
 scripts/
   test.sh
   e2e.sh
@@ -272,3 +279,7 @@ scripts/
   ci.yml
   adg.yml
 ```
+
+## 许可证
+
+本项目采用 [MIT](LICENSE) 许可证（见根目录 `LICENSE`；根 `Cargo.toml` 的 `[workspace.package] license = "MIT"` 统一声明，全部 15 个 workspace 成员以 `license.workspace = true` 继承）。`deny.toml` 对私有/未发布 crate 设置 licenses.private ignore。

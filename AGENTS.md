@@ -5,7 +5,7 @@
 
 ## 项目一句话
 
-Rust 全栈跨平台基础框架（11 crate：api-client、api-server、app-shell、app-state、cli、core-engine、platform、server、shared-types、storage-db、ui-components），Service Mesh 业务示例在 `examples/service-mesh`，删示例底座仍完整。分层与依赖方向以 README「架构」节为准。
+Rust 全栈跨平台基础框架（11 crate：api-client、api-server、app-shell、app-state、cli、core-engine、platform、server、shared-types、storage-db、ui-components），`examples/service-mesh`（crate `service-mesh`）是三端共享的产品业务层、不可删除，仅为仓库布局选择。分层与依赖方向以 `docs/architecture.md` 为准，README「架构」节与其一致。
 
 ## 本项目特有规则
 
@@ -21,7 +21,7 @@ Rust 全栈跨平台基础框架（11 crate：api-client、api-server、app-shel
 
 - Bad：为过 clippy 加 `#![allow(...)]` 或删测试。Good：修根因；确需豁免时只在 CONSTRAINTS.md 登记并限期。
 - Bad：改 `shared-types` 的 DTO 字段不同步 api-client 与测试矩阵。Good：先改契约（CONSTRAINTS 接口节）→ 改类型 → 改消费方 → 跑矩阵测试。
-- Bad：在 `examples/service-mesh` 里沉淀底座能力。Good：示例只组合底座接口，底座能力落对应 crate 并补单测。
+- Bad：在 `examples/service-mesh` 里沉淀底座能力。Good：产品业务层只组合底座接口，底座能力落对应 crate 并补单测；`service-mesh` 是产品层不可删除，替换见 README「如何替换业务层」。
 
 ## 任务路由补充
 
