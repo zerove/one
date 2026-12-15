@@ -182,6 +182,12 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      # dtolnay action 按默认 stable 安装 toolchain，只有仓内 cargo 代理会切到
+      # rust-toolchain.toml 钉的 1.100.1；run 步骤的 cargo 若不在该工具链下、
+      # 或 target 未装到 1.100.1 上，会以 E0463 缺 std 失败。显式补装钉版工具链目标。
+      - name: Install pinned toolchain target
+        run: rustup toolchain install 1.100.1 --target aarch64-linux-android
+
       # nttld/setup-ndk@v1.0.5 拼旧文件名 android-ndk-r27-linux-x86_64.zip（现 404）；
       # Google 当前文件名是 android-ndk-r27-linux.zip。NDK 的 clang 在
       # toolchains/llvm/prebuilt/linux-x86_64/bin 下、带 API 级别后缀（如
