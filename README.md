@@ -229,8 +229,8 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 | Web | `dx build --release --platform web`, CI, E2E | 完整支持 |
 | Linux Desktop | `justrust build -p desktop-app --release`, CI | 完整支持 |
 | Windows/macOS Desktop | CI `desktop-cross-platform` job 编译检查（windows-latest/macos-latest 上 `cargo check -p desktop-app --all-targets`） | 仅编译检查，未在本地验证、未验证真机运行 |
-| Android | CI `mobile-check` job 用 NDK 对 `aarch64-linux-android` 做 `cargo check -p mobile-app --target aarch64-linux-android --all-targets`；CI `mobile-android-apk` job 用 dx 0.7.10（`dx build --release --platform android`）构建并上传 APK artifact | 编译检查；APK 构建已配置待推送后 CI 首跑验证，未验证真机 |
-| iOS | CI `mobile-ios-check` job（macos-latest，`cargo check -p mobile-app --target aarch64-apple-ios --all-targets`，`continue-on-error` 不阻塞主线） | 编译检查配置已落地、首跑结果未证实；未经 Xcode/真机验证，仅入口最低可引用 |
+| Android | CI `mobile-check` job 用 NDK 对 `aarch64-linux-android` 做 `cargo check -p mobile-app --target aarch64-linux-android --all-targets`；CI `mobile-android-apk` job 用 dx 0.7.10（`dx build --release --platform android`）构建并上传 APK artifact | 编译检查；CI 已产出 APK artifact 并首跑通过，未验证真机安装运行 |
+| iOS | CI `mobile-ios-check` job（macos-latest，`cargo check -p mobile-app --target aarch64-apple-ios --all-targets`，`continue-on-error` 不阻塞主线） | CI 编译检查首跑通过（macos runner 上 cargo check 真实执行通过）；未经真机验证，仅入口最低可引用 |
 
 ## 当前限制
 
