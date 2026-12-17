@@ -30,7 +30,7 @@ crates/service-mesh       产品业务层（与 11 个底座 crate 并列，见�
 crates/api-client           纯 Rust HTTP 客户端，支持 Web/native 运行时配置
 crates/app-state            分页状态机 + 认证会话（Session/LoginClient），负责统一的 Loaded/Failed 语义
 crates/app-shell            Dioxus 通用布局：Shell/Notice/Empty、FormShell/LoginScreen（`ui-components` + `shared-types`；`RoleBadge` 由 `ui-components` 再导出；`Table` 在 `ui-components`、本地 `Pager`/`AppNav` 在 `service-mesh`，均不在 app-shell）
-crates/platform             平台能力抽象：Web localStorage / Desktop 文件存储 / Mobile 打开链接；会话 token 存储 app.session
+crates/platform             平台能力抽象：Web localStorage / Desktop 文件存储（原子写 0600、目录 0700）/ Mobile 内存回退（open_url 返回 Unsupported）；会话 token 存储 app.session
 crates/api-server           Axum API，错误统一为 {"error":{"code","message"}}
 crates/core-engine          业务校验与状态流转
 crates/storage-db           SQLite 持久化、迁移
@@ -102,7 +102,7 @@ justrust run -p desktop-app --features demo
 ./scripts/e2e.sh
 ```
 
-E2E 会启动 release 后端（`127.0.0.1:3000`）和静态 Web 服务（`127.0.0.1:9099`，SPA `/login` fallback）；`scripts/e2e.sh` 导出 `AUTH_ENABLED=0` + `SEED_ADMIN_USERNAME=admin` + `SEED_ADMIN_PASSWORD=admin-password`。
+E2E 会启动 release 后端（`127.0.0.1:3000`）和静态 Web 服务（`127.0.0.1:9099`，SPA `/login` fallback）；`scripts/e2e.sh` 导出 `AUTH_ENABLED=0` + `SEED_ADMIN_USERNAME=admin` + `SEED_ADMIN_PASSWORD=admin-password`，除主规格外还运行 8 个 `stitch-*.spec.ts` 补充规格。真实鉴权浏览器 E2E 由 `scripts/e2e-auth.sh` 单独运行（`AUTH_ENABLED=1`，后端 `3100`、前端 `9110`，`production-auth.spec.ts`），CI `e2e` job 两者都会跑。
 
 #### 手工复用路径（webServer 自启卡住时）
 
@@ -132,7 +132,7 @@ one users|services|tickets|resources ...  # 用户/服务/工单/资源管理
 one sync <instances>                   # 工作区同步计数（POST /api/workspace/sync）
 ```
 
-凭据存储与前端相互独立：`login` 成功后 token 写入 `~/.config/one/token`（XDG_CONFIG_HOME 优先，权限 `0600`），明文密码永不写盘；`ONE_TOKEN` 环境变量可覆盖文件 token。前端（service-mesh）则经 `platform` 将 token 存入 `app.session`。
+凭据存储与前端相互独立：`login` 成功后 token 以原子写（同目录临时文件 + rename）写入 `~/.config/one/token`（XDG_CONFIG_HOME 优先；Windows 为 `%APPDATA%\one\token`），文件权限 `0600`、Unix 目录 `0700`，写失败会报错且不留下半写文件；明文密码永不写盘，`ONE_TOKEN` 环境变量可覆盖文件 token。前端（service-mesh）则经 `platform` 将 token 存入 `app.session`。
 
 本地命令：`one new`（见下）、`one add <primitive>`、`one dev`/`one build`（转发 cargo）、`one help`。完整用法见 `one help`。
 
@@ -160,7 +160,7 @@ Native 应用使用：
 API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 ```
 
-桌面/移动的存储能力默认经 `platform::NativePlatform` 落盘文件（macOS/Linux）或 localStorage（Web）；移动端当前主要用于入口/验证。
+桌面端存储能力默认经 `platform::NativePlatform` 原子落盘（macOS/Linux，文件 `0600`、目录 `0700`，失败原因经 `last_persist_error()` 可观测并输出到 stderr），Web 用 localStorage；移动端无专用沙箱路径时退回内存，当前主要用于入口/编译验证，`open_url` 在移动端返回 `Unsupported`。
 
 ## API
 
@@ -177,9 +177,10 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 - `AUTH_ENABLED=0` 时 `GET /api/auth/me` 无/无效 token 返回匿名用户；非 `0` 时要求有效 `Authorization: Bearer <token>`。
 - 鉴权开启时：`/health` + `POST /api/auth/login` 免鉴权；其余需 Bearer；写操作需 `can_write`；`/api/users` 需 admin `can_manage_users`。
 - 用户管理（admin）：`GET /api/users` / `POST /api/users`（`201`）/ `DELETE /api/users/{id}`（`204`，禁止删除最后一个 admin）。
-- 种子管理员：`SEED_ADMIN_USERNAME` + `SEED_ADMIN_PASSWORD`，启动 `seed_admin`（幂等；仅两者非空时尝试）。
+- 种子管理员：`SEED_ADMIN_USERNAME` + `SEED_ADMIN_PASSWORD`，启动 `seed_admin`（幂等；仅两者非空时尝试）；启动时还会回收已过期 token。PBKDF2 计算在引擎锁外 `spawn_blocking` 执行。
 - 前端 `crates/service-mesh`：`Route::Login` + `LoginForm`；token 存 `platform` `app.session`；启动 `me()` 恢复；`401` 自动登出；`demo` 用 `admin/admin-demo-pass` 跳过网络。
-- 角色 `viewer`/`operator`/`admin`；密码 `pbkdf2-sha256$120000$salt_hex$hash_hex`；token TTL `SESSION_TTL_SECONDS`（8h）。
+- 角色 `viewer`/`operator`/`admin`；密码 `pbkdf2-sha256$600000$salt_hex$hash_hex`（接受区间 `1_000..=2_000_000`，旧 `120_000` 等低迭代哈希登录成功后自动 rehash）；token TTL `SESSION_TTL_SECONDS`（8h）。
+- 登录失败限流按 `来源 IP + 用户名`（5 分钟 10 次，活跃 key 硬上限 1024）；`TRUSTED_PROXIES`（逗号分隔 IP）声明可信反向代理，只有直连对端命中时才采信 `X-Forwarded-For`/`X-Real-IP`，默认不信任任何转发头。
 - 详见 [`docs/service-mesh.md`](docs/service-mesh.md#认证与用户管理)。
 
 所有错误统一为：
@@ -213,7 +214,10 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 
 ```bash
 ./scripts/test.sh       # 本地全量门禁：fmt 检查 + clippy(-D warnings) + workspace 测试 + demo feature 检查
-./scripts/e2e.sh        # release server + Web E2E
+./scripts/supply-chain.sh --offline  # 离线供应链结构检查（锁文件/deny 豁免/workflow 固定）
+./scripts/supply-chain.sh            # 离线结构检查 + cargo-deny/cargo-audit
+./scripts/e2e.sh        # release server + Web E2E（AUTH_ENABLED=0，含 stitch 补充规格）
+./scripts/e2e-auth.sh   # 真实鉴权浏览器 E2E（AUTH_ENABLED=1）
 ./scripts/build.sh      # server + desktop + web
 ./validate_build.sh     # test + build
 ```
@@ -228,14 +232,14 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 |---|---|---|
 | Web | `dx build --release --platform web`, CI, E2E | 完整支持 |
 | Linux Desktop | `justrust build -p desktop-app --release`, CI | 完整支持 |
-| Windows/macOS Desktop | CI `desktop-cross-platform` job 编译检查（windows-latest/macos-latest 上 `cargo check -p desktop-app --all-targets`） | 仅编译检查，未在本地验证、未验证真机运行 |
-| Android | CI `mobile-check` job 用 NDK 对 `aarch64-linux-android` 做 `cargo check -p mobile-app --target aarch64-linux-android --all-targets`；CI `mobile-android-apk` job 用 dx 0.7.10（`dx build --release --platform android`）构建并上传 APK artifact | 编译检查；CI 已产出 APK artifact 并首跑通过，未验证真机安装运行 |
-| iOS | CI `mobile-ios-check` job（macos-latest，`cargo check -p mobile-app --target aarch64-apple-ios --all-targets`，`continue-on-error` 不阻塞主线） | CI 编译检查首跑通过（macos runner 上 cargo check 真实执行通过）；未经真机验证，仅入口最低可引用 |
+| Windows/macOS Desktop | CI `desktop-cross-platform` job 编译检查（windows-latest/macos-latest 上 `cargo check -p desktop-app --all-targets --locked`） | 仅编译检查，未在本地验证、未验证真机运行 |
+| Android | CI `mobile-check` job 用 NDK 对 `aarch64-linux-android` 做 `cargo check -p mobile-app --target aarch64-linux-android --all-targets --locked`；CI `mobile-android-apk` job 用 dx 0.7.10（`dx build --release --platform android`）构建并上传 APK artifact | 编译检查；CI 已产出 APK artifact 并首跑通过，未验证真机安装运行 |
+| iOS | CI `mobile-ios-check` job（macos-latest，`cargo check -p mobile-app --target aarch64-apple-ios --all-targets --locked`，阻塞门禁，无 `continue-on-error`） | CI 编译检查通过（macos runner 上 cargo check 真实执行通过）；未经真机验证，仅入口最低可引用 |
 
 ## 当前限制
 
 - 认证默认开启；`AUTH_ENABLED=1`/非 `0` 要求 Bearer + RBAC；`AUTH_ENABLED=0` 时放行。`SEED_ADMIN_*` 可植入 admin。Mock 默认关闭；`demo` 显式；**E2E `AUTH_ENABLED=0`**；本地可 `AUTH_ENABLED=1` smoke；生产 `AUTH_ENABLED=1`。
-- E2E 目前覆盖 Web，桌面/移动入口由 `justrust check` 保证。
+- E2E 覆盖 Web（`scripts/e2e.sh` 含 `stitch-*.spec.ts` 与 `scripts/e2e-auth.sh` 真实鉴权），桌面/移动入口由 `justrust check` 保证。
 
 ## 如何替换业务层并开始自定义开发
 
@@ -271,6 +275,8 @@ crates/
 scripts/
   test.sh
   e2e.sh
+  e2e-auth.sh
+  supply-chain.sh
   build.sh
   adg-check.sh
   adg_baseline.py

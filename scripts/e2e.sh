@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 JUSTRUST="${JUSTRUST:-justrust}"
 
 echo "==> 构建 server (release)"
-"$JUSTRUST" build -p server --release
+"$JUSTRUST" build -p server --release --locked
 
 echo "==> 生成 Web 样式 (Tailwind 官方管线，替代 Play CDN)"
 if ! command -v npm >/dev/null 2>&1; then
@@ -46,6 +46,9 @@ E2E_RETRIES="${E2E_RETRIES:-1}"
     cd e2e
     npx playwright test \
         auth.spec.ts dashboard.spec.ts responsive.spec.ts stitch-pages.spec.ts \
+        stitch-datax.spec.ts stitch-dynamic.spec.ts stitch-feedbackx.spec.ts \
+        stitch-formx.spec.ts stitch-gaps.spec.ts stitch-last-variants.spec.ts \
+        stitch-overlay.spec.ts stitch-static.spec.ts \
         --workers="$E2E_PARALLEL_WORKERS" \
         --retries="$E2E_RETRIES" \
         --reporter="$E2E_REPORTER"

@@ -24,7 +24,10 @@ fn test_app() -> Router {
     // 现有服务/工单/资源测试在鉴权关闭下验证语义，独立鉴权测试单独覆盖。
     create_router(AppState::with_auth(
         CoreEngine::new(":memory:").unwrap(),
-        AuthConfig { enabled: false },
+        AuthConfig {
+            enabled: false,
+            trusted_proxies: Vec::new(),
+        },
     ))
 }
 
@@ -33,15 +36,27 @@ fn test_app() -> Router {
 fn auth_app() -> Router {
     let mut engine = CoreEngine::new(":memory:").unwrap();
     seed_test_user(&mut engine, "root", shared_types::Role::Admin);
-    create_router(AppState::with_auth(engine, AuthConfig { enabled: true }))
+    create_router(AppState::with_auth(
+        engine,
+        AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
+    ))
 }
 
-/// 同 auth_app，额外预植 viewer（vince），省去经 HTTP 建用户的 120k 哈希。
+/// 同 auth_app，额外预植 viewer（vince），省去经 HTTP 建用户的 600k 哈希。
 fn auth_app_with_viewer() -> Router {
     let mut engine = CoreEngine::new(":memory:").unwrap();
     seed_test_user(&mut engine, "root", shared_types::Role::Admin);
     seed_test_user(&mut engine, "vince", shared_types::Role::Viewer);
-    create_router(AppState::with_auth(engine, AuthConfig { enabled: true }))
+    create_router(AppState::with_auth(
+        engine,
+        AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
+    ))
 }
 
 // ---- CORS env 隔离（与 server 包同风格）----
@@ -661,11 +676,22 @@ async fn login_attempt(app: &Router, username: &str, password: &str) -> Response
 
 /// 带限流器的 auth app：阈值 3 次、窗口 60s（真实时钟，窗口外恢复另由单元测试注入时钟覆盖）。
 fn auth_app_with_limiter(max_failures: u32, window_secs: u64) -> Router {
+    auth_app_with_limiter_and_proxies(max_failures, window_secs, Vec::new())
+}
+
+fn auth_app_with_limiter_and_proxies(
+    max_failures: u32,
+    window_secs: u64,
+    trusted_proxies: Vec<IpAddr>,
+) -> Router {
     let mut engine = CoreEngine::new(":memory:").unwrap();
     seed_test_user(&mut engine, "root", shared_types::Role::Admin);
     create_router(AppState::with_login_limiter(
         engine,
-        AuthConfig { enabled: true },
+        AuthConfig {
+            enabled: true,
+            trusted_proxies,
+        },
         Arc::new(LoginRateLimiter::new(
             max_failures,
             std::time::Duration::from_secs(window_secs),
@@ -878,6 +904,75 @@ fn rate_limiter_purges_expired_entries_beyond_1024() {
     assert!(!limiter.is_allowed_at("fresh", t1));
 }
 
+#[test]
+fn rate_limiter_enforces_hard_capacity_limit() {
+    let limiter = LoginRateLimiter::new(2, std::time::Duration::from_secs(60));
+    let t0 = Instant::now();
+    for i in 0..(LOGIN_MAX_TRACKED_KEYS + 500) {
+        limiter.record_failure_at(&format!("10.9.0.0\0flood-{i}"), t0);
+    }
+    let failures = limiter.failures.lock().unwrap();
+    assert_eq!(failures.len(), LOGIN_MAX_TRACKED_KEYS);
+    // 最旧的 key 被淘汰，最新的 key 保留。
+    assert!(!failures.contains_key("10.9.0.0\0flood-0"));
+    assert!(failures.contains_key(&format!("10.9.0.0\0flood-{}", LOGIN_MAX_TRACKED_KEYS + 499)));
+}
+
+#[tokio::test]
+async fn login_rehashes_legacy_low_iteration_hash_after_success() {
+    let mut engine = CoreEngine::new(":memory:").unwrap();
+    let user = User {
+        id: uuid::Uuid::new_v4().to_string(),
+        username: "legacy".into(),
+        role: shared_types::Role::Admin,
+        created_at: "2026-01-01T00:00:00.000Z".into(),
+    };
+    let legacy_hash = hash_password_with_iterations("password123", 1_000);
+    engine.seed_user_for_test(&user, &legacy_hash).unwrap();
+    let state = AppState::with_auth(
+        engine,
+        AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
+    );
+    let app = create_router(state.clone());
+
+    // 失败登录不升级哈希。
+    let response = login_attempt(&app, "legacy", "wrong-password").await;
+    assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    let stored = state
+        .engine
+        .lock()
+        .unwrap()
+        .get_user_by_username("legacy")
+        .unwrap()
+        .unwrap()
+        .1;
+    assert_eq!(stored, legacy_hash);
+
+    // 成功登录后用当前生产迭代数重算并落库。
+    let response = login_attempt(&app, "legacy", "password123").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let stored = state
+        .engine
+        .lock()
+        .unwrap()
+        .get_user_by_username("legacy")
+        .unwrap()
+        .unwrap()
+        .1;
+    assert_ne!(stored, legacy_hash);
+    assert!(
+        stored.starts_with(&format!(
+            "pbkdf2-sha256${}$",
+            core_engine::PBKDF2_ITERATIONS
+        )),
+        "stored hash must use current iterations: {}",
+        &stored[..stored.len().min(64)]
+    );
+}
+
 #[tokio::test]
 async fn login_rate_limit_triggers_429_and_success_resets() {
     let app = auth_app_with_limiter(3, 60);
@@ -915,7 +1010,13 @@ async fn login_verify_does_not_block_engine_reads() {
     };
     let hash = hash_password_with_iterations("password123", 30_000);
     engine.seed_user_for_test(&user, &hash).unwrap();
-    let app = create_router(AppState::with_auth(engine, AuthConfig { enabled: true }));
+    let app = create_router(AppState::with_auth(
+        engine,
+        AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
+    ));
     // 先登录拿到 token，读端点走鉴权后的真实引擎读路径。
     let token = login_token(&app, "slow", "password123").await;
 
@@ -1161,9 +1262,10 @@ async fn me_returns_anonymous_user_when_auth_disabled_and_401_when_enabled() {
 }
 
 #[tokio::test]
-async fn login_rate_limit_keys_on_forwarded_for_first_hop() {
+async fn login_rate_limit_keys_on_forwarded_for_behind_trusted_proxy() {
     async fn attempt_with_xff(
         app: &Router,
+        peer: SocketAddr,
         xff: Option<&str>,
         username: &str,
         password: &str,
@@ -1171,7 +1273,8 @@ async fn login_rate_limit_keys_on_forwarded_for_first_hop() {
         let mut builder = Request::builder()
             .method(Method::POST)
             .uri("/api/auth/login")
-            .header(header::CONTENT_TYPE, "application/json");
+            .header(header::CONTENT_TYPE, "application/json")
+            .extension(ConnectInfo(peer));
         if let Some(xff) = xff {
             builder = builder.header("x-forwarded-for", xff);
         }
@@ -1190,22 +1293,75 @@ async fn login_rate_limit_keys_on_forwarded_for_first_hop() {
             .unwrap()
     }
 
-    let app = auth_app_with_limiter(2, 60);
+    let trusted = vec!["127.0.0.1".parse::<IpAddr>().unwrap()];
+    let app = auth_app_with_limiter_and_proxies(2, 60, trusted);
+    let proxy_peer: SocketAddr = "127.0.0.1:40000".parse().unwrap();
     let xff = "203.0.113.7, 198.51.100.9";
     // 阈值 2：前 2 次错密 401。
     for _ in 0..2 {
-        let response = attempt_with_xff(&app, Some(xff), "root", "wrong-password").await;
+        let response =
+            attempt_with_xff(&app, proxy_peer, Some(xff), "root", "wrong-password").await;
         assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
     }
     // 同一首跳 IP 维度内即便密码正确也 429（判定在 PBKDF2 前）。
-    let response = attempt_with_xff(&app, Some(xff), "root", "password123").await;
+    let response = attempt_with_xff(&app, proxy_peer, Some(xff), "root", "password123").await;
     assert_error(response, StatusCode::TOO_MANY_REQUESTS, "too_many_requests").await;
-    // 无 XFF 时维度退化为 unknown+username，与被限首跳互不连坐：正确密码可登录。
-    let response = attempt_with_xff(&app, None, "root", "password123").await;
+    // 同一可信代理但无 XFF：维度回落到代理自身 IP，与被限首跳互不连坐。
+    let response = attempt_with_xff(&app, proxy_peer, None, "root", "password123").await;
     assert_eq!(response.status(), StatusCode::OK);
     // 换一个首跳 IP 同样不受该维度影响。
-    let response = attempt_with_xff(&app, Some("192.0.2.1"), "root", "wrong-password").await;
+    let response = attempt_with_xff(
+        &app,
+        proxy_peer,
+        Some("192.0.2.1"),
+        "root",
+        "wrong-password",
+    )
+    .await;
     assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+}
+
+#[tokio::test]
+async fn login_rate_limit_ignores_spoofed_forwarded_for_from_untrusted_peer() {
+    async fn attempt_with_xff(
+        app: &Router,
+        peer: SocketAddr,
+        xff: &str,
+        password: &str,
+    ) -> Response {
+        let builder = Request::builder()
+            .method(Method::POST)
+            .uri("/api/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-forwarded-for", xff)
+            .extension(ConnectInfo(peer));
+        app.clone()
+            .oneshot(
+                builder
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({
+                            "username": "root",
+                            "password": password
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    // 空 trusted_proxies：任何直连对端都不能用转发头改变限流维度。
+    let app = auth_app_with_limiter(2, 60);
+    let peer: SocketAddr = "198.51.100.50:50000".parse().unwrap();
+    for i in 0..2 {
+        let response =
+            attempt_with_xff(&app, peer, &format!("203.0.113.{i}"), "wrong-password").await;
+        assert_error(response, StatusCode::UNAUTHORIZED, "unauthorized").await;
+    }
+    // 即使换成全新伪造 XFF + 正确密码，也因同一对端 IP 维度已被限流而 429。
+    let response = attempt_with_xff(&app, peer, "203.0.113.99", "password123").await;
+    assert_error(response, StatusCode::TOO_MANY_REQUESTS, "too_many_requests").await;
 }
 
 // ---- Round15 补测：纯函数边界 / 缺失资源 404 / logout 双层语义 /
@@ -1306,7 +1462,7 @@ fn parse_ticket_status_boundaries_and_error_code() {
 }
 
 #[test]
-fn login_client_ip_priority_and_empty_fallbacks() {
+fn login_client_ip_priority_and_trusted_proxy_policy() {
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
         let mut map = HeaderMap::new();
         for (name, value) in pairs {
@@ -1314,42 +1470,85 @@ fn login_client_ip_priority_and_empty_fallbacks() {
         }
         map
     }
-    // 1) ConnectInfo 最高优先，压过伪造的 XFF。
+    let trusted: Vec<IpAddr> = vec!["198.51.100.23".parse().unwrap()];
     let connect = ConnectInfo("198.51.100.23:443".parse::<SocketAddr>().unwrap());
+
+    // 1) 直连对端不在可信代理列表：忽略所有转发头，直接用对端 IP。
     assert_eq!(
         login_client_ip(
             &headers(&[("x-forwarded-for", "203.0.113.1")]),
-            Some(&connect)
+            Some(&connect),
+            &[]
         ),
         "198.51.100.23"
     );
-    // 2) 无 ConnectInfo：XFF 首跳（trim 后）优先于 X-Real-IP。
+    // 2) 可信代理 + 合法 XFF 首跳（trim 后）优先于 X-Real-IP。
     assert_eq!(
         login_client_ip(
             &headers(&[
                 ("x-forwarded-for", " 203.0.113.7 , 70.41.3.18"),
                 ("x-real-ip", "192.0.2.9"),
             ]),
-            None
+            Some(&connect),
+            &trusted
         ),
         "203.0.113.7"
     );
-    // 3) XFF 首跳为空（仅逗号/空白）-> 落到 X-Real-IP；再缺失 -> "unknown"。
+    // 3) XFF 首跳为空/非法 -> 落到合法 X-Real-IP；再缺失 -> 回退代理 IP。
     assert_eq!(
         login_client_ip(
             &headers(&[
                 ("x-forwarded-for", " , 70.41.3.18"),
                 ("x-real-ip", "192.0.2.9")
             ]),
-            None
+            Some(&connect),
+            &trusted
         ),
         "192.0.2.9"
     );
     assert_eq!(
-        login_client_ip(&headers(&[("x-forwarded-for", " , ")]), None),
+        login_client_ip(
+            &headers(&[("x-forwarded-for", "not-an-ip"), ("x-real-ip", "also-bad"),]),
+            Some(&connect),
+            &trusted
+        ),
+        "198.51.100.23"
+    );
+    assert_eq!(
+        login_client_ip(
+            &headers(&[("x-forwarded-for", " , ")]),
+            Some(&connect),
+            &trusted
+        ),
+        "198.51.100.23"
+    );
+    // 4) 无 ConnectInfo（非真实 TCP 服务/直调）：不信任任何转发头，退化为 unknown。
+    assert_eq!(
+        login_client_ip(
+            &headers(&[("x-forwarded-for", "203.0.113.7")]),
+            None,
+            &trusted
+        ),
         "unknown"
     );
-    assert_eq!(login_client_ip(&HeaderMap::new(), None), "unknown");
+    assert_eq!(
+        login_client_ip(&HeaderMap::new(), None, &trusted),
+        "unknown"
+    );
+}
+
+#[test]
+fn parse_trusted_proxies_filters_invalid_and_whitespace() {
+    assert_eq!(
+        parse_trusted_proxies(" 127.0.0.1 , ::1,not-an-ip, , 10.0.0.5 "),
+        vec![
+            "127.0.0.1".parse::<IpAddr>().unwrap(),
+            "::1".parse::<IpAddr>().unwrap(),
+            "10.0.0.5".parse::<IpAddr>().unwrap(),
+        ]
+    );
+    assert!(parse_trusted_proxies("").is_empty());
+    assert!(parse_trusted_proxies(" , ").is_empty());
 }
 
 #[tokio::test]

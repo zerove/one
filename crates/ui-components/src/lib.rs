@@ -192,22 +192,28 @@ pub fn Spinner(label: String) -> Element {
     }
 }
 
-/// 表单字段：标签 + 文本输入框，输入事件向上抛出。
+/// 表单字段：标签 + 输入框，输入事件向上抛出。
+///
+/// `input_type` 缺省为 `text`；密码框应显式传 `password`，避免明文回显。
 #[component]
 pub fn Field(
     label: String,
     value: String,
     placeholder: String,
     oninput: EventHandler<String>,
+    input_type: Option<String>,
+    autocomplete: Option<String>,
 ) -> Element {
+    let input_type = input_type.unwrap_or_else(|| "text".to_string());
     rsx! {
         label { class: "field",
             span { class: "field-label", "{label}" }
             input {
                 class: "field-input",
-                r#type: "text",
+                r#type: "{input_type}",
                 value: "{value}",
                 placeholder: "{placeholder}",
+                autocomplete,
                 oninput: move |event: FormEvent| oninput.call(event.value()),
             }
         }

@@ -1,7 +1,7 @@
 //! `run_backend` 真实 HTTP 集成测（round16-clie2e）。
 //!
 //! 起服：`api_server::create_router(AppState::with_auth(
-//! CoreEngine::new(":memory:"), AuthConfig { enabled: false }))`，绑
+//! CoreEngine::new(":memory:"), AuthConfig { enabled: false, trusted_proxies: Vec::new() }))`，绑
 //! `127.0.0.1:0` 取临时端口，`tokio::spawn(axum::serve(...))`，用例尾
 //! `handle.abort()` 释放。禁固定 3000。
 //!
@@ -72,15 +72,24 @@ impl Drop for EnvGuard {
 
 async fn start_server() -> (String, tokio::task::AbortHandle) {
     let engine = CoreEngine::new(":memory:").expect("in-memory engine");
-    let state = AppState::with_auth(engine, AuthConfig { enabled: false });
+    let state = AppState::with_auth(
+        engine,
+        AuthConfig {
+            enabled: false,
+            trusted_proxies: Vec::new(),
+        },
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind 127.0.0.1:0");
     let addr = listener.local_addr().expect("local addr");
     let handle = tokio::spawn(async move {
-        axum::serve(listener, create_router(state))
-            .await
-            .expect("axum serve");
+        axum::serve(
+            listener,
+            create_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .expect("axum serve");
     });
     let abort = handle.abort_handle();
     (format!("http://{addr}"), abort)

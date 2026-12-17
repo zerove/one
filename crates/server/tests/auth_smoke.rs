@@ -24,7 +24,10 @@ fn config_for(db: &std::path::Path) -> ServerConfig {
         database_path: db.to_string_lossy().into_owned(),
         bind_addr: "127.0.0.1:0".to_string(),
         seed_admin: Some((ADMIN_USER.to_string(), ADMIN_PASS.to_string())),
-        auth: AuthConfig { enabled: true },
+        auth: AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
     }
 }
 
@@ -41,7 +44,12 @@ async fn start_server(config: &ServerConfig) -> (SocketAddr, tokio::task::JoinHa
     let addr = listener.local_addr().expect("listener local addr");
     assert_ne!(addr.port(), 0, "127.0.0.1:0 必须分配到真实临时端口");
     let handle = tokio::spawn(async move {
-        axum::serve(listener, app).await.expect("axum serve");
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .expect("axum serve");
     });
     (addr, handle)
 }

@@ -7,7 +7,7 @@
 
 use api_server::{create_router, AppState, AuthConfig};
 use axum::Router;
-use core_engine::CoreEngine;
+use core_engine::{hash_password, CoreEngine};
 use std::error::Error;
 use tokio::net::TcpListener;
 
@@ -43,7 +43,8 @@ impl ServerConfig {
 }
 
 /// 建 engine（临时/真实 DB 路径由 `config.database_path` 决定）、幂等 seed、
-/// 建路由并 bind `config.bind_addr`，返回可直接 `axum::serve` 的监听器与路由。
+/// 建路由并 bind `config.bind_addr`，返回可直接配合
+/// `into_make_service_with_connect_info::<SocketAddr>()` 的监听器与路由。
 /// bind 在返回前已完成，调用方 `listener.local_addr()` 即可得真实端口
 /// （`bind_addr` 为 `:0` 时即 OS 分配的临时端口）。
 pub async fn prepare_server(
@@ -63,9 +64,25 @@ pub async fn prepare_server(
     }
     let mut engine = CoreEngine::new(&config.database_path)?;
 
+    // 启动时回收会话语义中已过期的 token，避免数据库长期堆积。
+    let purged_tokens = engine.purge_expired_tokens()?;
+    if purged_tokens > 0 {
+        tracing::info!(purged_tokens, "purged expired sessions");
+    }
+
     // 可选植入 admin：同时设置 SEED_ADMIN_USERNAME + SEED_ADMIN_PASSWORD 时幂等执行。
+    // 慢速 PBKDF2 放到 blocking 线程池，避免阻塞异步启动线程；已有用户不重复哈希。
     if let Some((username, password)) = &config.seed_admin {
-        let created = engine.seed_admin(username, password)?;
+        let created = if engine.validate_seed_admin(username, password)?.is_some() {
+            let password_for_hash = password.clone();
+            let password_hash =
+                tokio::task::spawn_blocking(move || hash_password(&password_for_hash))
+                    .await
+                    .map_err(|error| Box::new(error) as Box<dyn Error>)?;
+            engine.seed_admin_with_password_hash(username, password, &password_hash)?
+        } else {
+            false
+        };
         tracing::info!(created, "seed admin processed");
     }
 

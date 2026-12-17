@@ -447,13 +447,8 @@ fn open_command_for_argv_exact_per_os() {
     assert_eq!(
         open_command_for(OpenOs::Windows, url),
         Some((
-            "cmd".to_string(),
-            vec![
-                "/C".to_string(),
-                "start".to_string(),
-                String::new(),
-                url.to_string()
-            ]
+            "rundll32".to_string(),
+            vec!["url.dll,FileProtocolHandler".to_string(), url.to_string()]
         ))
     );
     assert_eq!(
@@ -677,4 +672,77 @@ fn desktop_open_url_invalid_url_is_unsupported_without_spawn() {
     // Mobile guard takes precedence even for invalid URLs.
     let m = NativePlatform::in_memory(PlatformKind::Mobile);
     assert_eq!(m.open_url(""), Err(PlatformError::Unsupported));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn persist_writes_atomic_private_file_and_replaces_previous_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nested").join("ui-state.json");
+    // 预置旧文件为宽松权限，验证覆盖后收紧为 0600。
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{}").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let platform = NativePlatform::from_path(PlatformKind::Desktop, Some(path.clone()));
+    platform.set_item("token", "secret-token");
+    assert_eq!(platform.last_persist_error(), None);
+
+    let text = std::fs::read_to_string(&path).unwrap();
+    let parsed: std::collections::HashMap<String, String> = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        parsed.get("token").map(String::as_str),
+        Some("secret-token")
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let parent_mode = std::fs::metadata(path.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(parent_mode & 0o777, 0o700, "state dir must be 0700");
+        let file_mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(file_mode & 0o777, 0o600, "state file must be 0600");
+    }
+    // 原子写完成后目录内不应遗留临时文件。
+    let names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["ui-state.json".to_string()]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn persist_failure_is_observable_and_recovers_after_path_is_usable() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, "not a directory").unwrap();
+    let path = blocker.join("ui-state.json");
+    let platform = NativePlatform::from_path(PlatformKind::Desktop, Some(path.clone()));
+    platform.set_item("k", "v");
+    let error = platform
+        .last_persist_error()
+        .expect("persist failure must be recorded");
+    assert!(!error.is_empty());
+    assert!(!path.exists());
+    // 内存状态仍保留该值，且无临时文件遗留。
+    assert_eq!(platform.get_item("k").as_deref(), Some("v"));
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        1,
+        "only the blocker file may remain"
+    );
+
+    // 修复目标路径后可再次持久化，错误记录被清空。
+    std::fs::remove_file(&blocker).unwrap();
+    platform.set_item("k", "v2");
+    assert_eq!(platform.last_persist_error(), None);
+    let recovered = NativePlatform::from_path(PlatformKind::Desktop, Some(path));
+    assert_eq!(recovered.get_item("k").as_deref(), Some("v2"));
 }

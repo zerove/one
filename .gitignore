@@ -27,3 +27,6 @@ apps/web-client/public/app.css
 
 # 本地并行开发契约（只读参考，不入库）
 .plan/
+
+# 本地 OpenCode 会话状态（不入库）
+.opencode/

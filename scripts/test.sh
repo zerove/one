@@ -18,13 +18,13 @@ echo "==> cargo fmt --check"
 cargo fmt --all -- --check
 
 echo "==> clippy (-D warnings)"
-"$JUSTRUST" clippy --workspace --all-targets -- -D warnings
+"$JUSTRUST" clippy --workspace --all-targets --locked -- -D warnings
 
 echo "==> 单元测试与集成测试"
-"$JUSTRUST" test --workspace
+"$JUSTRUST" test --workspace --locked
 
 echo "==> demo feature 检查"
-"$JUSTRUST" clippy -p service-mesh --all-targets --features demo -- -D warnings
-"$JUSTRUST" test -p service-mesh --features demo
+"$JUSTRUST" clippy -p service-mesh --all-targets --features demo --locked -- -D warnings
+"$JUSTRUST" test -p service-mesh --features demo --locked
 
 echo "所有检查通过。"

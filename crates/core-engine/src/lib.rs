@@ -11,7 +11,8 @@ use storage_db::{Database, StorageError};
 
 mod auth;
 pub use auth::{
-    hash_password, hash_password_with_iterations, verify_password, DUMMY_PASSWORD_HASH,
+    hash_password, hash_password_with_iterations, password_hash_needs_rehash, verify_password,
+    DUMMY_PASSWORD_HASH, MAX_PBKDF2_ITERATIONS, MIN_PBKDF2_ITERATIONS, PBKDF2_ITERATIONS,
 };
 
 const MAX_ID_CHARS: usize = 64;
@@ -204,7 +205,9 @@ impl CoreEngine {
 
     /// 为已通过密码校验的用户签发登录 token（uuid v4，`expires_at = now + SESSION_TTL_SECONDS`）。
     /// 本身不做密码校验：调用方须先在锁外完成 `verify_password`（含用户不存在的 dummy 路径）。
+    /// 签发前顺手清理已过期 token，避免过期会话长期滞留数据库。
     pub fn issue_login_token(&mut self, user: &User) -> Result<LoginResponse, EngineError> {
+        self.purge_expired_tokens()?;
         let token = uuid::Uuid::new_v4().to_string();
         let expires_at = expires_at_from_now();
         self.db.insert_token(&token, &user.id, &expires_at)?;
@@ -213,6 +216,20 @@ impl CoreEngine {
             user: user.clone(),
             expires_at,
         })
+    }
+
+    /// 清理所有已过期 token，返回删除条数。供启动与登录路径回收过期会话。
+    pub fn purge_expired_tokens(&mut self) -> Result<u64, EngineError> {
+        Ok(self.db.delete_expired_tokens(&now_iso8601())?)
+    }
+
+    /// 更新用户密码哈希（登录成功后对低迭代旧哈希 rehash 用）。用户不存在返回 `false`。
+    pub fn update_password_hash(
+        &mut self,
+        user_id: &str,
+        password_hash: &str,
+    ) -> Result<bool, EngineError> {
+        Ok(self.db.update_password_hash(user_id, password_hash)?)
     }
 
     /// 登录：用户不存在或密码错误统一返回 `Unauthorized`，不泄露具体原因。
@@ -261,24 +278,50 @@ impl CoreEngine {
         Ok(user)
     }
 
-    /// 创建用户。username 校验（trim 非空、3..=64、`[A-Za-z0-9_.-]`），
-    /// 密码 8..=128，重复用户名（大小写不敏感）返回 `Conflict("username already exists")`。
-    pub fn create_user(&mut self, request: &CreateUserRequest) -> Result<User, EngineError> {
+    /// 预检新建用户：校验用户名/密码并检查重复用户名，返回规范化后的用户名。
+    /// API 层可先调用本方法（短锁），再在锁外 `spawn_blocking` 计算 PBKDF2 哈希。
+    pub fn validate_create_user(&self, request: &CreateUserRequest) -> Result<String, EngineError> {
         let username = validate_username(&request.username)?;
         validate_password(&request.password)?;
-
         if self.db.get_user_by_username(&username)?.is_some() {
             return Err(EngineError::Conflict("username already exists".into()));
         }
+        Ok(username)
+    }
 
+    /// 使用调用方在锁外预计算好的密码哈希创建用户；再次校验请求与重名（防并发竞态）。
+    pub fn create_user_with_password_hash(
+        &mut self,
+        request: &CreateUserRequest,
+        password_hash: &str,
+    ) -> Result<User, EngineError> {
+        let username = self.validate_create_user(request)?;
+        self.insert_user(username, request.role, password_hash)
+    }
+
+    /// 创建用户。username 校验（trim 非空、3..=64、`[A-Za-z0-9_.-]`），
+    /// 密码 8..=128，重复用户名（大小写不敏感）返回 `Conflict("username already exists")`。
+    /// 同步便捷路径会在调用线程内计算 PBKDF2；持全局引擎锁的异步调用方应改用
+    /// [`Self::validate_create_user`] + [`Self::create_user_with_password_hash`]。
+    pub fn create_user(&mut self, request: &CreateUserRequest) -> Result<User, EngineError> {
+        let username = self.validate_create_user(request)?;
+        let password_hash = hash_password(&request.password);
+        self.insert_user(username, request.role, &password_hash)
+    }
+
+    fn insert_user(
+        &mut self,
+        username: String,
+        role: Role,
+        password_hash: &str,
+    ) -> Result<User, EngineError> {
         let user = User {
             id: uuid::Uuid::new_v4().to_string(),
             username,
-            role: request.role,
+            role,
             created_at: now_iso8601(),
         };
-        let password_hash = hash_password(&request.password);
-        self.db.upsert_user(&user, &password_hash)?;
+        self.db.upsert_user(&user, password_hash)?;
         Ok(user)
     }
 
@@ -307,27 +350,46 @@ impl CoreEngine {
         Ok(())
     }
 
-    /// 植入管理员。幂等：用户名已存在则不改动，返回 `Ok(false)`；新建返回 `Ok(true)`。
-    pub fn seed_admin(&mut self, username: &str, password: &str) -> Result<bool, EngineError> {
+    /// 预检 seed_admin：校验入参；已存在用户返回 `Ok(None)`（幂等不新建），
+    /// 需要新建时返回规范化用户名。供异步启动路径在锁外计算密码哈希。
+    pub fn validate_seed_admin(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<Option<String>, EngineError> {
         let username = validate_username(username)?;
         validate_password(password)?;
-
         if self.db.get_user_by_username(&username)?.is_some() {
-            return Ok(false);
+            return Ok(None);
         }
+        Ok(Some(username))
+    }
 
-        let user = User {
-            id: uuid::Uuid::new_v4().to_string(),
-            username,
-            role: Role::Admin,
-            created_at: now_iso8601(),
+    /// 使用预计算哈希植入管理员（幂等，语义同 [`Self::seed_admin`]）。
+    pub fn seed_admin_with_password_hash(
+        &mut self,
+        username: &str,
+        password: &str,
+        password_hash: &str,
+    ) -> Result<bool, EngineError> {
+        let Some(username) = self.validate_seed_admin(username, password)? else {
+            return Ok(false);
         };
-        let password_hash = hash_password(password);
-        self.db.upsert_user(&user, &password_hash)?;
+        self.insert_user(username, Role::Admin, password_hash)?;
         Ok(true)
     }
 
-    /// 测试辅助（`testing` feature）：直接植入预生成哈希的用户，跳过校验与 120k 迭代哈希。
+    /// 植入管理员。幂等：用户名已存在则不改动，返回 `Ok(false)`；新建返回 `Ok(true)`。
+    pub fn seed_admin(&mut self, username: &str, password: &str) -> Result<bool, EngineError> {
+        let Some(username) = self.validate_seed_admin(username, password)? else {
+            return Ok(false);
+        };
+        let password_hash = hash_password(password);
+        self.insert_user(username, Role::Admin, &password_hash)?;
+        Ok(true)
+    }
+
+    /// 测试辅助（`testing` feature）：直接植入预生成哈希的用户，跳过校验与 600k 迭代哈希。
     /// 仅供下游 crate 的测试夹具使用；生产构建不包含此方法。哈希须同 `verify_password` 编码格式。
     #[cfg(feature = "testing")]
     pub fn seed_user_for_test(

@@ -10,9 +10,13 @@ use std::ffi::OsString;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
+use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 use std::process::Command;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Mutex};
 
@@ -112,6 +116,7 @@ impl OpenOs {
 }
 
 /// Return `Err(Unsupported)` iff `kind` is Mobile (existing guard, checked first).
+/// 移动端当前不提供外链打开能力；Web/Desktop 需通过后续校验。
 pub fn open_url_guard(kind: PlatformKind) -> Result<(), PlatformError> {
     if kind == PlatformKind::Mobile {
         Err(PlatformError::Unsupported)
@@ -145,16 +150,15 @@ pub fn validate_open_url(url: &str) -> Result<String, PlatformError> {
 }
 
 /// Pure opener argv for `os`; `None` on unsupported OS (matches prior cfg arms).
+///
+/// Windows 使用 `rundll32 url.dll,FileProtocolHandler <url>` 直接经
+/// `CreateProcess` 参数传递，不经过 `cmd.exe`，避免 `&|<>^%` 等 shell
+/// 元字符注入；Linux/macOS 同样只传 argv 不拼 shell 字符串。
 pub fn open_command_for(os: OpenOs, url: &str) -> Option<(String, Vec<String>)> {
     match os {
         OpenOs::Windows => Some((
-            "cmd".to_string(),
-            vec![
-                "/C".to_string(),
-                "start".to_string(),
-                String::new(),
-                url.to_string(),
-            ],
+            "rundll32".to_string(),
+            vec!["url.dll,FileProtocolHandler".to_string(), url.to_string()],
         )),
         OpenOs::Macos => Some(("open".to_string(), vec![url.to_string()])),
         OpenOs::UnixOther => Some(("xdg-open".to_string(), vec![url.to_string()])),
@@ -228,8 +232,8 @@ impl StateOs {
 /// Mobile note: there is currently no dedicated sandbox path for mobile.
 /// `mobile()` shares this native logic, so on Android (no `HOME`/`APPDATA`)
 /// it falls back to in-memory, and on iOS `HOME` may be set but the derived
-/// path is not the canonical sandbox location. No CI job covers mobile
-/// targets yet (tracking todo, out of scope this round).
+/// path is not the canonical sandbox location. CI 已有 `mobile-check` 对
+/// `aarch64-linux-android` 做编译检查，但尚未做移动端真实设备/沙箱路径集成。
 #[cfg(not(target_arch = "wasm32"))]
 fn state_path_for(os: StateOs, env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     match os {
@@ -257,7 +261,11 @@ pub struct NativePlatform {
     kind: PlatformKind,
     path: Option<PathBuf>,
     store: Arc<Mutex<HashMap<String, String>>>,
+    last_persist_error: Arc<Mutex<Option<String>>>,
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+static PERSIST_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(not(target_arch = "wasm32"))]
 impl NativePlatform {
@@ -282,6 +290,7 @@ impl NativePlatform {
             kind,
             path,
             store: Arc::new(Mutex::new(store)),
+            last_persist_error: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -290,31 +299,94 @@ impl NativePlatform {
             kind,
             path: None,
             store: Arc::new(Mutex::new(HashMap::new())),
+            last_persist_error: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Persist the store to `self.path`, if any.
+    /// 最近一次持久化失败原因（成功后清空）。`set_item`/`remove_item`
+    /// 受 [`Platform`] trait 既有签名约束无法返回 `Result`，调用方/UI 可据此
+    /// 观察落盘是否失败；失败同时会输出到 stderr。
+    pub fn last_persist_error(&self) -> Option<String> {
+        self.last_persist_error
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+    }
+
+    /// 以原子方式持久化 store 到 `self.path`（临时文件 + rename）。
     ///
-    /// Established silent-failure semantics (unchanged): serialization,
-    /// directory creation, and write failures are silently discarded
-    /// (`let _ = ...`). With `path == None` (mobile pure in-memory fallback
-    /// included) this is a no-op.
-    fn persist(&self) {
+    /// - 目录权限收紧为 0700（Unix），临时/目标文件权限 0600；
+    /// - 失败返回 `Err` 并记录到 `last_persist_error`，不留下半写文件；
+    /// - `path == None`（含移动端内存回退）为 no-op。
+    fn persist(&self) -> Result<(), String> {
+        let result = self.persist_inner();
+        let mut slot = self
+            .last_persist_error
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        match &result {
+            Ok(()) => *slot = None,
+            Err(error) => *slot = Some(error.clone()),
+        }
+        result
+    }
+
+    fn persist_inner(&self) -> Result<(), String> {
         let Some(path) = &self.path else {
-            return;
+            return Ok(());
         };
-        let Ok(json) = serde_json::to_string(
+        let json = serde_json::to_string(
             &*self
                 .store
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner()),
-        ) else {
-            return;
-        };
+        )
+        .map_err(|error| format!("serialize platform state: {error}"))?;
         if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("create state dir {}: {error}", parent.display()))?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).map_err(
+                        |error| {
+                            format!("set permissions on state dir {}: {error}", parent.display())
+                        },
+                    )?;
+                }
+            }
         }
-        let _ = fs::write(path, json);
+
+        let sequence = PERSIST_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut tmp_os = path.as_os_str().to_os_string();
+        tmp_os.push(format!(".tmp-{}-{sequence}", std::process::id()));
+        let tmp_path = PathBuf::from(tmp_os);
+
+        let write_result = (|| -> Result<(), String> {
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options
+                .open(&tmp_path)
+                .map_err(|error| format!("create temp state {}: {error}", tmp_path.display()))?;
+            file.write_all(json.as_bytes())
+                .map_err(|error| format!("write temp state {}: {error}", tmp_path.display()))?;
+            file.sync_all()
+                .map_err(|error| format!("sync temp state {}: {error}", tmp_path.display()))?;
+            drop(file);
+            fs::rename(&tmp_path, path)
+                .map_err(|error| format!("replace state {}: {error}", path.display()))?;
+            Ok(())
+        })();
+        if write_result.is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
+        write_result
     }
 }
 
@@ -337,7 +409,9 @@ impl Platform for NativePlatform {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .insert(key.into(), value.into());
-        self.persist();
+        if let Err(error) = self.persist() {
+            eprintln!("platform state persist failed: {error}");
+        }
     }
 
     fn remove_item(&self, key: &str) {
@@ -345,7 +419,9 @@ impl Platform for NativePlatform {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .remove(key);
-        self.persist();
+        if let Err(error) = self.persist() {
+            eprintln!("platform state persist failed: {error}");
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -397,10 +473,11 @@ impl Platform for WebPlatform {
         }
     }
 
-    fn open_url(&self, _url: &str) -> Result<(), PlatformError> {
+    fn open_url(&self, url: &str) -> Result<(), PlatformError> {
+        validate_open_url(url)?;
         let window = web_sys::window().ok_or(PlatformError::Unsupported)?;
         window
-            .open_with_url_and_target(_url, "_blank")
+            .open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer")
             .map(|_| ())
             .map_err(|_| PlatformError::Unsupported)
     }

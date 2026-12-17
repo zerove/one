@@ -308,7 +308,7 @@ fn seed_admin_fast(engine: &mut CoreEngine, username: &str, password: &str) -> U
 #[test]
 fn password_hash_roundtrip() {
     let encoded = hash_password("super-secret-password");
-    assert!(encoded.starts_with("pbkdf2-sha256$120000$"));
+    assert!(encoded.starts_with(&format!("pbkdf2-sha256${PBKDF2_ITERATIONS}$")));
     assert!(verify_password("super-secret-password", &encoded));
     assert!(!verify_password("super-secret-passworD", &encoded));
     assert!(!verify_password("nope", &encoded));
@@ -1725,6 +1725,92 @@ fn round27_sync_count_overwrites_workspace_preserves_other_resources() -> Result
         engine.get_resource("workspace-sync")?.data,
         serde_json::json!({"instances": 5})
     );
+    Ok(())
+}
+
+#[test]
+fn precomputed_hash_user_and_seed_paths_keep_semantics() -> Result<(), EngineError> {
+    let mut engine = empty_engine()?;
+    let request = admin_request("alice", "password123");
+    assert_eq!(engine.validate_create_user(&request)?, "alice");
+    let hash = hash_password_with_iterations("password123", MIN_PBKDF2_ITERATIONS);
+    let user = engine.create_user_with_password_hash(&request, &hash)?;
+    assert_eq!(user.username, "alice");
+    assert_eq!(user.role, Role::Admin);
+    // 重复用户名在预检与写入两阶段均拒绝。
+    assert!(matches!(
+        engine.validate_create_user(&request),
+        Err(EngineError::Conflict(_))
+    ));
+    assert!(matches!(
+        engine.create_user_with_password_hash(&request, &hash),
+        Err(EngineError::Conflict(_))
+    ));
+    // seed_admin 预检 + 预计算哈希路径幂等且不覆盖已有密码。
+    assert_eq!(
+        engine.validate_seed_admin("root", "root-password")?,
+        Some("root".into())
+    );
+    let root_hash = hash_password_with_iterations("root-password", MIN_PBKDF2_ITERATIONS);
+    assert!(engine.seed_admin_with_password_hash("root", "root-password", &root_hash)?);
+    assert!(!engine.seed_admin_with_password_hash("root", "other-password", &root_hash)?);
+    assert!(engine
+        .login(&LoginRequest {
+            username: "root".into(),
+            password: "root-password".into(),
+        })
+        .is_ok());
+    assert_eq!(engine.list_users(None, None)?.total, 2);
+    Ok(())
+}
+
+#[test]
+fn update_password_hash_replaces_login_credential() -> Result<(), EngineError> {
+    let mut engine = empty_engine()?;
+    let user = seed_admin_fast(&mut engine, "alice", "old-password");
+    let new_hash = hash_password_with_iterations("new-password", MIN_PBKDF2_ITERATIONS);
+    assert!(engine.update_password_hash(&user.id, &new_hash)?);
+    assert!(!engine.update_password_hash("missing-user", &new_hash)?);
+    assert!(engine
+        .login(&LoginRequest {
+            username: "alice".into(),
+            password: "new-password".into(),
+        })
+        .is_ok());
+    assert_unauthorized_msg(
+        engine.login(&LoginRequest {
+            username: "alice".into(),
+            password: "old-password".into(),
+        }),
+        "invalid username or password",
+    );
+    Ok(())
+}
+
+#[test]
+fn purge_expired_tokens_removes_only_expired_sessions() -> Result<(), EngineError> {
+    let mut engine = empty_engine()?;
+    let user = seed_admin_fast(&mut engine, "alice", "password123");
+    engine
+        .db
+        .insert_token("expired-token", &user.id, "2000-01-01T00:00:00.000Z")?;
+    engine
+        .db
+        .insert_token("active-token", &user.id, "2999-01-01T00:00:00.000Z")?;
+    assert_eq!(engine.purge_expired_tokens()?, 1);
+    assert_eq!(engine.purge_expired_tokens()?, 0);
+    assert_unauthorized_msg(
+        engine.authenticate("expired-token"),
+        "invalid or expired token",
+    );
+    assert_eq!(engine.authenticate("active-token")?.username, "alice");
+    // 签发新 token 时也会顺手清理过期条目。
+    engine
+        .db
+        .insert_token("expired-2", &user.id, "2000-01-01T00:00:00.000Z")?;
+    let issued = engine.issue_login_token(&user)?;
+    assert_eq!(engine.authenticate(&issued.token)?.username, "alice");
+    assert_unauthorized_msg(engine.authenticate("expired-2"), "invalid or expired token");
     Ok(())
 }
 

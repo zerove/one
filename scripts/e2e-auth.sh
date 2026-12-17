@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 for p in target/release/server target/dx/web-client/release/web/public/index.html e2e/node_modules/.bin/playwright; do
   if [ ! -e "$p" ]; then
-    echo "错误: 缺少 $p。请先构建（justrust build -p server --release；cd apps/web-client && dx build --release --platform web；cd e2e && npm ci）。" >&2
+    echo "错误: 缺少 $p。请先构建（justrust build -p server --release --locked；cd apps/web-client && dx build --release --platform web；cd e2e && npm ci）。" >&2
     exit 1
   fi
 done

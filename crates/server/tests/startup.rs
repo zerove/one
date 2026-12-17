@@ -27,7 +27,10 @@ fn config_for(db: &std::path::Path, seed: Option<(&str, &str)>) -> ServerConfig 
         database_path: db.to_string_lossy().into_owned(),
         bind_addr: "127.0.0.1:0".to_string(),
         seed_admin: seed.map(|(u, p)| (u.to_string(), p.to_string())),
-        auth: AuthConfig { enabled: true },
+        auth: AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
     }
 }
 
@@ -60,7 +63,12 @@ async fn start_server(config: &ServerConfig) -> (SocketAddr, tokio::task::JoinHa
     let addr = listener.local_addr().expect("listener local addr");
     assert_ne!(addr.port(), 0, "127.0.0.1:0 必须分配到真实临时端口");
     let handle = tokio::spawn(async move {
-        axum::serve(listener, app).await.expect("axum serve");
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .expect("axum serve");
     });
     (addr, handle)
 }
@@ -295,7 +303,10 @@ async fn second_bind_on_same_port_fails() {
 async fn auth_disabled_allows_anonymous_me_and_protected_read() {
     let db = temp_db("noauth");
     let mut cfg = config_for(db.path(), None);
-    cfg.auth = AuthConfig { enabled: false };
+    cfg.auth = AuthConfig {
+        enabled: false,
+        trusted_proxies: Vec::new(),
+    };
     let (addr, handle) = start_server(&cfg).await;
     // 无 token 读受保护端点：鉴权关闭全部放行。
     let (status, _h, body) = http_request(addr, "GET", "/api/auth/me", None, None).await;

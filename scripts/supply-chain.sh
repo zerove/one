@@ -3,9 +3,22 @@
 # 离线部分不依赖网络：锁文件入库、deny.toml 豁免为空、workflow actions 固定大版本且无浮动引用、
 # 直接 curl 下载的工件必须在同一步骤带 sha256sum -c 校验、顶层 permissions 最小化。
 # 另对 Cargo.lock 做独立兜底：无 git/路径来源依赖、每包必有 checksum（workspace 本地包除外）。
+#
+# 用法：
+#   bash scripts/supply-chain.sh            # 离线结构检查 + cargo-deny/audit
+#   bash scripts/supply-chain.sh --offline  # 只跑不依赖网络的离线结构检查（CI 结构门禁步骤）
+# 也支持 SUPPLY_CHAIN_OFFLINE=1。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+offline="${SUPPLY_CHAIN_OFFLINE:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --offline) offline=1 ;;
+    *) echo "用法: bash scripts/supply-chain.sh [--offline]" >&2; exit 2 ;;
+  esac
+done
 
 fail=0
 err() { echo "供应链门禁失败: $*" >&2; fail=1; }
@@ -20,7 +33,7 @@ done
 echo "==> deny.toml 不许静默豁免已知问题（licenses.exceptions 须为空；advisories.ignore 只许带 id+reason 的逐条豁免，且须在 CONSTRAINTS.md 第 5 节登记）"
 grep -Eq '^[[:space:]]*exceptions[[:space:]]*=[[:space:]]*\[\]' deny.toml \
   || err "deny.toml licenses.exceptions 必须为空数组"
-python3 - <<'PY'
+python3 - <<'PY' || fail=1
 import re, sys
 t = open("deny.toml", encoding="utf-8").read()
 m = re.search(r"(?ms)^ignore = \[(.*?)\]", t)
@@ -38,10 +51,9 @@ for b in bad:
     print(f"供应链门禁失败: {b}", file=sys.stderr)
 sys.exit(1 if bad else 0)
 PY
-[ $? -eq 0 ] || fail=1
 
 echo "==> workflow 结构：actions 固定版本、最小 permissions、下载工件带校验和"
-python3 - <<'PY'
+python3 - <<'PY' || fail=1
 import re, sys
 from pathlib import Path
 
@@ -70,10 +82,9 @@ for f in fail:
     print(f"供应链门禁失败: {f}", file=sys.stderr)
 sys.exit(1 if fail else 0)
 PY
-[ $? -eq 0 ] || fail=1
 
 echo "==> Cargo.lock 兜底检查：无 git/路径来源、registry 包必有 checksum"
-python3 - <<'PY'
+python3 - <<'PY' || fail=1
 import re, sys
 text = open("Cargo.lock", encoding="utf-8").read()
 fails = []
@@ -90,19 +101,24 @@ for f in fails:
     print(f"供应链门禁失败: {f}", file=sys.stderr)
 sys.exit(1 if fails else 0)
 PY
-[ $? -eq 0 ] || fail=1
 
-echo "==> cargo deny check（licenses/bans/advisories/sources）"
-if command -v cargo-deny >/dev/null 2>&1; then
-  cargo deny check
+if [ "$offline" = "1" ]; then
+  echo "==> --offline：跳过需要 advisory-db/网络的 cargo deny / cargo audit"
 else
-  echo "未找到 cargo-deny，尝试 cargo audit 兜底漏洞检查" >&2
-  if command -v cargo-audit >/dev/null 2>&1; then
-    cargo audit
+  echo "==> cargo deny check（licenses/bans/advisories/sources）"
+  if command -v cargo-deny >/dev/null 2>&1; then
+    cargo deny check || err "cargo deny check 失败"
+  elif command -v cargo-audit >/dev/null 2>&1; then
+    echo "未找到 cargo-deny，尝试 cargo audit 兜底漏洞检查" >&2
+    cargo audit || err "cargo audit 失败"
   else
     err "cargo-deny 与 cargo-audit 均未安装（CI 用 EmbarkStudios/cargo-deny-action 的预编译二进制，本地先 cargo install cargo-deny）"
   fi
 fi
 
 [ "$fail" -eq 0 ] || exit 1
-echo "供应链门禁通过。"
+if [ "$offline" = "1" ]; then
+  echo "供应链离线结构检查通过（未执行 cargo-deny）。"
+else
+  echo "供应链门禁通过。"
+fi

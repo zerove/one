@@ -37,7 +37,7 @@ if [ ! -x "$BIN" ]; then
         fail "0-binary" "存在可执行 $BIN" "缺失（AUTH_SMOKE_NO_BUILD=1，跳过构建）"
     fi
     echo "==> 二进制缺失，构建 release server: $BIN" >&2
-    justrust build -p server --release
+    justrust build -p server --release --locked
 fi
 command -v python3 >/dev/null 2>&1 || fail "0-python3" "python3 可用（解析 JSON）" "未找到 python3"
 

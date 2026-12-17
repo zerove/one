@@ -1,8 +1,8 @@
 //! `one` CLI 与真实后端的接线：经 `api-client` 调用服务网格 API。
 //!
 //! 命令面：
-//! - `one login <username> [--password <pw>]` 登录并把 token 写入
-//!   `~/.config/one/token`（XDG_CONFIG_HOME 优先）；
+//! - `one login <username> [--password <pw>]` 登录并把 token 原子写入
+//!   `~/.config/one/token`（XDG_CONFIG_HOME 优先；Windows 为 `%APPDATA%\one\token`）；
 //! - `one logout` 登出并删除本地 token 文件；
 //! - `one me` 查看当前登录用户；
 //! - `one users list|create|delete` 用户管理（需 admin）；
@@ -22,8 +22,10 @@ use shared_types::{
 };
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// 子命令组路由结果：本地直接执行，或者把剩余参数交给后端模块。
 pub enum Route {
@@ -241,20 +243,33 @@ fn client(api_base: &Option<String>) -> HttpApiClient {
     client
 }
 
-/// token 文件路径：`$XDG_CONFIG_HOME/one/token` 或 `~/.config/one/token`。
+/// token 文件路径：
+/// - Windows：`%APPDATA%\one\token`（`APPDATA` 缺失/为空返回 `None`）；
+/// - 其他平台：`$XDG_CONFIG_HOME/one/token`（非空白优先）或 `~/.config/one/token`。
 pub fn token_path() -> Option<PathBuf> {
-    if let Ok(xdg) = env::var("XDG_CONFIG_HOME") {
-        if !xdg.trim().is_empty() {
-            return Some(PathBuf::from(xdg).join("one").join("token"));
+    #[cfg(target_os = "windows")]
+    {
+        let appdata = env::var_os("APPDATA")?;
+        if appdata.is_empty() {
+            return None;
         }
+        Some(PathBuf::from(appdata).join("one").join("token"))
     }
-    let home = env::var_os("HOME")?;
-    Some(
-        PathBuf::from(home)
-            .join(".config")
-            .join("one")
-            .join("token"),
-    )
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(xdg) = env::var("XDG_CONFIG_HOME") {
+            if !xdg.trim().is_empty() {
+                return Some(PathBuf::from(xdg).join("one").join("token"));
+            }
+        }
+        let home = env::var_os("HOME").filter(|home| !home.is_empty())?;
+        Some(
+            PathBuf::from(home)
+                .join(".config")
+                .join("one")
+                .join("token"),
+        )
+    }
 }
 
 fn load_token() -> Option<String> {
@@ -275,18 +290,55 @@ fn load_token() -> Option<String> {
     }
 }
 
+/// 原子写入 token：同目录临时文件（创建即 0600）→ fsync → rename，
+/// 目录权限收紧为 0700（Unix）。任何失败都向上传播，不留下半写文件。
+/// Windows 依赖 `%APPDATA%` 用户目录 ACL，不额外设置 POSIX 权限位。
 fn save_token(token: &str) -> Result<(), String> {
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
     let path = token_path().ok_or("no home directory to store the token")?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
-    }
-    fs::write(&path, token).map_err(|e| format!("write token file: {e}"))?;
+    let parent = path
+        .parent()
+        .ok_or("invalid token path: missing parent directory")?;
+    fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("set config dir permissions: {e}"))?;
     }
-    Ok(())
+    let sequence = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_os = path.as_os_str().to_os_string();
+    tmp_os.push(format!(".tmp-{}-{sequence}", std::process::id()));
+    let tmp_path = PathBuf::from(tmp_os);
+    let result = (|| -> Result<(), String> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&tmp_path)
+            .map_err(|e| format!("create token file: {e}"))?;
+        file.write_all(token.as_bytes())
+            .map_err(|e| format!("write token file: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("sync token file: {e}"))?;
+        drop(file);
+        fs::rename(&tmp_path, &path).map_err(|e| format!("write token file: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+                .map_err(|e| format!("set token file permissions: {e}"))?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result
 }
 
 fn clear_token() {

@@ -1,5 +1,6 @@
 use server::{prepare_server, ServerConfig};
 use std::error::Error;
+use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::sync::watch;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
@@ -31,11 +32,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     });
     let mut graceful_rx = shutdown_rx.clone();
     let mut serve = tokio::spawn(async move {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async move {
-                let _ = graceful_rx.wait_for(|signalled| *signalled).await;
-            })
-            .await
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = graceful_rx.wait_for(|signalled| *signalled).await;
+        })
+        .await
     });
 
     tokio::select! {

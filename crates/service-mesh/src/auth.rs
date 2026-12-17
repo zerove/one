@@ -97,12 +97,16 @@ pub fn LoginForm() -> Element {
                     value: username.read().clone(),
                     placeholder: "请输入用户名".to_string(),
                     oninput: move |value: String| username.set(value),
+                    input_type: Some("text".to_string()),
+                    autocomplete: Some("username".to_string()),
                 }
                 Field {
                     label: "密码".to_string(),
                     value: password.read().clone(),
                     placeholder: "请输入密码".to_string(),
                     oninput: move |value: String| password.set(value),
+                    input_type: Some("password".to_string()),
+                    autocomplete: Some("current-password".to_string()),
                 }
                 div { class: "login-actions",
                     button { class: "btn-primary", r#type: "submit", disabled: submitting(),

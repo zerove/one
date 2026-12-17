@@ -6,9 +6,7 @@
 - `serde_json` → `1.0.157`
 - 相关 serde / pin-project lockfile 更新
 
-当前 `cargo audit` 返回 `EXIT=0`，但仍有 **5 allowed warnings**。  
-当前 `cargo deny check advisories`（repo `deny.toml`）还会单独报告 `unmaintained` / `unsound`；  
-它们都不能在本仓库内仅靠 `cargo update` 安全清零。
+`cargo audit` 当前仍可能报告 **5 条 warnings**（上表 3 条 `unmaintained` + 2 条 `unsound`）；其中 `deny.toml` 只豁免了 **3 条 `unmaintained`**（`RUSTSEC-2024-0370` / `RUSTSEC-2024-0436` / `RUSTSEC-2025-0057`），并已在 `CONSTRAINTS.md` 第 5 节登记到期日期与回填任务；`RUSTSEC-2024-0429`（glib unsound）与 `RUSTSEC-2026-0097`（rand unsound）**不在** `deny.toml` ignore 中，需在具备 advisory-db 的环境持续用 `cargo deny check` / `cargo audit` 核实。它们都不能在本仓库内仅靠 `cargo update` 安全清零。
 
 ## 已确认来源与建议
 
@@ -33,11 +31,10 @@
 
 ## 处理原则
 
-1. **不要 `cargo audit --ignore` / `cargo deny advisories.ignore` 做临时全绿。**
-   若组织必须接受已评估风险，`cargo-deny` exception 至少要记录：
-   `id` + `reason` + `owner` + `expiry` + 触发条件；`cargo-audit` `--ignore` 不会提供这些信息。
-2. 本轮剩余 warnings 是 `allowed warnings`，不等于 `unsafe` 已被证明安全；
-   `glib` 的 `unsound` 应优先。
+1. **不要用 `cargo audit --ignore` / 扩大 `cargo deny advisories.ignore` 做临时全绿。**
+   当前仅 `deny.toml` 已登记的 3 条 `unmaintained` 进入豁免（`id` + `reason` + 到期日期 + 回填任务见 `CONSTRAINTS.md` 第 5 节）；新增豁免必须先登记再改配置。
+   `cargo-audit` `--ignore` 不提供登记与到期信息，不能作为豁免机制。
+2. 剩余 warnings 不等于风险已被证明不存在；`glib` 与 `rand` 的 `unsound` 未豁免，应优先跟踪上游修复。
 3. 每次尝试升级都要运行：
    ```bash
    bash scripts/test.sh

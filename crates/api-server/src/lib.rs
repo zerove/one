@@ -33,6 +33,7 @@ use axum::{
 };
 use core_engine::CoreEngine;
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tower_http::{
@@ -63,19 +64,39 @@ const DEFAULT_CORS_ORIGINS: &str =
 /// 鉴权配置。
 #[derive(Clone, Debug)]
 pub struct AuthConfig {
-    /// 是否启用鉴权。`enabled == true` 时除 `/health` 与 `POST /api/auth/login`
-    /// 外所有路由要求 `Authorization: Bearer <token>`；`enabled == false` 全部放行。
+    /// 是否启用鉴权。`enabled == true` 时除轻量免鉴权路径外所有路由要求
+    /// `Authorization: Bearer <token>`；`enabled == false` 全部放行。
     pub enabled: bool,
+    /// 可信反向代理 IP 列表。只有直连对端 IP 命中该列表时才采信
+    /// `X-Forwarded-For` / `X-Real-IP`；默认为空，即不信任任何转发头，
+    /// 防止客户端伪造来源 IP 绕过登录限流或嫁祸其他 IP。
+    pub trusted_proxies: Vec<IpAddr>,
 }
 
 impl Default for AuthConfig {
-    /// 默认 `enabled = env AUTH_ENABLED != "0"`。
+    /// 默认 `enabled = env AUTH_ENABLED != "0"`；
+    /// `trusted_proxies` 来自 `TRUSTED_PROXIES`（逗号分隔的 IP 列表）。
     fn default() -> Self {
         let enabled = std::env::var("AUTH_ENABLED")
             .map(|value| value != "0")
             .unwrap_or(true);
-        Self { enabled }
+        let trusted_proxies = std::env::var("TRUSTED_PROXIES")
+            .map(|value| parse_trusted_proxies(&value))
+            .unwrap_or_default();
+        Self {
+            enabled,
+            trusted_proxies,
+        }
     }
+}
+
+/// 解析逗号分隔的可信代理 IP 列表；空白项与非法 IP 静默忽略。
+pub(crate) fn parse_trusted_proxies(raw: &str) -> Vec<IpAddr> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .filter_map(|item| item.parse::<IpAddr>().ok())
+        .collect()
 }
 
 #[derive(Clone)]
@@ -89,7 +110,13 @@ pub struct AppState {
 impl AppState {
     /// 等价 `enabled = true`。
     pub fn new(engine: CoreEngine) -> Self {
-        Self::with_auth(engine, AuthConfig { enabled: true })
+        Self::with_auth(
+            engine,
+            AuthConfig {
+                enabled: true,
+                ..AuthConfig::default()
+            },
+        )
     }
 
     /// 指定鉴权配置。
@@ -131,6 +158,8 @@ impl AppState {
 pub const LOGIN_MAX_FAILURES: u32 = 10;
 /// 登录失败限流的默认时间窗。
 pub const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
+/// 限流器最多跟踪的活跃 key 数（硬上限，防止伪造用户名/IP 撑爆内存）。
+pub const LOGIN_MAX_TRACKED_KEYS: usize = 1024;
 
 #[derive(Debug)]
 struct FailureWindow {
@@ -143,12 +172,13 @@ struct FailureWindow {
 /// 局限：仅本进程有效（多实例部署时各实例独立计数，重启清零）；
 /// 判定必须在 PBKDF2 之前执行，使被限流请求不消耗密码哈希 CPU。
 /// 状态放在 `AppState` 而非 `CoreEngine`，内存计数不进入 DB 引擎。
-/// 映射随不同维度增长，靠超阈值时清理已过窗条目兜底（非严格上限）。
+/// 映射有硬上限：满额时先清理过窗条目，仍满则淘汰最旧条目。
 #[derive(Debug)]
 pub struct LoginRateLimiter {
     failures: Mutex<HashMap<String, FailureWindow>>,
     max_failures: u32,
     window: Duration,
+    max_entries: usize,
 }
 
 impl Default for LoginRateLimiter {
@@ -163,6 +193,7 @@ impl LoginRateLimiter {
             failures: Mutex::new(HashMap::new()),
             max_failures,
             window,
+            max_entries: LOGIN_MAX_TRACKED_KEYS,
         }
     }
 
@@ -191,8 +222,26 @@ impl LoginRateLimiter {
 
     fn record_failure_at(&self, key: &str, now: Instant) {
         let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        if failures.len() > 1024 {
-            failures.retain(|_, entry| now.duration_since(entry.window_start) < self.window);
+        if !failures.contains_key(key) && failures.len() >= self.max_entries {
+            // 先回收已过期条目；若窗口内条目仍占满上限，淘汰最旧条目腾位。
+            failures
+                .retain(|_, entry| now.saturating_duration_since(entry.window_start) < self.window);
+            while failures.len() >= self.max_entries {
+                let oldest = failures
+                    .iter()
+                    .min_by(|(key_a, a), (key_b, b)| {
+                        a.window_start
+                            .cmp(&b.window_start)
+                            .then_with(|| key_a.cmp(key_b))
+                    })
+                    .map(|(key, _)| key.clone());
+                match oldest {
+                    Some(oldest) => {
+                        failures.remove(&oldest);
+                    }
+                    None => break,
+                }
+            }
         }
         match failures.get_mut(key) {
             Some(entry) if now.duration_since(entry.window_start) < self.window => {

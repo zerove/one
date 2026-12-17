@@ -11,16 +11,22 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use core_engine::{verify_password, DUMMY_PASSWORD_HASH};
+use core_engine::{
+    hash_password, password_hash_needs_rehash, verify_password, DUMMY_PASSWORD_HASH,
+};
 use serde::Deserialize;
 use shared_types::{CreateUserRequest, LoginRequest, Page, User};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 // ---- 认证中间件 ----
 
+/// 中间件已认证的请求只携带一次认证结果，避免 me/logout 重复查 token。
+#[derive(Clone)]
+pub(crate) struct AuthenticatedToken(pub(crate) String);
+
 pub(crate) async fn auth_middleware(
     State(state): State<AppState>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     // `enabled == false` 时全部放行。
@@ -52,8 +58,12 @@ pub(crate) async fn auth_middleware(
     };
 
     let user = {
-        let token = token.clone();
-        match run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await {
+        let auth_token = token.clone();
+        match run_blocking(state.clone(), move |engine| {
+            engine.authenticate(&auth_token)
+        })
+        .await
+        {
             Ok(user) => user,
             Err(_) => return ApiError::unauthorized("invalid or expired token").into_response(),
         }
@@ -70,6 +80,9 @@ pub(crate) async fn auth_middleware(
         return ApiError::forbidden("requires write permission").into_response();
     }
 
+    // 复用本次认证结果给 handler（me 直接取 user，logout 直接吊销该 token）。
+    request.extensions_mut().insert(user);
+    request.extensions_mut().insert(AuthenticatedToken(token));
     next.run(request).await
 }
 
@@ -106,27 +119,35 @@ pub(crate) fn is_auth_logout_path(method: &Method, path: &str) -> bool {
 
 // ---- 认证 / 用户管理 handlers ----
 
-/// 登录来源 IP：优先已注入的 `ConnectInfo`（需 serve 端
-/// `into_make_service_with_connect_info`，当前 server 未注入则取不到），
-/// 其次 `X-Forwarded-For` 首跳（仅当部署在可信反向代理之后才可信，
-/// 直连时可被伪造绕过限流维度或嫁祸他人），再其次 `X-Real-IP`，
-/// 都取不到时用 `"unknown"`：此时维度退化为纯用户名维度。
+/// 登录来源 IP：只信任来自显式可信代理的转发头。
+///
+/// - 无 `ConnectInfo`（例如测试直调：未走真实 TCP 服务）时不采信任何转发头，
+///   返回 `"unknown"`，限流退化为纯用户名维度；
+/// - 直连对端 IP 不在 `trusted_proxies` 中时忽略 `X-Forwarded-For` /
+///   `X-Real-IP`，直接使用对端 IP（伪造转发头无法绕过限流或嫁祸他人）；
+/// - 仅在直连对端属于可信代理时，按 `X-Forwarded-For` 首跳、`X-Real-IP`
+///   顺序取一个合法 IP，均不可用时回退到代理自身 IP。
 pub(crate) fn login_client_ip(
     headers: &HeaderMap,
     connect: Option<&ConnectInfo<SocketAddr>>,
+    trusted_proxies: &[IpAddr],
 ) -> String {
-    if let Some(ConnectInfo(addr)) = connect {
-        return addr.ip().to_string();
+    let Some(ConnectInfo(addr)) = connect else {
+        return "unknown".to_string();
+    };
+    let peer = addr.ip();
+    if !trusted_proxies.contains(&peer) {
+        return peer.to_string();
     }
     for name in ["x-forwarded-for", "x-real-ip"] {
         if let Some(value) = headers.get(name).and_then(|v| v.to_str().ok()) {
             let first = value.split(',').next().unwrap_or_default().trim();
-            if !first.is_empty() {
-                return first.to_string();
+            if let Ok(ip) = first.parse::<IpAddr>() {
+                return ip.to_string();
             }
         }
     }
-    "unknown".to_string()
+    peer.to_string()
 }
 
 pub(crate) async fn login(
@@ -139,7 +160,11 @@ pub(crate) async fn login(
     // 限流维度：来源 IP + 用户名（trim 后小写，与 DB 的 NOCASE 查询一致）。
     let key = format!(
         "{}\0{}",
-        login_client_ip(&headers, connect.as_ref().map(|Extension(c)| c)),
+        login_client_ip(
+            &headers,
+            connect.as_ref().map(|Extension(c)| c),
+            &state.auth.trusted_proxies
+        ),
         request.username.trim().to_lowercase()
     );
     // 限流判定在 PBKDF2 之前：被拒绝的请求不再消耗哈希 CPU。
@@ -158,7 +183,9 @@ pub(crate) async fn login(
         Some((user, hash)) => (Some(user), hash),
         None => (None, DUMMY_PASSWORD_HASH.to_string()),
     };
+    let needs_rehash = password_hash_needs_rehash(&password_hash);
     let password = request.password.clone();
+    let password_for_rehash = request.password;
     let hash_for_verify = password_hash.clone();
     let verified =
         tokio::task::spawn_blocking(move || verify_password(&password, &hash_for_verify))
@@ -169,6 +196,22 @@ pub(crate) async fn login(
         return Err(ApiError::unauthorized("invalid username or password"));
     }
     let user = user.unwrap_or_else(|| unreachable!("verified implies user present"));
+    // 旧低迭代哈希在成功登录后按当前参数升级；重算在锁外进行，落库仅短锁。
+    if needs_rehash {
+        let new_hash = tokio::task::spawn_blocking(move || hash_password(&password_for_rehash))
+            .await
+            .map_err(|error| ApiError::Task(error.to_string()))?;
+        let user_id = user.id.clone();
+        match run_blocking(state.clone(), move |engine| {
+            engine.update_password_hash(&user_id, &new_hash)
+        })
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => tracing::warn!("user disappeared before password hash upgrade"),
+            Err(error) => tracing::warn!(%error, "failed to upgrade password hash after login"),
+        }
+    }
     // 阶段三（短锁）：仅签发 token。
     let response =
         run_blocking(state.clone(), move |engine| engine.issue_login_token(&user)).await?;
@@ -178,9 +221,16 @@ pub(crate) async fn login(
 
 pub(crate) async fn logout(
     State(state): State<AppState>,
+    authenticated: Option<Extension<AuthenticatedToken>>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
-    if let Some(token) = bearer_token_header(&headers) {
+    // auth 开启时直接复用中间件已解析并认证的 token，不再重复解析请求头；
+    // auth 关闭时中间件放行，仍按原语义尝试吊销请求携带的 token。
+    let token = match authenticated {
+        Some(Extension(AuthenticatedToken(token))) => Some(token),
+        None => bearer_token_header(&headers),
+    };
+    if let Some(token) = token {
         run_blocking(state, move |engine| engine.logout(&token)).await?;
     }
     Ok(StatusCode::NO_CONTENT)
@@ -188,22 +238,25 @@ pub(crate) async fn logout(
 
 pub(crate) async fn me(
     State(state): State<AppState>,
+    authenticated: Option<Extension<User>>,
     headers: HeaderMap,
 ) -> Result<Json<User>, ApiError> {
-    // 有 token 且有效 -> 已认证用户。
-    if let Some(token) = bearer_token_header(&headers) {
-        if let Ok(user) =
-            run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await
-        {
-            return Ok(Json(user));
+    // auth 开启时中间件已认证并注入 User，直接返回，避免重复查库。
+    if let Some(Extension(user)) = authenticated {
+        return Ok(Json(user));
+    }
+    // auth 关闭时中间件放行：保留对显式 token 的解析（有效则返回用户）。
+    if !state.auth.enabled {
+        if let Some(token) = bearer_token_header(&headers) {
+            if let Ok(user) =
+                run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await
+            {
+                return Ok(Json(user));
+            }
         }
+        return Ok(Json(anonymous_user()));
     }
-    // 无/无效 token：`enabled==false` 全部放行 -> 匿名用户；`enabled==true` -> 401。
-    if state.auth.enabled {
-        Err(ApiError::unauthorized("missing or invalid bearer token"))
-    } else {
-        Ok(Json(anonymous_user()))
-    }
+    Err(ApiError::unauthorized("missing or invalid bearer token"))
 }
 
 /// 鉴权关闭时返回的占位匿名用户。
@@ -233,7 +286,20 @@ pub(crate) async fn create_user(
     payload: Result<Json<CreateUserRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<User>), ApiError> {
     let Json(request) = payload.map_err(json_rejection)?;
-    let user = run_blocking(state, move |engine| engine.create_user(&request)).await?;
+    // 校验/重名检查走短锁；PBKDF2 在锁外 spawn_blocking，避免持全局引擎锁阻塞其他请求。
+    let validation_request = request.clone();
+    run_blocking(state.clone(), move |engine| {
+        engine.validate_create_user(&validation_request)
+    })
+    .await?;
+    let password = request.password.clone();
+    let password_hash = tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|error| ApiError::Task(error.to_string()))?;
+    let user = run_blocking(state, move |engine| {
+        engine.create_user_with_password_hash(&request, &password_hash)
+    })
+    .await?;
     Ok((StatusCode::CREATED, Json(user)))
 }
 

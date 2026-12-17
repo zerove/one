@@ -45,3 +45,48 @@ sha2 = "0.10"
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# core-engine 的 PBKDF2 默认 600_000 迭代；在 opt-level=0 的 dev/test 构建下
+# 单次哈希/校验会拖到数十秒，令认证测试不可运行。仅对 core-engine 与 sha2
+# 依赖链在 dev/test 下开优化（release 配置不变），避免全量测试超时；不改生产参数。
+[profile.dev.package.core-engine]
+opt-level = 2
+
+[profile.test.package.core-engine]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.test.package.sha2]
+opt-level = 3
+
+[profile.dev.package.digest]
+opt-level = 3
+
+[profile.test.package.digest]
+opt-level = 3
+
+[profile.dev.package.block-buffer]
+opt-level = 3
+
+[profile.test.package.block-buffer]
+opt-level = 3
+
+[profile.dev.package.crypto-common]
+opt-level = 3
+
+[profile.test.package.crypto-common]
+opt-level = 3
+
+[profile.dev.package.generic-array]
+opt-level = 3
+
+[profile.test.package.generic-array]
+opt-level = 3
+
+[profile.dev.package.cpufeatures]
+opt-level = 3
+
+[profile.test.package.cpufeatures]
+opt-level = 3

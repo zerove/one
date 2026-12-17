@@ -1,6 +1,6 @@
 //! 鉴权全链路集成测（auth_e2e）：开启鉴权的真实服务 + CLI login/logout/me。
 //!
-//! 起服：`AppState::with_auth(engine, AuthConfig { enabled: true })`，engine
+//! 起服：`AppState::with_auth(engine, AuthConfig { enabled: true, trusted_proxies: Vec::new() })`，engine
 //! 起服前经 `seed_admin`（admin）与 `create_user`（viewer）植入用户，绑
 //! `127.0.0.1:0`。`run_backend` 内部自带 `block_on`，全部经
 //! `spawn_blocking` 调用（同 backend_e2e 模式）。
@@ -103,15 +103,24 @@ fn seeded_engine(with_viewer: bool) -> CoreEngine {
 }
 
 async fn start_auth_server(with_viewer: bool) -> (String, tokio::task::AbortHandle) {
-    let state = AppState::with_auth(seeded_engine(with_viewer), AuthConfig { enabled: true });
+    let state = AppState::with_auth(
+        seeded_engine(with_viewer),
+        AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind 127.0.0.1:0");
     let addr = listener.local_addr().expect("local addr");
     let handle = tokio::spawn(async move {
-        axum::serve(listener, create_router(state))
-            .await
-            .expect("axum serve");
+        axum::serve(
+            listener,
+            create_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .expect("axum serve");
     });
     let abort = handle.abort_handle();
     (format!("http://{addr}"), abort)

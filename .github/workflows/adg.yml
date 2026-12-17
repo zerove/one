@@ -29,6 +29,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: zerove/ai_developer_growth
+          # 固定完整 commit SHA，避免第三方仓库分支漂移引入未审代码。
+          ref: 0fe52a7910327e36b3efe6a8a3aa4cd9e4d89e5d
           path: .adg-src
           sparse-checkout: |
             tools

@@ -7,10 +7,10 @@ cd "$(dirname "$0")/.."
 JUSTRUST="${JUSTRUST:-justrust}"
 
 echo "==> 构建后端 server"
-"$JUSTRUST" build -p server --release
+"$JUSTRUST" build -p server --release --locked
 
 echo "==> 构建桌面端 desktop-app"
-"$JUSTRUST" build -p desktop-app --release
+"$JUSTRUST" build -p desktop-app --release --locked
 
 echo "==> 生成 Web 样式 (Tailwind 官方管线，替代 Play CDN)"
 if ! command -v npm >/dev/null 2>&1; then

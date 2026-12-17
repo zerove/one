@@ -5,7 +5,8 @@ fn hash_format_and_roundtrip() {
     let encoded = hash_password("correct horse battery staple");
     let mut parts = encoded.split('$');
     assert_eq!(parts.next(), Some(PASSWORD_HASH_SCHEME));
-    assert_eq!(parts.next(), Some("120000"));
+    let expected_iterations = PBKDF2_ITERATIONS.to_string();
+    assert_eq!(parts.next(), Some(expected_iterations.as_str()));
     assert_eq!(parts.next().unwrap().len(), SALT_LEN * 2);
     assert_eq!(parts.next().unwrap().len(), HASH_LEN * 2);
     assert!(parts.next().is_none());
@@ -24,12 +25,13 @@ fn hashing_uses_random_salt() {
 }
 
 #[test]
-fn dummy_hash_is_valid_120k_and_never_matches() {
+fn dummy_hash_is_valid_production_iterations_and_never_matches() {
     // dummy 哈希须为合法编码且迭代数与生产一致，否则 verify 会提前
     // 返回 false 使匀时失效；且任意密码都不得与占位摘要匹配。
     let mut parts = DUMMY_PASSWORD_HASH.split('$');
     assert_eq!(parts.next(), Some(PASSWORD_HASH_SCHEME));
-    assert_eq!(parts.next(), Some("120000"));
+    let expected_iterations = PBKDF2_ITERATIONS.to_string();
+    assert_eq!(parts.next(), Some(expected_iterations.as_str()));
     assert_eq!(parts.next().unwrap().len(), SALT_LEN * 2);
     assert_eq!(parts.next().unwrap().len(), HASH_LEN * 2);
     assert!(parts.next().is_none());
@@ -43,9 +45,9 @@ fn verify_rejects_malformed_encodings() {
     assert!(!verify_password("x", "not-a-hash"));
     assert!(!verify_password("x", "bcrypt$1$aa$bb"));
     assert!(!verify_password("x", "pbkdf2-sha256$0$00$00"));
-    assert!(!verify_password("x", "pbkdf2-sha256$1$zz$zz"));
-    assert!(!verify_password("x", "pbkdf2-sha256$1$00$00"));
-    assert!(!verify_password("x", "pbkdf2-sha256$1$00$00$extra"));
+    assert!(!verify_password("x", "pbkdf2-sha256$1000$zz$zz"));
+    assert!(!verify_password("x", "pbkdf2-sha256$1000$00$00"));
+    assert!(!verify_password("x", "pbkdf2-sha256$1000$00$00$extra"));
 }
 
 // PBKDF2-HMAC-SHA256 已知测试向量（RFC 风格），验证手写 HMAC/PBKDF2 的正确性。
@@ -95,7 +97,7 @@ fn hex_roundtrip() {
 
 #[test]
 fn verify_rejects_every_malformed_segment_shape_exactly() {
-    let valid = hash_password_with_iterations("correct-password", 1);
+    let valid = hash_password_with_iterations("correct-password", MIN_PBKDF2_ITERATIONS);
     let salt = "00".repeat(SALT_LEN);
     let hash = "00".repeat(HASH_LEN);
     let cases: Vec<String> = vec![
@@ -107,21 +109,21 @@ fn verify_rejects_every_malformed_segment_shape_exactly() {
         format!("PBKDF2-SHA256$1000${salt}${hash}"),       // scheme is case-sensitive
         format!("pbkdf2-sha256$${salt}${hash}"),           // empty iterations
         format!("pbkdf2-sha256$-1${salt}${hash}"),         // negative iterations unparseable
-        format!("pbkdf2-sha256$+1${salt}${hash}"),         // '+' parses as 1 in Rust...
+        format!("pbkdf2-sha256$+1000${salt}${hash}"),      // '+' parses as integer in Rust...
         format!("pbkdf2-sha256$4294967296${salt}${hash}"), // u32::MAX + 1 overflows parse
         format!("pbkdf2-sha256$99999999999999999999${salt}${hash}"),
-        format!("pbkdf2-sha256$ 1${salt}${hash}"), // leading-space iterations
-        format!("pbkdf2-sha256$1 ${salt}${hash}"), // trailing-space iterations
-        format!("pbkdf2-sha256$1${}${hash}", "0".repeat(31)), // odd-length salt hex
-        format!("pbkdf2-sha256$1${}${hash}", "0".repeat(30)), // 15-byte salt
-        format!("pbkdf2-sha256$1${}${hash}", "0".repeat(34)), // 17-byte salt
-        format!("pbkdf2-sha256$1${salt}${}", "0".repeat(62)), // 31-byte hash
-        format!("pbkdf2-sha256$1${salt}${}", "0".repeat(66)), // 33-byte hash
-        format!("pbkdf2-sha256$1${salt}${hash} "), // trailing space in hash
-        format!("pbkdf2-sha256$1${salt}${}", "g".repeat(64)), // non-hex hash
+        format!("pbkdf2-sha256$ 1000${salt}${hash}"), // leading-space iterations
+        format!("pbkdf2-sha256$1000 ${salt}${hash}"), // trailing-space iterations
+        format!("pbkdf2-sha256$1000${}${hash}", "0".repeat(31)), // odd-length salt hex
+        format!("pbkdf2-sha256$1000${}${hash}", "0".repeat(30)), // 15-byte salt
+        format!("pbkdf2-sha256$1000${}${hash}", "0".repeat(34)), // 17-byte salt
+        format!("pbkdf2-sha256$1000${salt}${}", "0".repeat(62)), // 31-byte hash
+        format!("pbkdf2-sha256$1000${salt}${}", "0".repeat(66)), // 33-byte hash
+        format!("pbkdf2-sha256$1000${salt}${hash} "), // trailing space in hash
+        format!("pbkdf2-sha256$1000${salt}${}", "g".repeat(64)), // non-hex hash
     ];
-    // Note the '+1' case above: round-25 canonical parsing rejects a leading
-    // '+' outright (previously Rust's u32 FromStr accepted it as 1).
+    // Note the '+1000' case above: round-25 canonical parsing rejects a leading
+    // '+' outright (previously Rust's u32 FromStr accepted it).
     // Every case here must be false; none may panic.
     for encoded in &cases {
         assert!(
@@ -129,9 +131,13 @@ fn verify_rejects_every_malformed_segment_shape_exactly() {
             "must reject: {encoded:?}"
         );
     }
-    // The '+1' encoding with the *correct* digest is also rejected (round-25).
+    // The '+1000' encoding with the *correct* digest is also rejected (round-25).
     let mut plus = valid.clone();
-    plus = plus.replacen("$1$", "$+1$", 1);
+    plus = plus.replacen(
+        &format!("${MIN_PBKDF2_ITERATIONS}$"),
+        &format!("$+{MIN_PBKDF2_ITERATIONS}$"),
+        1,
+    );
     assert!(
         !verify_password("correct-password", &plus),
         "canonical iterations reject '+1': {plus}"
@@ -145,31 +151,57 @@ fn verify_rejects_every_malformed_segment_shape_exactly() {
         "uppercase hex rejected: {upper}"
     );
     // Empty password is a valid PBKDF2 input and round-trips.
-    let empty_pw = hash_password_with_iterations("", 1);
+    let empty_pw = hash_password_with_iterations("", MIN_PBKDF2_ITERATIONS);
     assert!(verify_password("", &empty_pw));
     assert!(!verify_password("x", &empty_pw));
 }
 
 #[test]
-fn hash_with_zero_and_one_iterations_exact() {
-    // iterations=1 is the minimum accepted by verify (0 rejected in parse).
-    let one = hash_password_with_iterations("pw-one", 1);
-    let mut parts = one.split('$');
-    assert_eq!(parts.next(), Some(PASSWORD_HASH_SCHEME));
-    assert_eq!(parts.next(), Some("1"));
-    assert_eq!(parts.next().map(str::len), Some(SALT_LEN * 2));
-    assert!(verify_password("pw-one", &one));
-    assert!(!verify_password("pw-onf", &one));
-    // Release-mode semantics of hash_password_with_iterations(0): debug_assert is
-    // compiled out, and pbkdf2 with iterations=0 performs exactly one HMAC round
-    // (the `for _ in 1..0` loop body never runs) - same as iterations=1 given the
-    // same salt. Pin that via a hand-built encoding instead of relying on salts.
+fn hash_iteration_bounds_reject_weak_and_expensive_encodings() {
+    let min = hash_password_with_iterations("pw-min", MIN_PBKDF2_ITERATIONS);
+    assert!(verify_password("pw-min", &min));
+    assert!(!verify_password(
+        "pw-min",
+        &min.replacen(
+            &format!("${MIN_PBKDF2_ITERATIONS}$"),
+            &format!("${}$", MIN_PBKDF2_ITERATIONS - 1),
+            1,
+        )
+    ));
+    // 0 与低于下限的编码在校验前即被拒绝，不进入 PBKDF2 计算。
+    let salt = "00".repeat(SALT_LEN);
+    let hash = "00".repeat(HASH_LEN);
+    for bad_iterations in [0u32, MIN_PBKDF2_ITERATIONS - 1] {
+        let encoded = format!("pbkdf2-sha256${bad_iterations}${salt}${hash}");
+        assert!(
+            !verify_password("pw", &encoded),
+            "iterations={bad_iterations}"
+        );
+    }
+    // 超大迭代数（高于 MAX 或溢出 u32）在解析阶段拒绝，避免 CPU DoS。
+    for bad_iterations in [MAX_PBKDF2_ITERATIONS + 1, u32::MAX] {
+        let encoded = format!("pbkdf2-sha256${bad_iterations}${salt}${hash}");
+        assert!(
+            !verify_password("pw", &encoded),
+            "iterations={bad_iterations}"
+        );
+    }
+    const {
+        assert!(MAX_PBKDF2_ITERATIONS >= PBKDF2_ITERATIONS);
+        assert!(MIN_PBKDF2_ITERATIONS <= PBKDF2_ITERATIONS);
+    }
+    // 0 迭代的原始 PBKDF2 向量（内部函数语义，不经过 schema 校验）。
     let mut digest = [0u8; HASH_LEN];
     pbkdf2_hmac_sha256(b"pw", b"salt", 0, &mut digest);
     assert_eq!(
         to_hex(&digest),
         "6f4ad8c78ec365c060e648eb694ee40dea58484b0371fbd61715ac4410b7380a"
     );
+    assert!(std::panic::catch_unwind(|| hash_password_with_iterations("pw", 0)).is_err());
+    assert!(std::panic::catch_unwind(|| {
+        hash_password_with_iterations("pw", MAX_PBKDF2_ITERATIONS + 1)
+    })
+    .is_err());
 }
 
 #[test]
@@ -285,14 +317,14 @@ fn long_password_over_hmac_block_roundtrips() {
     // Passwords longer than 64 bytes exercise the hashed-key HMAC branch
     // inside PBKDF2 (hmac_sha256 hashes keys > block size).
     let long = "p".repeat(200);
-    let encoded = hash_password_with_iterations(&long, 500);
+    let encoded = hash_password_with_iterations(&long, MIN_PBKDF2_ITERATIONS);
     assert!(verify_password(&long, &encoded));
     assert!(!verify_password(&"p".repeat(199), &encoded));
     assert!(!verify_password(&format!("{long}q"), &encoded));
     // 64-byte and 65-byte passwords land on opposite sides of the branch.
     for len in [63usize, 64, 65] {
         let pw = "k".repeat(len);
-        let enc = hash_password_with_iterations(&pw, 10);
+        let enc = hash_password_with_iterations(&pw, MIN_PBKDF2_ITERATIONS);
         assert!(verify_password(&pw, &enc), "len={len}");
         assert!(!verify_password(&format!("{pw}x"), &enc), "len={len}");
     }
@@ -302,43 +334,59 @@ fn long_password_over_hmac_block_roundtrips() {
 
 #[test]
 fn verify_strict_canonical_iterations_and_lowercase_hex_exact() {
-    // iterations=1 is a legitimate PBKDF2 cost and must be accepted.
-    let valid1 = hash_password_with_iterations("pw-round25", 1);
-    assert!(verify_password("pw-round25", &valid1));
-    assert!(!verify_password("pw-round25!", &valid1));
+    // MIN_PBKDF2_ITERATIONS is the lowest accepted PBKDF2 cost and must be accepted.
+    let valid_min = hash_password_with_iterations("pw-round25", MIN_PBKDF2_ITERATIONS);
+    assert!(verify_password("pw-round25", &valid_min));
+    assert!(!verify_password("pw-round25!", &valid_min));
     // Hand-built variants of the *correct* encoding: '+' / leading zero /
     // surrounding space / overflow must all be rejected (verify=false),
     // even though the digest itself would match under lenient parsing.
     for variant in [
-        valid1.replacen("$1$", "$+1$", 1),
-        valid1.replacen("$1$", "$01$", 1),
-        valid1.replacen("$1$", "$ 1$", 1),
-        valid1.replacen("$1$", "$1 $", 1),
-        valid1.replacen("$1$", "$00$", 1),
-        valid1.replacen("$1$", "$4294967296$", 1), // 2^32 overflows u32
+        valid_min.replacen(
+            &format!("${MIN_PBKDF2_ITERATIONS}$"),
+            &format!("$+{MIN_PBKDF2_ITERATIONS}$"),
+            1,
+        ),
+        valid_min.replacen(
+            &format!("${MIN_PBKDF2_ITERATIONS}$"),
+            &format!("$0{MIN_PBKDF2_ITERATIONS}$"),
+            1,
+        ),
+        valid_min.replacen(
+            &format!("${MIN_PBKDF2_ITERATIONS}$"),
+            &format!("$ {MIN_PBKDF2_ITERATIONS}$"),
+            1,
+        ),
+        valid_min.replacen(
+            &format!("${MIN_PBKDF2_ITERATIONS}$"),
+            &format!("${MIN_PBKDF2_ITERATIONS} $"),
+            1,
+        ),
+        valid_min.replacen(&format!("${MIN_PBKDF2_ITERATIONS}$"), "$00$", 1),
+        valid_min.replacen(&format!("${MIN_PBKDF2_ITERATIONS}$"), "$4294967296$", 1), // 2^32 overflows u32
     ] {
         assert!(
             !verify_password("pw-round25", &variant),
             "must reject non-canonical iterations: {variant:?}"
         );
     }
-    // A real production-format hash (120_000): '+' and leading-zero
-    // spellings of the same number are rejected; lowercase round-trips;
-    // wrong password still false.
+    // A real production-format hash: '+' and leading-zero spellings of the
+    // same number are rejected; lowercase round-trips; wrong password still false.
     let prod = hash_password("pw-round25");
+    let prod_iter = format!("${PBKDF2_ITERATIONS}$");
     assert!(verify_password("pw-round25", &prod));
     assert!(!verify_password("wrong", &prod));
     assert!(!verify_password(
         "pw-round25",
-        &prod.replacen("$120000$", "$+120000$", 1)
+        &prod.replacen(&prod_iter, &format!("$+{PBKDF2_ITERATIONS}$"), 1)
     ));
     assert!(!verify_password(
         "pw-round25",
-        &prod.replacen("$120000$", "$0120000$", 1)
+        &prod.replacen(&prod_iter, &format!("$0{PBKDF2_ITERATIONS}$"), 1)
     ));
     assert!(!verify_password(
         "pw-round25",
-        &prod.replacen("$120000$", "$ 120000$", 1)
+        &prod.replacen(&prod_iter, &format!("$ {PBKDF2_ITERATIONS}$"), 1)
     ));
     // Uppercase-hex variant of a real hash must verify false; the
     // lowercase original still verifies true.
@@ -361,4 +409,34 @@ fn verify_strict_canonical_iterations_and_lowercase_hex_exact() {
     assert_eq!(parse_canonical_iterations("4294967296"), None);
     assert_eq!(parse_canonical_iterations("-1"), None);
     assert_eq!(parse_canonical_iterations("1a"), None);
+}
+
+#[test]
+fn password_hash_needs_rehash_only_for_valid_lower_iterations() {
+    let legacy = hash_password_with_iterations("pw", MIN_PBKDF2_ITERATIONS);
+    assert!(password_hash_needs_rehash(&legacy));
+    let parsed = ParsedHash::parse(&legacy).expect("legacy hash must parse");
+    assert_eq!(parsed.iterations, MIN_PBKDF2_ITERATIONS);
+    let current = hash_password("pw");
+    assert!(!password_hash_needs_rehash(&current));
+    assert!(!password_hash_needs_rehash("not-a-hash"));
+    assert!(password_hash_needs_rehash(&format!(
+        "pbkdf2-sha256${}${}${}",
+        PBKDF2_ITERATIONS - 1,
+        "00".repeat(SALT_LEN),
+        "00".repeat(HASH_LEN)
+    )));
+    assert!(!password_hash_needs_rehash(&format!(
+        "pbkdf2-sha256${}${}${}",
+        PBKDF2_ITERATIONS + 1,
+        "00".repeat(SALT_LEN),
+        "00".repeat(HASH_LEN)
+    )));
+    // 低于最小校验下限的编码不会被 verify 接受，也不会触发 rehash。
+    assert!(!password_hash_needs_rehash(&format!(
+        "pbkdf2-sha256${}${}${}",
+        MIN_PBKDF2_ITERATIONS - 1,
+        "00".repeat(SALT_LEN),
+        "00".repeat(HASH_LEN)
+    )));
 }

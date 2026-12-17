@@ -435,13 +435,23 @@ fn me_and_logout_without_token_exact_not_logged_in() {
 
 async fn start_server() -> Result<(String, tokio::task::AbortHandle), String> {
     let engine = CoreEngine::new(":memory:").map_err(|e| e.to_string())?;
-    let state = AppState::with_auth(engine, AuthConfig { enabled: false });
+    let state = AppState::with_auth(
+        engine,
+        AuthConfig {
+            enabled: false,
+            trusted_proxies: Vec::new(),
+        },
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let handle = tokio::spawn(async move {
-        let _ = axum::serve(listener, create_router(state)).await;
+        let _ = axum::serve(
+            listener,
+            create_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await;
     });
     let abort = handle.abort_handle();
     Ok((format!("http://{addr}"), abort))

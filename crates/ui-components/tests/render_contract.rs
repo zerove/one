@@ -17,6 +17,7 @@ use ui_components::{
 struct Collector {
     classes: Vec<String>,
     listeners: Vec<String>,
+    attributes: Vec<(String, String)>,
 }
 
 fn walk_nodes(nodes: &[TemplateNode], out: &mut Collector) {
@@ -30,6 +31,8 @@ fn walk_nodes(nodes: &[TemplateNode], out: &mut Collector) {
                     if *name == "class" {
                         out.classes.push(value.to_string());
                     }
+                    out.attributes
+                        .push(((*name).to_string(), (*value).to_string()));
                 }
             }
             walk_nodes(children, out);
@@ -56,10 +59,11 @@ impl WriteMutations for Collector {
         value: &AttributeValue,
         _id: ElementId,
     ) {
-        if name == "class" {
-            if let AttributeValue::Text(text) = value {
+        if let AttributeValue::Text(text) = value {
+            if name == "class" {
                 self.classes.push(text.to_string());
             }
+            self.attributes.push((name.to_string(), text.to_string()));
         }
     }
     fn set_node_text(&mut self, _value: &str, _id: ElementId) {}
@@ -83,6 +87,13 @@ fn rendered_classes(app: fn() -> Element) -> Vec<String> {
     let mut collector = Collector::default();
     dom.rebuild(&mut collector);
     collector.classes
+}
+
+fn rendered_attributes(app: fn() -> Element) -> Vec<(String, String)> {
+    let mut dom = VirtualDom::new(app);
+    let mut collector = Collector::default();
+    dom.rebuild(&mut collector);
+    collector.attributes
 }
 
 fn has_class(rendered: &[String], name: &str) -> bool {
@@ -114,6 +125,9 @@ fn render_ticket_status_badge() -> Element {
 }
 fn render_field() -> Element {
     rsx! { Field { label: "名称".to_string(), value: "a".to_string(), placeholder: "请输入".to_string(), oninput: move |_| {} } }
+}
+fn render_password_field() -> Element {
+    rsx! { Field { label: "密码".to_string(), value: "secret".to_string(), placeholder: "请输入密码".to_string(), oninput: move |_| {}, input_type: Some("password".to_string()), autocomplete: Some("current-password".to_string()) } }
 }
 fn render_notice_error() -> Element {
     rsx! { Notice { message: "出错".to_string(), detail: "详情".to_string(), is_error: true } }
@@ -189,6 +203,26 @@ fn field_renders_label_input_and_placeholder_wiring() {
     assert!(has_class(&field, "field"), "Field 缺少 `field`");
     assert!(has_class(&field, "field-label"), "Field 缺少 `field-label`");
     assert!(has_class(&field, "field-input"), "Field 缺少 `field-input`");
+    let attrs = rendered_attributes(render_field);
+    assert!(
+        attrs
+            .iter()
+            .any(|(name, value)| name == "type" && value == "text"),
+        "缺省输入类型应为 text: {attrs:?}"
+    );
+    let password_attrs = rendered_attributes(render_password_field);
+    assert!(
+        password_attrs
+            .iter()
+            .any(|(name, value)| name == "type" && value == "password"),
+        "密码字段必须渲染 type=password: {password_attrs:?}"
+    );
+    assert!(
+        password_attrs
+            .iter()
+            .any(|(name, value)| name == "autocomplete" && value == "current-password"),
+        "密码字段应带 autocomplete=current-password: {password_attrs:?}"
+    );
 }
 
 #[test]

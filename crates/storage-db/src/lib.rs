@@ -526,6 +526,15 @@ impl Database {
         Ok(())
     }
 
+    /// 更新既有用户的密码哈希（登录成功后按当前参数 rehash 用）；用户不存在返回 `false`。
+    pub fn update_password_hash(&mut self, user_id: &str, password_hash: &str) -> Result<bool> {
+        let updated = self.conn.execute(
+            "UPDATE app_users SET password_hash = ?1 WHERE id = ?2",
+            params![password_hash, user_id],
+        )?;
+        Ok(updated > 0)
+    }
+
     pub fn get_user(&self, id: &str) -> Result<Option<User>> {
         let row = self
             .conn

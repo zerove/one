@@ -320,6 +320,7 @@ fn lock_env() -> std::sync::MutexGuard<'static, ()> {
 struct EnvGuard {
     xdg: Option<String>,
     home: Option<String>,
+    appdata: Option<String>,
     one_token: Option<String>,
 }
 
@@ -330,6 +331,7 @@ impl EnvGuard {
             home: env::var("HOME")
                 .ok()
                 .or_else(|| env::var_os("HOME").map(|v| v.to_string_lossy().into_owned())),
+            appdata: env::var("APPDATA").ok(),
             one_token: env::var("ONE_TOKEN").ok(),
         };
         guard
@@ -346,6 +348,7 @@ impl Drop for EnvGuard {
     fn drop(&mut self) {
         self.set("XDG_CONFIG_HOME", self.xdg.as_deref());
         self.set("HOME", self.home.as_deref());
+        self.set("APPDATA", self.appdata.as_deref());
         self.set("ONE_TOKEN", self.one_token.as_deref());
     }
 }
@@ -364,8 +367,18 @@ fn token_env_priority_file_roundtrip_and_fallback_paths() {
             .unwrap_or(0)
     ));
     let _ = fs::remove_dir_all(&root);
-    let xdg = root.join("xdg");
-    env::set_var("XDG_CONFIG_HOME", &xdg);
+    #[cfg(target_os = "windows")]
+    let config_base = {
+        let appdata = root.join("appdata");
+        env::set_var("APPDATA", &appdata);
+        appdata
+    };
+    #[cfg(not(target_os = "windows"))]
+    let config_base = {
+        let xdg = root.join("xdg");
+        env::set_var("XDG_CONFIG_HOME", &xdg);
+        xdg
+    };
     env::remove_var("ONE_TOKEN");
 
     // 无文件无 env：need_token 精确错误文案。
@@ -377,7 +390,7 @@ fn token_env_priority_file_roundtrip_and_fallback_paths() {
     // save -> load 往返：文件内容为原 token，load_token trim 后返回；0600。
     save_token("file-token-123").expect("save_token");
     let path = token_path().expect("token path");
-    assert_eq!(path, xdg.join("one").join("token"));
+    assert_eq!(path, config_base.join("one").join("token"));
     assert_eq!(
         fs::read_to_string(&path).expect("read token file"),
         "file-token-123"
@@ -388,7 +401,24 @@ fn token_env_priority_file_roundtrip_and_fallback_paths() {
         use std::os::unix::fs::PermissionsExt;
         let mode = fs::metadata(&path).expect("metadata").permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "token file mode must be 0600");
+        let dir_mode = fs::metadata(path.parent().unwrap())
+            .expect("dir metadata")
+            .permissions()
+            .mode();
+        assert_eq!(dir_mode & 0o777, 0o700, "config dir mode must be 0700");
     }
+    // 原子覆盖：再次保存替换内容，目录内不遗留临时文件。
+    save_token("file-token-456").expect("overwrite save_token");
+    assert_eq!(
+        fs::read_to_string(&path).expect("read overwritten token file"),
+        "file-token-456"
+    );
+    let entries: Vec<String> = fs::read_dir(path.parent().unwrap())
+        .expect("read config dir")
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["token".to_string()]);
+    save_token("file-token-123").expect("restore token");
 
     // ONE_TOKEN（含空白）优先于文件且被 trim。
     env::set_var("ONE_TOKEN", "  env-token\t");
@@ -404,17 +434,56 @@ fn token_env_priority_file_roundtrip_and_fallback_paths() {
     assert_eq!(load_token(), None);
     assert!(need_token().is_err());
 
-    // XDG 为纯空白：回退 HOME/.config/one/token。
-    env::set_var("XDG_CONFIG_HOME", "   ");
-    env::set_var("HOME", root.join("home"));
-    assert_eq!(
-        token_path(),
-        Some(root.join("home").join(".config/one/token"))
-    );
-    // XDG 未设置且 HOME 未设置：None（无从落盘）。
-    env::remove_var("XDG_CONFIG_HOME");
-    env::remove_var("HOME");
-    assert_eq!(token_path(), None);
+    #[cfg(not(target_os = "windows"))]
+    {
+        // XDG 为纯空白：回退 HOME/.config/one/token。
+        env::set_var("XDG_CONFIG_HOME", "   ");
+        env::set_var("HOME", root.join("home"));
+        assert_eq!(
+            token_path(),
+            Some(root.join("home").join(".config/one/token"))
+        );
+        // XDG 未设置且 HOME 未设置：None（无从落盘）。
+        env::remove_var("XDG_CONFIG_HOME");
+        env::remove_var("HOME");
+        assert_eq!(token_path(), None);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Windows：APPDATA 缺失或为空时无从落盘。
+        env::remove_var("APPDATA");
+        assert_eq!(token_path(), None);
+        env::set_var("APPDATA", "");
+        assert_eq!(token_path(), None);
+    }
 
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn save_token_propagates_directory_failure_without_writing() {
+    let _lock = lock_env();
+    let _guard = EnvGuard::install();
+    let root = env::temp_dir().join(format!(
+        "one-cli-token-failure-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let blocker = root.join("blocker");
+    fs::write(&blocker, "not a directory").unwrap();
+    #[cfg(target_os = "windows")]
+    env::set_var("APPDATA", &blocker);
+    #[cfg(not(target_os = "windows"))]
+    env::set_var("XDG_CONFIG_HOME", &blocker);
+    env::remove_var("ONE_TOKEN");
+    let err = save_token("must-not-be-written").expect_err("save_token must fail");
+    assert!(err.starts_with("create config dir:"), "err={err}");
+    assert!(!blocker.join("one").exists());
+    assert_eq!(load_token(), None);
     let _ = fs::remove_dir_all(&root);
 }

@@ -24,14 +24,24 @@ fn config_for(db: &std::path::Path, seed: Option<(&str, &str)>) -> ServerConfig 
         database_path: db.to_string_lossy().into_owned(),
         bind_addr: "127.0.0.1:0".to_string(),
         seed_admin: seed.map(|(u, p)| (u.to_string(), p.to_string())),
-        auth: AuthConfig { enabled: true },
+        auth: AuthConfig {
+            enabled: true,
+            trusted_proxies: Vec::new(),
+        },
     }
 }
 async fn start_server(config: &ServerConfig) -> (SocketAddr, tokio::task::JoinHandle<()>) {
     let (listener, app) = prepare_server(config).await.expect("prepare_server");
     let addr = listener.local_addr().expect("local addr");
     assert_ne!(addr.port(), 0);
-    let handle = tokio::spawn(async move { axum::serve(listener, app).await.expect("axum serve") });
+    let handle = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .expect("axum serve")
+    });
     (addr, handle)
 }
 async fn stop_server(handle: tokio::task::JoinHandle<()>) {
