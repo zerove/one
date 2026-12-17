@@ -77,6 +77,24 @@ async fn health_and_login_are_exempt() {
 }
 
 #[tokio::test]
+async fn ready_and_metrics_are_exempt() {
+    let app = auth_app();
+
+    let response = send(&app, Method::GET, "/ready").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: serde_json::Value = decode(response).await;
+    assert_eq!(body, serde_json::json!({"status": "ok"}));
+
+    let response = send(&app, Method::GET, "/metrics").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let text = String::from_utf8(text.to_vec()).unwrap();
+    assert!(text.contains("http_requests_total"));
+}
+
+#[tokio::test]
 async fn login_me_logout_flow() {
     let app = auth_app();
     let token = login_token(&app, "root", "password123").await;

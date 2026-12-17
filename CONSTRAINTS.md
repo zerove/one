@@ -36,7 +36,7 @@ justrust test -p <crate>
 
 | 项 | 当前值 | 守则 |
 |---|---|---|
-| 测试标记数（`#[test]`/`#[tokio::test]`，排除 target） | 548（复核命令：`rg -g '*.rs' --glob '!target/**' '#\[test\]|#\[tokio::test\]' crates apps \| wc -l`） | 只增不减；删测试须在 PR 说明并由验证者确认覆盖被等价用例替代 |
+| 测试标记数（`#[test]`/`#[tokio::test]`，排除 target） | 549（复核命令：`rg -g '*.rs' --glob '!target/**' '#\[test\]|#\[tokio::test\]' crates apps \| wc -l`） | 只增不减；删测试须在 PR 说明并由验证者确认覆盖被等价用例替代 |
 | ADG findings 基线 | `.adg-baseline/ui-components.json` 现有计数 | 只减不增；error 级永不进基线（机制见 docs/adg-baseline.md） |
 | clippy | `-D warnings`（workspace + demo feature） | 零警告；新增 allow 须限期登记（见第 5 节） |
 | rust 版本 | toolchain 钉版 1.100.1，`rust-version = 1.85`（Cargo.toml） | 不得引入高于 1.85 的语言特性 |

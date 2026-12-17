@@ -168,6 +168,7 @@ API_BASE_URL=http://127.0.0.1:3000 justrust run -p desktop-app
 
 - [`docs/service-mesh.md`](docs/service-mesh.md)
 - [`docs/production-auth.md`](docs/production-auth.md)
+- [`docs/operations.md`](docs/operations.md)
 
 ### 认证与授权
 
