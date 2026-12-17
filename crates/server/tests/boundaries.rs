@@ -291,21 +291,38 @@ async fn prepare_seed_invalid_username_or_password_fails() {
 async fn prepare_seed_boundary_lengths_can_login() {
     let user64 = "u".repeat(64);
     let pw128 = "p".repeat(128);
-    let cases: Vec<(&str, &str, &str)> = vec![
-        ("seedmin", "abc", "12345678"),
-        ("seedmax", user64.as_str(), pw128.as_str()),
-    ];
-    for (tag, u, pw) in cases {
-        let db = temp_db(tag);
-        let (addr, handle) = start_server(&config_for(db.path(), Some((u, pw)))).await;
-        let (status, body) = login_status_and_body(addr, u, pw).await;
-        assert_eq!(status, 200, "boundary login {tag}: {body}");
-        assert!(
-            body.contains(&format!("\"username\":\"{u}\"")),
-            "body: {body}"
-        );
-        stop_server(handle).await;
-    }
+
+    // 最小长度：走真实 seed（600k PBKDF2）路径，确认 prepare 接受并落库。
+    let min_db = temp_db("seedmin");
+    let (min_listener, _min_app) =
+        prepare_server(&config_for(min_db.path(), Some(("abc", "12345678"))))
+            .await
+            .expect("min boundary seed must prepare");
+    drop(min_listener);
+    let min_engine = core_engine::CoreEngine::new(min_db.path().to_string_lossy().as_ref())
+        .expect("open min db");
+    assert!(
+        min_engine
+            .get_user_by_username("abc")
+            .expect("query min user")
+            .is_some(),
+        "最小长度 seed 用户应已落库"
+    );
+
+    // 最大长度：保留完整 seed + HTTP 登录链路（真实 600k hash + verify）。
+    let max_db = temp_db("seedmax");
+    let (addr, handle) = start_server(&config_for(
+        max_db.path(),
+        Some((user64.as_str(), pw128.as_str())),
+    ))
+    .await;
+    let (status, body) = login_status_and_body(addr, user64.as_str(), pw128.as_str()).await;
+    assert_eq!(status, 200, "boundary login seedmax: {body}");
+    assert!(
+        body.contains(&format!("\"username\":\"{user64}\"")),
+        "body: {body}"
+    );
+    stop_server(handle).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn prepare_seed_username_is_trimmed_before_storage() {
@@ -727,32 +744,36 @@ async fn prepare_seed_password_not_trimmed_but_username_trimmed() {
 async fn prepare_seed_trim_only_whitespace_variants() {
     // Leading/trailing tab/newline/NBSP around an otherwise valid username
     // trim to the stored name; interior whitespace still fails validation.
-    for (seed_user, login_user, expected_status) in [
-        ("\ttrim-tab\n", "trim-tab", 200u16),
-        ("\u{a0}trim-nbsp\u{a0}", "trim-nbsp", 200),
-        ("trim interior", "trim interior", 0), // prepare must Err; marker
+    for (seed_user, expected_name) in [
+        ("\ttrim-tab\n", "trim-tab"),
+        ("\u{a0}trim-nbsp\u{a0}", "trim-nbsp"),
     ] {
         let db = temp_db("trimvar");
         let cfg = config_for(db.path(), Some((seed_user, "trim-secret-123")));
-        if expected_status == 0 {
-            let err = prepare_server(&cfg)
-                .await
-                .expect_err("interior space must fail");
-            assert_eq!(
-                err.to_string(),
-                "invalid service: username may only contain [A-Za-z0-9_.-]"
-            );
-            continue;
-        }
-        let (addr, handle) = start_server(&cfg).await;
-        let (status, body) = login_status_and_body(addr, login_user, "trim-secret-123").await;
-        assert_eq!(status, expected_status, "seed={seed_user:?}: {body}");
-        assert!(
-            body.contains(&format!("\"username\":\"{login_user}\"")),
-            "body: {body}"
-        );
-        stop_server(handle).await;
+        let (listener, _app) = prepare_server(&cfg)
+            .await
+            .expect("trimmed seed must prepare");
+        drop(listener);
+        // 通过 DB 断言落库用户名已 trim，避免额外 HTTP 登录再做一次 600k PBKDF2 verify；
+        // 登录链路的 trim 行为由 prepare_seed_username_is_trimmed_before_storage 覆盖。
+        let engine = core_engine::CoreEngine::new(db.path().to_string_lossy().as_ref())
+            .expect("open trimmed db");
+        let (user, _hash) = engine
+            .get_user_by_username(expected_name)
+            .expect("query trimmed user")
+            .unwrap_or_else(|| panic!("trimmed user {expected_name:?} must be stored"));
+        assert_eq!(user.username, expected_name);
     }
+
+    let db = temp_db("trimvar-bad");
+    let cfg = config_for(db.path(), Some(("trim interior", "trim-secret-123")));
+    let err = prepare_server(&cfg)
+        .await
+        .expect_err("interior space must fail");
+    assert_eq!(
+        err.to_string(),
+        "invalid service: username may only contain [A-Za-z0-9_.-]"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
