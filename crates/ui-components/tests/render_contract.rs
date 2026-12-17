@@ -96,6 +96,14 @@ fn rendered_attributes(app: fn() -> Element) -> Vec<(String, String)> {
     collector.attributes
 }
 
+fn format_attrs(attrs: &[(String, String)]) -> String {
+    attrs
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn has_class(rendered: &[String], name: &str) -> bool {
     rendered
         .iter()
@@ -208,20 +216,23 @@ fn field_renders_label_input_and_placeholder_wiring() {
         attrs
             .iter()
             .any(|(name, value)| name == "type" && value == "text"),
-        "缺省输入类型应为 text: {attrs:?}"
+        "缺省输入类型应为 text: {}",
+        format_attrs(&attrs)
     );
     let password_attrs = rendered_attributes(render_password_field);
     assert!(
         password_attrs
             .iter()
             .any(|(name, value)| name == "type" && value == "password"),
-        "密码字段必须渲染 type=password: {password_attrs:?}"
+        "密码字段必须渲染 type=password: {}",
+        format_attrs(&password_attrs)
     );
     assert!(
         password_attrs
             .iter()
             .any(|(name, value)| name == "autocomplete" && value == "current-password"),
-        "密码字段应带 autocomplete=current-password: {password_attrs:?}"
+        "密码字段应带 autocomplete=current-password: {}",
+        format_attrs(&password_attrs)
     );
 }
 
