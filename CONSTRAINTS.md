@@ -32,11 +32,11 @@ justrust test -p <crate>
 - CI 失败先分流：本地可复现的（fmt/clippy/测试）修完重跑 `scripts/test.sh` 再推；只在 CI 环境出现的（工具链目标、系统依赖、产物路径、平台差异）按 job 日志定位，禁止改阈值、跳 job 或把检查挪回本地口径凑绿。
 - 例外与豁免仍按第 5 节登记；任何一级证据都不能用「已跑过别的提交」代替本次提交的证据。
 
-## 2. 数值门禁（当前基线，2026-12-17 实测写入）
+## 2. 数值门禁（当前基线，2026-12-18 复核）
 
 | 项 | 当前值 | 守则 |
 |---|---|---|
-| 测试标记数（`#[test]`/`#[tokio::test]`，排除 target） | 585 | 只增不减；删测试须在 PR 说明并由验证者确认覆盖被等价用例替代 |
+| 测试标记数（`#[test]`/`#[tokio::test]`，排除 target） | 548（复核命令：`rg -g '*.rs' --glob '!target/**' '#\[test\]|#\[tokio::test\]' crates apps \| wc -l`） | 只增不减；删测试须在 PR 说明并由验证者确认覆盖被等价用例替代 |
 | ADG findings 基线 | `.adg-baseline/ui-components.json` 现有计数 | 只减不增；error 级永不进基线（机制见 docs/adg-baseline.md） |
 | clippy | `-D warnings`（workspace + demo feature） | 零警告；新增 allow 须限期登记（见第 5 节） |
 | rust 版本 | toolchain 钉版 1.100.1，`rust-version = 1.85`（Cargo.toml） | 不得引入高于 1.85 的语言特性 |

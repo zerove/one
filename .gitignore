@@ -30,3 +30,6 @@ apps/web-client/public/app.css
 
 # 本地 OpenCode 会话状态（不入库）
 .opencode/
+
+# Archify 本地产物（按需生成，不入库）
+.archify/

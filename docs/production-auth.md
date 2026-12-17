@@ -9,6 +9,20 @@
 - [ ] 本地可用 `AUTH_ENABLED=1` + 临时 `DATABASE_PATH` + 本地 seed admin 做 smoke；不做真实生产验收。
 - [ ] `SEED_ADMIN_USERNAME` + `SEED_ADMIN_PASSWORD` 仅首次植入；用户名 trim 非空、密码非空；使用强密码；长度符合 `MIN/MAX_USERNAME/PASSWORD`。
 - [ ] `seed_admin` 幂等；不重复创建；不覆盖已有密码；创建后轮换/收紧部署 env；不记录密码。
+
+最小生产配置示例（按实际部署替换）：
+
+```bash
+export AUTH_ENABLED=1
+export BIND_ADDR=127.0.0.1:3000
+export DATABASE_PATH=/var/lib/one/services.db
+export CORS_ORIGINS=https://console.example.com
+# 仅当请求经可信反向代理且需要按客户端 IP 限流时设置；填代理自身 IP，不填公网客户端 IP
+export TRUSTED_PROXIES=127.0.0.1
+# 首次启动植入管理员后轮换/移除
+export SEED_ADMIN_USERNAME=admin
+export SEED_ADMIN_PASSWORD='change-me-to-a-strong-password'
+```
 - [ ] 生产管理员用 `POST /api/users` 或 seed 创建；角色 `admin`；**不删除最后一个 admin**；`DELETE /api/users/{id}` 需 admin。
 - [ ] HTTPS；反向代理正确转发 `Authorization`；不向日志输出 `Authorization`/Bearer token/password。
 - [ ] `CORS_ORIGINS` 设为精确前端 origin；不用 `*`；`CONTENT_TYPE` + `AUTHORIZATION` 已放行；方法 `GET/POST/PATCH/DELETE`。
