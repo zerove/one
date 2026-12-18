@@ -275,8 +275,9 @@ test('Table standard branch contract (gap closed by round12 instance)', async ({
   // headers 平台/状态, caption 标准表格, 1 row), closing the round11 registered gap.
   // Positive contract is locked in stitch-gaps.spec.ts; here lock the branch's presence
   // alongside the pre-existing sortable-selectable instance.
-  const standard = page.locator('[data-component-id="table-standard"]');
+  const standard = page.locator('[data-component-id="table-standard"]').filter({ hasText: '标准表格' });
   await expect(standard).toHaveCount(1);
   await expect(standard).toContainText('标准表格');
+  await expect(page.locator('[data-component-id="table-standard"]')).toHaveCount(2);
   await expect(page.locator('[data-component-id="table-sortable-selectable"]')).toHaveCount(1);
 });

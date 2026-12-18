@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('Table standard variant contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
-  const table = page.locator('[data-component-id="table-standard"]');
+  const table = page.locator('[data-component-id="table-standard"]').filter({ hasText: '标准表格' }).first();
   await expect(table).toHaveAttribute('data-component-type', 'table');
   await expect(table).toHaveAttribute('data-component-variant', 'standard');
   await expect(table).toContainText('标准表格');

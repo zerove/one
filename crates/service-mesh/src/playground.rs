@@ -916,6 +916,17 @@ pub fn Button() -> Element {
                     }
                 }
                 article { class: "card extended-demo",
+                    h2 { "table empty state" }
+                    Table {
+                        headers: vec!["服务".to_string(), "状态".to_string()],
+                        rows: vec![],
+                        caption: Some("空状态表格".to_string()),
+                        empty_message: Some("暂无数据".to_string()),
+                        variant: Some("standard".to_string()),
+                        id: Some("table-empty-demo".to_string()),
+                    }
+                }
+                article { class: "card extended-demo",
                     h2 { "accordion group variants" }
                     Accordion {
                         title: "Accordion Group".to_string(),

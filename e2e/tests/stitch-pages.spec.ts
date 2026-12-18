@@ -258,8 +258,9 @@ test('Stitch web portal playground and component docs render real primitives', a
   // count at round12 lane start; calibrate once against the live page.
   // Round13: +6 gaps13 instances (102 -> 108) in playground.rs tail.
   // Round14: +1 pagination dark-mobile instance (108 -> 109) in playground.rs tail.
+  // Round15: +1 table standard empty-state instance (109 -> 110).
   const extended = page.locator('.extended-demo');
-  await expect(extended).toHaveCount(109);
+  await expect(extended).toHaveCount(110);
   await page.getByRole('button', { name: '触发事件' }).click();
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Button onclick');
   await page.getByRole('checkbox', { name: '启用' }).click();
