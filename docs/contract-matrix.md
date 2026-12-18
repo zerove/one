@@ -18,3 +18,10 @@
 
 - 过期/失效 token 清理+跳转登录、服务端撤销 token 后跳转登录、services/tickets 的 403/5xx 错误展示、viewer 真实 403（API）已在 `e2e/tests/production-auth.spec.ts` 补充（`PRODUCTION_AUTH=1` + `scripts/e2e-auth.sh` 路径）。
 - 仍可补：带真实过期时间（TTL 到期）的端到端场景；其它页面（若新增写操作 UI）403 展示断言。
+
+## 组件库状态矩阵（Stitch 对齐）
+
+参考：Stitch `Dioxus Fullstack Suite`（project `18095159954696214475`）组件库/交互文档屏幕。
+
+- 已覆盖（playground/docs 可见）：Button `primary/secondary/ghost/danger/icon/with-icon/loading/disabled`；Input 默认/只读/错误；Select 默认/禁用；Modal 关闭/动作区；Toast `default/info/warning/success/error`（部分在扩展区）；Card 基础/subtitle。
+- 仍缺（后续）：Table 空态独立示例（现有 `table-standard` id 已占用，需先调整 e2e 定位/契约）、Input disabled 独立示例、Select error 独立示例、Card interactive/action 可视状态矩阵（避免复用已绑定 id）；变更前先确认 e2e 选择器与视觉基线策略。
