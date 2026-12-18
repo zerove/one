@@ -52,6 +52,27 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
     await expect(page).toHaveURL(/\/login/);
   });
 
+  test('服务端已撤销 token 会被清理并跳转到登录页', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('用户名').fill(ADMIN.username);
+    await page.getByLabel('密码').fill(ADMIN.password);
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByRole('heading', { name: '统一服务网格控制台' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const token = await page.evaluate(() => window.localStorage.getItem('app.session'));
+    expect(token).toBeTruthy();
+    const logout = await page.request.post('/api/auth/logout', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(logout.status()).toBe(204);
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: '登录' })).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/login/);
+  });
+
   test('服务列表后端 5xx 时显示错误提示', async ({ page }) => {
     await page.goto('/login', { waitUntil: 'domcontentloaded' });
     await page.getByLabel('用户名').fill(ADMIN.username);
@@ -111,6 +132,27 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
     });
     await page.goto('/tickets', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('无法加载工单列表')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('工单列表后端 403 时显示错误提示且不跳转登录', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('用户名').fill(ADMIN.username);
+    await page.getByLabel('密码').fill(ADMIN.password);
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByRole('heading', { name: '统一服务网格控制台' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.route('**/api/tickets*', async (route) => {
+      await route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'forbidden', message: 'forbidden' } }),
+      });
+    });
+    await page.goto('/tickets', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('无法加载工单列表')).toBeVisible({ timeout: 15_000 });
+    await expect(page).not.toHaveURL(/\/login/);
   });
 
   test('viewer 真实角色登录后写操作被 403 拒绝', async ({ page }) => {
