@@ -293,6 +293,9 @@ pub fn Badge(
     let variant = match variant.as_str() {
         "numeric" => "numeric",
         "success" => "success",
+        "warning" => "warning",
+        "error" => "error",
+        "info" => "info",
         "dot" => "dot",
         _ => "status",
     };
@@ -300,6 +303,9 @@ pub fn Badge(
     let component_id = match variant {
         "numeric" => "badge-numeric",
         "success" => "badge-success",
+        "warning" => "badge-warning",
+        "error" => "badge-error",
+        "info" => "badge-info",
         "dot" => "badge-dot",
         _ => "badge-status",
     };

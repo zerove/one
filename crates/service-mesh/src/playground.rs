@@ -174,6 +174,8 @@ pub fn Button() -> Element {
                 article { class: "card primitive-demo",
                     h2 { "badge" }
                     Badge { label: "31 core + extended".to_string() }
+                    Badge { label: "warning".to_string(), variant: Some("warning".to_string()) }
+                    Badge { label: "error".to_string(), variant: Some("error".to_string()) }
                 }
                 article { class: "card primitive-demo",
                     h2 { "avatar" }
