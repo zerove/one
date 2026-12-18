@@ -92,4 +92,64 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
     await expect(page.getByText('无法加载服务列表')).toBeVisible({ timeout: 15_000 });
     await expect(page).not.toHaveURL(/\/login/);
   });
+
+  test('工单列表后端 5xx 时显示错误提示', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('用户名').fill(ADMIN.username);
+    await page.getByLabel('密码').fill(ADMIN.password);
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByRole('heading', { name: '统一服务网格控制台' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.route('**/api/tickets*', async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'internal_error', message: 'boom' } }),
+      });
+    });
+    await page.goto('/tickets', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('无法加载工单列表')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('viewer 真实角色登录后写操作被 403 拒绝', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('用户名').fill(ADMIN.username);
+    await page.getByLabel('密码').fill(ADMIN.password);
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByRole('heading', { name: '统一服务网格控制台' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const adminToken = await page.evaluate(() => window.localStorage.getItem('app.session'));
+    expect(adminToken).toBeTruthy();
+
+    const username = `viewer-${Date.now()}`;
+    const password = 'viewer-password-123';
+    const createUser = await page.request.post('/api/users', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { username, password, role: 'viewer' },
+    });
+    expect(createUser.status()).toBe(201);
+
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('用户名').fill(username);
+    await page.getByLabel('密码').fill(password);
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByRole('heading', { name: '统一服务网格控制台' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const viewerToken = await page.evaluate(() => window.localStorage.getItem('app.session'));
+    expect(viewerToken).toBeTruthy();
+
+    const forbidden = await page.request.post('/api/services', {
+      headers: { Authorization: `Bearer ${viewerToken}` },
+      data: { id: `svc-${Date.now()}`, name: 'x', category: 'demo' },
+    });
+    expect(forbidden.status()).toBe(403);
+    const body = await forbidden.json();
+    expect(body.error.code).toBe('forbidden');
+  });
 });

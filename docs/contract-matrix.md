@@ -16,5 +16,5 @@
 
 已知待补自动化（优先级高→低）：
 
-- 过期/失效 token 清理+跳转登录、403/5xx 错误展示的浏览器级断言已在 `e2e/tests/production-auth.spec.ts` 补充（`PRODUCTION_AUTH=1` + `scripts/e2e-auth.sh` 路径）。
-- 仍可补：viewer 角色触发真实 403（非 mock）端到端断言；tickets/其它页面的 5xx/403 展示断言。
+- 过期/失效 token 清理+跳转登录、403/5xx 错误展示、viewer 真实 403（API）与工单 5xx 展示已在 `e2e/tests/production-auth.spec.ts` 补充（`PRODUCTION_AUTH=1` + `scripts/e2e-auth.sh` 路径）。
+- 仍可补：tickets/其它页面的 403 展示断言；带真实过期时间（而非伪造 token）的端到端过期场景。
