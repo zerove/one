@@ -246,13 +246,29 @@ pub fn Modal(
     ontoggle: EventHandler<bool>,
     actions: Option<Element>,
     close_label: Option<String>,
+    size: Option<String>,
 ) -> Element {
     let close_label = close_label.unwrap_or_else(|| "关闭".to_string());
+    let size = match size.as_deref() {
+        Some("sm") => "sm",
+        Some("lg") => "lg",
+        _ => "md",
+    };
+    let max_width = match size {
+        "sm" => "360px",
+        "lg" => "720px",
+        _ => "520px",
+    };
     rsx! {
-        div { class: "stitch-modal-wrap", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
+        div {
+            class: "stitch-modal-wrap",
+            "data-component-id": format!("modal-{size}"),
+            "data-component-type": "modal",
+            "data-component-variant": size,
+            onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
             button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
             if open {
-                div { class: "stitch-modal", role: "dialog", aria_modal: "true", aria_label: title,
+                div { class: format!("stitch-modal stitch-modal-{size}"), role: "dialog", aria_modal: "true", aria_label: title, style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
                     div { class: "modal-head", style: "display:flex;align-items:center;justify-content:space-between;gap:8px;",
                         h3 { class: "m-0", "{title}" }
                         button { class: "btn-ghost", r#type: "button", aria_label: "关闭弹窗", onclick: move |_| ontoggle.call(false), "{close_label}" }

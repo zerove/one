@@ -354,7 +354,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "modal",
         title: "Modal",
         category: "overlays",
-        summary: "受控 modal + 关闭按钮/可选 actions。",
+        summary: "受控 modal；支持 size(sm/md/lg)、关闭按钮与可选 actions。",
         props: &[
             "title",
             "children",
@@ -362,8 +362,9 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "ontoggle",
             "actions",
             "close_label",
+            "size",
         ],
-        snippet: "title: \"确认\".to_string(), children, open, ontoggle, actions: None, close_label: None",
+        snippet: "title: \"确认\".to_string(), children, open, ontoggle, size: Some(\"md\".to_string())",
     },
     PrimitiveDoc {
         id: "tooltip",
