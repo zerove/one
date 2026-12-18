@@ -155,8 +155,11 @@ pub fn Button() -> Element {
                     h2 { "button" }
                     Button { label: "触发事件".to_string(), onclick: move |_| last_event.set("Button onclick".to_string()) }
                     Button { label: "查看文档".to_string(), variant: Some("secondary".to_string()), onclick: move |_| last_event.set("Button secondary".to_string()) }
+                    Button { label: "幽灵按钮".to_string(), variant: Some("ghost".to_string()), onclick: move |_| last_event.set("Button ghost".to_string()) }
+                    Button { label: "危险操作".to_string(), variant: Some("danger".to_string()), onclick: move |_| last_event.set("Button danger".to_string()) }
                     Button { label: "复制代码".to_string(), variant: Some("icon".to_string()), icon: Some("content_copy".to_string()), onclick: move |_| last_event.set("Button icon".to_string()) }
                     Button { label: "运行 dx serve".to_string(), variant: Some("with-icon".to_string()), icon: Some("terminal".to_string()), onclick: move |_| last_event.set("Button with-icon".to_string()) }
+                    Button { label: "加载中".to_string(), loading: Some(true) }
                     Button { label: "编译中".to_string(), disabled: Some(true) }
                 }
                 article { class: "card primitive-demo",
@@ -184,6 +187,20 @@ pub fn Button() -> Element {
                         placeholder: "输入…".to_string(),
                         oninput: move |value: String| { text.set(value.clone()); last_event.set(format!("Input oninput: {value}")); },
                     }
+                    Input {
+                        label: "只读示例".to_string(),
+                        value: "readonly".to_string(),
+                        placeholder: String::new(),
+                        readonly: Some(true),
+                        oninput: move |_| {},
+                    }
+                    Input {
+                        label: "错误示例".to_string(),
+                        value: "bad".to_string(),
+                        placeholder: "输入…".to_string(),
+                        error: Some("格式不正确".to_string()),
+                        oninput: move |_| {},
+                    }
                 }
                 article { class: "card primitive-demo",
                     h2 { "select" }
@@ -192,6 +209,13 @@ pub fn Button() -> Element {
                         value: selected(),
                         options: platforms.clone(),
                         onchange: move |value: String| { selected.set(value.clone()); last_event.set(format!("Select onchange: {value}")); },
+                    }
+                    Select {
+                        label: "禁用示例".to_string(),
+                        value: "Web".to_string(),
+                        options: platforms.clone(),
+                        disabled: Some(true),
+                        onchange: move |_| {},
                     }
                 }
                 article { class: "card primitive-demo",
@@ -253,7 +277,8 @@ pub fn Button() -> Element {
                 }
                 article { class: "card primitive-demo",
                     h2 { "card" }
-                    Card { title: "Card".to_string(), p { "children slot" } }
+                    Card { title: "Card".to_string(), subtitle: Some("基础容器".to_string()), p { "children slot" } }
+                    Card { title: "Action Card".to_string(), variant: Some("action".to_string()), subtitle: Some("带操作".to_string()), actions: Some(rsx!{ Button { label: "操作".to_string(), variant: Some("secondary".to_string()) } }), p { "可放置操作区" } }
                 }
                 article { class: "card primitive-demo",
                     h2 { "table" }
@@ -338,6 +363,11 @@ pub fn Button() -> Element {
                         title: "Modal".to_string(),
                         open: open_modal(),
                         ontoggle: move |value| open_modal.set(value),
+                        close_label: Some("关闭".to_string()),
+                        actions: Some(rsx! {
+                            Button { label: "取消".to_string(), variant: Some("ghost".to_string()), onclick: move |_| open_modal.set(false) }
+                            Button { label: "确认".to_string(), onclick: move |_| { open_modal.set(false); last_event.set("Modal confirm".to_string()); } }
+                        }),
                         p { "对话框内容" }
                     }
                 }
@@ -347,7 +377,9 @@ pub fn Button() -> Element {
                 }
                 article { class: "card primitive-demo",
                     h2 { "toast" }
-                    Toast { message: "已保存".to_string() }
+                    Toast { message: "已保存".to_string(), title: Some("成功".to_string()), variant: Some("success".to_string()) }
+                    Toast { message: "请检查输入".to_string(), title: Some("警告".to_string()), variant: Some("warning".to_string()) }
+                    Toast { message: "加载失败".to_string(), title: Some("错误".to_string()), variant: Some("error".to_string()) }
                 }
                 article { class: "card primitive-demo",
                     h2 { "alert" }
