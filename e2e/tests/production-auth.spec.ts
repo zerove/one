@@ -44,7 +44,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
   });
 
   test('本地失效 token 会被清理并跳转到登录页', async ({ page }) => {
-    await page.add_init_script(() => {
+    await page.addInitScript(() => {
       window.localStorage.setItem('app.session', 'expired-or-invalid-token');
     });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -53,6 +53,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
   });
 
   test('服务端已撤销 token 会被清理并跳转到登录页', async ({ page }) => {
+    const apiBase = process.env.E2E_API_BASE_URL || 'http://127.0.0.1:3100';
     await page.goto('/login', { waitUntil: 'domcontentloaded' });
     await page.getByLabel('用户名').fill(ADMIN.username);
     await page.getByLabel('密码').fill(ADMIN.password);
@@ -63,7 +64,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
 
     const token = await page.evaluate(() => window.localStorage.getItem('app.session'));
     expect(token).toBeTruthy();
-    const logout = await page.request.post('/api/auth/logout', {
+    const logout = await page.request.post(`${apiBase}/api/auth/logout`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(logout.status()).toBe(204);
@@ -90,7 +91,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
       });
     });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('无法加载服务列表')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('无法加载服务列表', { exact: true })).toBeVisible({ timeout: 15_000 });
   });
 
   test('服务列表后端 403 时显示错误提示且不跳转登录', async ({ page }) => {
@@ -110,7 +111,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
       });
     });
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('无法加载服务列表')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('无法加载服务列表', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page).not.toHaveURL(/\/login/);
   });
 
@@ -131,7 +132,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
       });
     });
     await page.goto('/tickets', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('无法加载工单列表')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('无法加载工单列表', { exact: true })).toBeVisible({ timeout: 15_000 });
   });
 
   test('工单列表后端 403 时显示错误提示且不跳转登录', async ({ page }) => {
@@ -151,11 +152,12 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
       });
     });
     await page.goto('/tickets', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('无法加载工单列表')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('无法加载工单列表', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page).not.toHaveURL(/\/login/);
   });
 
   test('viewer 真实角色登录后写操作被 403 拒绝', async ({ page }) => {
+    const apiBase = process.env.E2E_API_BASE_URL || 'http://127.0.0.1:3100';
     await page.goto('/login', { waitUntil: 'domcontentloaded' });
     await page.getByLabel('用户名').fill(ADMIN.username);
     await page.getByLabel('密码').fill(ADMIN.password);
@@ -169,7 +171,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
 
     const username = `viewer-${Date.now()}`;
     const password = 'viewer-password-123';
-    const createUser = await page.request.post('/api/users', {
+    const createUser = await page.request.post(`${apiBase}/api/users`, {
       headers: { Authorization: `Bearer ${adminToken}` },
       data: { username, password, role: 'viewer' },
     });
@@ -186,7 +188,7 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
     const viewerToken = await page.evaluate(() => window.localStorage.getItem('app.session'));
     expect(viewerToken).toBeTruthy();
 
-    const forbidden = await page.request.post('/api/services', {
+    const forbidden = await page.request.post(`${apiBase}/api/services`, {
       headers: { Authorization: `Bearer ${viewerToken}` },
       data: { id: `svc-${Date.now()}`, name: 'x', category: 'demo' },
     });
