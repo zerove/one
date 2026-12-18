@@ -42,4 +42,54 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
     await expect(page.getByRole('heading', { name: '登录' })).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/login/);
   });
+
+  test('本地失效 token 会被清理并跳转到登录页', async ({ page }) => {
+    await page.add_init_script(() => {
+      window.localStorage.setItem('app.session', 'expired-or-invalid-token');
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: '登录' })).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/login/);
+  });
+
+  test('服务列表后端 5xx 时显示错误提示', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('用户名').fill(ADMIN.username);
+    await page.getByLabel('密码').fill(ADMIN.password);
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByRole('heading', { name: '统一服务网格控制台' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.route('**/api/services*', async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'internal_error', message: 'boom' } }),
+      });
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('无法加载服务列表')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('服务列表后端 403 时显示错误提示且不跳转登录', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('用户名').fill(ADMIN.username);
+    await page.getByLabel('密码').fill(ADMIN.password);
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByRole('heading', { name: '统一服务网格控制台' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.route('**/api/services*', async (route) => {
+      await route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'forbidden', message: 'forbidden' } }),
+      });
+    });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('无法加载服务列表')).toBeVisible({ timeout: 15_000 });
+    await expect(page).not.toHaveURL(/\/login/);
+  });
 });

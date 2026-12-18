@@ -16,6 +16,5 @@
 
 已知待补自动化（优先级高→低）：
 
-- service-mesh 页面级 403（禁止）展示断言（当前失败态会显示错误，但无专用断言）。
-- 过期 token（已有 token 但服务端失效）触发清理并跳转登录的浏览器级断言（未登录重定向已由 `e2e/tests/production-auth.spec.ts` 覆盖）。
-- service-mesh 后端 5xx/非 transport 错误的页面展示断言（当前走 Failed/Notice）。
+- 过期/失效 token 清理+跳转登录、403/5xx 错误展示的浏览器级断言已在 `e2e/tests/production-auth.spec.ts` 补充（`PRODUCTION_AUTH=1` + `scripts/e2e-auth.sh` 路径）。
+- 仍可补：viewer 角色触发真实 403（非 mock）端到端断言；tickets/其它页面的 5xx/403 展示断言。
