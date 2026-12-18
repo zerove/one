@@ -267,7 +267,8 @@ test('Stitch web portal playground and component docs render real primitives', a
 
   await page.goto('/docs', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '跨端组件库' }).first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.component-docs-grid h2')).toHaveCount(31);
+  // 目录数随 Stitch 原语对齐扩展；新增条目时同步更新此计数。
+  await expect(page.locator('.component-docs-grid h2')).toHaveCount(45);
   await page.locator('#component-docs-search').fill('datepicker');
   await expect(page.locator('.component-docs-grid h2')).toHaveText(['DatePicker']);
   await page.locator('.component-docs-grid article').click();

@@ -431,7 +431,8 @@ button.btn-primary:disabled, button.btn-outline:disabled { opacity: 0.6; cursor:
 .web-portal-section h2 { margin: 0; font-family: var(--font-headline); }
 .web-portal-cards button.btn-ghost { align-self: flex-start; }
 .web-portal-flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.component-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.component-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.component-docs-grid > * { min-width: 0; overflow-wrap: anywhere; }
 .component-docs-grid h2 { margin: 8px 0 0; font-size: 18px; }
 .component-docs-inspector h3 { margin: 12px 0 6px; }
 .component-docs-inspector .menu-item { padding: 6px 8px; }
