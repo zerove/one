@@ -17,6 +17,8 @@ pub fn Playground() -> Element {
     let mut open_accordion = use_signal(|| true);
     let mut open_drawer = use_signal(|| false);
     let mut open_modal = use_signal(|| false);
+    let mut open_modal_sm = use_signal(|| false);
+    let mut open_modal_lg = use_signal(|| false);
     let mut last_event = use_signal(|| "就绪".to_string());
     let mut palette_open = use_signal(|| false);
     let mut palette_query = use_signal(String::new);
@@ -370,6 +372,23 @@ pub fn Button() -> Element {
                             Button { label: "确认".to_string(), onclick: move |_| { open_modal.set(false); last_event.set("Modal confirm".to_string()); } }
                         }),
                         p { "对话框内容" }
+                    }
+                    Modal {
+                        title: "Modal sm".to_string(),
+                        open: open_modal_sm(),
+                        ontoggle: move |value| open_modal_sm.set(value),
+                        size: Some("sm".to_string()),
+                        p { "小尺寸对话框" }
+                    }
+                    Modal {
+                        title: "Modal lg".to_string(),
+                        open: open_modal_lg(),
+                        ontoggle: move |value| open_modal_lg.set(value),
+                        size: Some("lg".to_string()),
+                        actions: Some(rsx! {
+                            Button { label: "知道了".to_string(), onclick: move |_| open_modal_lg.set(false) }
+                        }),
+                        p { "大尺寸对话框内容" }
                     }
                 }
                 article { class: "card primitive-demo",

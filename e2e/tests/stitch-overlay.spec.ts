@@ -134,9 +134,11 @@ test('Modal dialog aria-modal contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
 
-  // Modal 无 data-* (overlay.rs:249-263)；open 后 div.stitch-modal[role=dialog][aria-modal=true]
-  const modal = page.locator('.stitch-modal-wrap');
+  // Modal 默认 md（overlay.rs）暴露 data-component-id/type/variant；open 后 role=dialog + aria-modal=true。
+  const modal = page.locator('[data-component-id="modal-md"]').filter({ hasText: 'Modal' }).first();
   await expect(modal).toHaveCount(1);
+  await expect(modal).toHaveAttribute('data-component-type', 'modal');
+  await expect(modal).toHaveAttribute('data-component-variant', 'md');
   await expect(modal.locator('[role="dialog"]')).toHaveCount(0);
   const trigger = modal.getByRole('button', { name: 'Modal' });
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
