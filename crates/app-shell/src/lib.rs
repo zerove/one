@@ -362,6 +362,10 @@ button.btn-primary { border: none; background: var(--primary); color: var(--on-p
 button.btn-outline { border: 1px solid var(--outline-variant); background: transparent; color: var(--on-surface); border-radius: var(--rounded-btn); padding: 8px 12px; cursor: pointer; }
 button.btn-ghost { border: none; background: transparent; color: var(--on-surface-variant); cursor: pointer; padding: 8px; }
 button.btn-icon { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+button.btn-sm { padding: 6px 10px; font-size: 12px; line-height: 1.2; }
+button.btn-lg { padding: 12px 18px; font-size: 16px; line-height: 1.2; }
+button.btn-icon.btn-sm { width: 30px; height: 30px; padding: 0; }
+button.btn-icon.btn-lg { width: 42px; height: 42px; padding: 0; }
 button.btn-primary:disabled, button.btn-outline:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /* Theme presets + light/dark + responsive tablet */

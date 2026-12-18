@@ -163,6 +163,8 @@ pub fn Button() -> Element {
                     Button { label: "运行 dx serve".to_string(), variant: Some("with-icon".to_string()), icon: Some("terminal".to_string()), onclick: move |_| last_event.set("Button with-icon".to_string()) }
                     Button { label: "加载中".to_string(), loading: Some(true) }
                     Button { label: "编译中".to_string(), disabled: Some(true) }
+                    Button { label: "小号".to_string(), variant: Some("secondary".to_string()), size: Some("sm".to_string()) }
+                    Button { label: "大号".to_string(), size: Some("lg".to_string()) }
                 }
                 article { class: "card primitive-demo",
                     h2 { "dropdown" }

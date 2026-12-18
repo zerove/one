@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 ///
 /// `label` 为按钮文案；`disabled`/`loading` 禁用交互；`onclick` 向上抛出鼠标事件。
 /// `variant` 支持 `primary` / `secondary` / `ghost` / `danger` / `icon` / `with-icon`；
-/// `icon` 为图标名，`class` 追加自定义 class。状态由调用方持有。
+/// `icon` 为图标名，`size` 支持 `sm/md/lg`，`class` 追加自定义 class。状态由调用方持有。
 #[component]
 pub fn Button(
     label: String,
@@ -19,6 +19,7 @@ pub fn Button(
     icon: Option<String>,
     class: Option<String>,
     loading: Option<bool>,
+    size: Option<String>,
 ) -> Element {
     let loading = loading.unwrap_or(false);
     let disabled = disabled.unwrap_or(false) || loading;
@@ -31,7 +32,17 @@ pub fn Button(
         "with-icon" => "with-icon",
         _ => "primary",
     };
+    let size = match size.as_deref() {
+        Some("sm") => "sm",
+        Some("lg") => "lg",
+        _ => "md",
+    };
     let mut rendered_class = button_variant_class(variant, disabled).to_string();
+    match size {
+        "sm" => rendered_class.push_str(" btn-sm"),
+        "lg" => rendered_class.push_str(" btn-lg"),
+        _ => {}
+    }
     if let Some(extra_class) = class {
         if !extra_class.is_empty() {
             rendered_class.push(' ');
@@ -76,6 +87,7 @@ pub fn Button(
             "data-component-id": component_id,
             "data-component-type": "button",
             "data-component-variant": component_variant,
+            "data-component-size": size,
             onclick: move |event| { if let Some(onclick) = onclick { onclick.call(event); } },
             if variant == "icon" {
                 {Icon(&icon, "material-symbols-outlined")}
