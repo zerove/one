@@ -288,6 +288,7 @@ pub fn Badge(
     variant: Option<String>,
     count: Option<u32>,
     dot: Option<bool>,
+    aria_label: Option<String>,
 ) -> Element {
     let variant = variant.unwrap_or_else(|| "status".to_string());
     let variant = match variant.as_str() {
@@ -309,7 +310,7 @@ pub fn Badge(
         "dot" => "badge-dot",
         _ => "badge-status",
     };
-    rsx! { span { class: format!("badge stitch-badge badge-{variant}"), "data-component-id": component_id, "data-component-type": "badge", "data-component-variant": variant,
+    rsx! { span { class: format!("badge stitch-badge badge-{variant}"), aria_label, "data-component-id": component_id, "data-component-type": "badge", "data-component-variant": variant,
         if dot { span { class: "inline-block w-2 h-2 rounded-full bg-light-primary", aria_hidden: "true" } }
         if let Some(count) = count { span { class: "tabular-nums", "{count}" } } else if !label.is_empty() { span { "{label}" } }
     } }
