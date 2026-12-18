@@ -231,7 +231,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "select",
         title: "Select",
         category: "forms",
-        summary: "受控下拉选择；支持 error/disabled/required/description。",
+        summary: "受控下拉选择；支持 placeholder/error/disabled/required/description。",
         props: &[
             "label",
             "value",
@@ -240,11 +240,12 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "id",
             "disabled",
             "required",
+            "placeholder",
             "error",
             "description",
             "class",
         ],
-        snippet: "label: \"平台\".to_string(), value, options: vec![\"web\".to_string()], onchange, error: None",
+        snippet: "label: \"平台\".to_string(), value, options: vec![\"web\".to_string()], onchange, placeholder: Some(\"请选择\".to_string())",
     },
     PrimitiveDoc {
         id: "checkbox",

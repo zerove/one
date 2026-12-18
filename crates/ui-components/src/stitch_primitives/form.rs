@@ -185,6 +185,7 @@ pub fn Select(
     class: Option<String>,
     error: Option<String>,
     description: Option<String>,
+    placeholder: Option<String>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let component_id = if has_error {
@@ -234,6 +235,9 @@ pub fn Select(
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
                 onchange: move |evt| onchange.call(evt.value()),
+                if let Some(placeholder) = placeholder.filter(|text| !text.is_empty()) {
+                    option { value: "", selected: value.is_empty(), disabled: required.unwrap_or(false), "{placeholder}" }
+                }
                 {options.iter().map(|option| {
                     let selected = *option == value;
                     rsx! { option { value: "{option}", selected, "{option}" } }
