@@ -7,8 +7,8 @@ use dioxus::prelude::*;
 
 /// 基础按钮。
 ///
-/// `label` 为按钮文案；`disabled` 禁用；`onclick` 向上抛出鼠标事件。
-/// `variant` 支持 `primary` / `secondary` / `icon` / `with-icon`；
+/// `label` 为按钮文案；`disabled`/`loading` 禁用交互；`onclick` 向上抛出鼠标事件。
+/// `variant` 支持 `primary` / `secondary` / `ghost` / `danger` / `icon` / `with-icon`；
 /// `icon` 为图标名，`class` 追加自定义 class。状态由调用方持有。
 #[component]
 pub fn Button(
@@ -18,11 +18,15 @@ pub fn Button(
     variant: Option<String>,
     icon: Option<String>,
     class: Option<String>,
+    loading: Option<bool>,
 ) -> Element {
-    let disabled = disabled.unwrap_or(false);
+    let loading = loading.unwrap_or(false);
+    let disabled = disabled.unwrap_or(false) || loading;
     let variant = variant.unwrap_or_else(|| "primary".to_string());
     let variant = match variant.as_str() {
         "secondary" => "secondary",
+        "ghost" => "ghost",
+        "danger" => "danger",
         "icon" => "icon",
         "with-icon" => "with-icon",
         _ => "primary",
@@ -34,14 +38,24 @@ pub fn Button(
             rendered_class.push_str(&extra_class);
         }
     }
-    let component_id = if disabled && variant == "primary" {
+    let component_id = if loading {
+        format!("button-{variant}-loading")
+    } else if disabled && variant == "primary" {
         "button-primary-disabled".to_string()
     } else {
         format!("button-{variant}")
     };
-    let component_variant = if disabled { "disabled" } else { variant };
+    let component_variant = if loading {
+        "loading"
+    } else if disabled {
+        "disabled"
+    } else {
+        variant
+    };
     let icon = icon.unwrap_or_else(|| {
-        if variant == "icon" {
+        if loading {
+            "progress_activity".to_string()
+        } else if variant == "icon" {
             "content_copy".to_string()
         } else {
             "terminal".to_string()
@@ -57,6 +71,7 @@ pub fn Button(
             class: rendered_class,
             r#type: "button",
             disabled,
+            aria_busy: if loading { Some("true") } else { None },
             aria_label: if aria_label.is_empty() { None } else { Some(aria_label) },
             "data-component-id": component_id,
             "data-component-type": "button",
@@ -64,9 +79,9 @@ pub fn Button(
             onclick: move |event| { if let Some(onclick) = onclick { onclick.call(event); } },
             if variant == "icon" {
                 {Icon(&icon, "material-symbols-outlined")}
-            } else if variant == "with-icon" {
+            } else if variant == "with-icon" || loading {
                 {Icon(&icon, "material-symbols-outlined")}
-                span { "{label}" }
+                span { if loading { "处理中…" } else { "{label}" } }
             } else {
                 span { "{label}" }
             }
@@ -75,14 +90,15 @@ pub fn Button(
 }
 
 /// 跨端按钮契约：输出 app-shell BASE_CSS 定义的 `btn-*` 类（原生端与 web 同效），
-/// 不输出 Tailwind 生成类。variant 映射：primary/with-icon → `btn-primary`，
-/// secondary → `btn-outline`，icon → `btn-outline btn-icon`；disabled 时保留对应
-/// variant 类，弱化由 BASE_CSS 的 `:disabled` 规则承担（不新增占位类）。
+/// 不输出 Tailwind 生成类。variant 映射：primary/with-icon/danger → `btn-primary`，
+/// secondary → `btn-outline`，ghost → `btn-ghost`，icon → `btn-outline btn-icon`；
+/// disabled/loading 时保留对应 variant 类，弱化由 BASE_CSS 的 `:disabled` 规则承担。
 pub(crate) fn button_variant_class(variant: &str, _disabled: bool) -> &'static str {
     match variant {
         "secondary" => "btn-outline",
+        "ghost" => "btn-ghost",
         "icon" => "btn-outline btn-icon",
-        "with-icon" => "btn-primary",
+        "with-icon" | "danger" => "btn-primary",
         _ => "btn-primary",
     }
 }

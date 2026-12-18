@@ -244,14 +244,23 @@ pub fn Modal(
     children: Element,
     open: bool,
     ontoggle: EventHandler<bool>,
+    actions: Option<Element>,
+    close_label: Option<String>,
 ) -> Element {
+    let close_label = close_label.unwrap_or_else(|| "关闭".to_string());
     rsx! {
         div { class: "stitch-modal-wrap", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
             button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
             if open {
                 div { class: "stitch-modal", role: "dialog", aria_modal: "true", aria_label: title,
-                    h3 { "{title}" }
-                    {children}
+                    div { class: "modal-head", style: "display:flex;align-items:center;justify-content:space-between;gap:8px;",
+                        h3 { class: "m-0", "{title}" }
+                        button { class: "btn-ghost", r#type: "button", aria_label: "关闭弹窗", onclick: move |_| ontoggle.call(false), "{close_label}" }
+                    }
+                    div { class: "modal-body", {children} }
+                    if let Some(actions) = actions {
+                        div { class: "modal-actions", style: "display:flex;gap:8px;justify-content:flex-end;margin-top:12px;", {actions} }
+                    }
                 }
             }
         }
@@ -282,11 +291,14 @@ pub fn Toast(
     let variant = match variant.as_str() {
         "success" => "success",
         "error" => "error",
+        "warning" => "warning",
+        "info" => "info",
         _ => "default",
     };
     let icon = match variant {
         "success" => "check_circle",
         "error" => "error",
+        "warning" => "warning",
         _ => "info",
     };
     let component_id = format!("toast-{variant}");

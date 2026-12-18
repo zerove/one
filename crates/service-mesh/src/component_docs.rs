@@ -62,7 +62,7 @@ pub fn ComponentDocs() -> Element {
                 header { class: "scaffold-header",
                     div {
                         h1 { "跨端组件库" }
-                        p { "31 类核心 + extended Dioxus 纯展示原语；状态由调用方持有，事件通过 `EventHandler`." }
+                        p { "Dioxus 纯展示原语（跨 Web/Desktop/Mobile），对齐 Stitch 设计目录；状态由调用方持有，事件通过 `EventHandler`." }
                     }
                     span { class: "badge", "Dioxus 0.7" }
                 }
@@ -164,13 +164,17 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "button",
         title: "Button",
         category: "basic",
-        summary: "基础按钮；disabled + onclick.",
+        summary: "按钮变体：primary/secondary/ghost/danger/with-icon/icon；支持 loading/disabled。",
         props: &[
             "label: String",
             "disabled: Option<bool>",
+            "loading: Option<bool>",
+            "variant: Option<String>",
+            "icon: Option<String>",
             "onclick: Option<EventHandler<MouseEvent>>",
+            "class: Option<String>",
         ],
-        snippet: "label: \"扩容\".to_string(), onclick: move |_| {}",
+        snippet: "label: \"执行\".to_string(), variant: Some(\"primary\".to_string()), loading: Some(false), onclick: Some(EventHandler::new(|_| {}))",
     },
     PrimitiveDoc {
         id: "dropdown",
@@ -205,17 +209,42 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "input",
         title: "Input",
         category: "forms",
-        summary: "文本输入；外部 value + oninput.",
-        props: &["label", "value", "placeholder", "oninput"],
-        snippet: "label: \"名称\".to_string(), value, placeholder: String::new(), oninput",
+        summary: "文本输入；受控 value + oninput，支持 error/disabled/readonly/description。",
+        props: &[
+            "label",
+            "value",
+            "placeholder",
+            "oninput",
+            "id",
+            "disabled",
+            "readonly",
+            "required",
+            "error",
+            "description",
+            "icon",
+            "input_type",
+            "class",
+        ],
+        snippet: "label: \"名称\".to_string(), value, placeholder: \"请输入\".to_string(), oninput, error: None, description: None",
     },
     PrimitiveDoc {
         id: "select",
         title: "Select",
         category: "forms",
-        summary: "受控单选；options + onchange.",
-        props: &["label", "value", "options: Vec<String>", "onchange"],
-        snippet: "label: \"平台\".to_string(), value, options: vec![], onchange",
+        summary: "受控下拉选择；支持 error/disabled/required/description。",
+        props: &[
+            "label",
+            "value",
+            "options: Vec<String>",
+            "onchange",
+            "id",
+            "disabled",
+            "required",
+            "error",
+            "description",
+            "class",
+        ],
+        snippet: "label: \"平台\".to_string(), value, options: vec![\"web\".to_string()], onchange, error: None",
     },
     PrimitiveDoc {
         id: "checkbox",
@@ -309,9 +338,16 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "modal",
         title: "Modal",
         category: "overlays",
-        summary: "受控 modal + children.",
-        props: &["title", "children", "open", "ontoggle"],
-        snippet: "title: \"确认\".to_string(), children, open, ontoggle",
+        summary: "受控 modal + 关闭按钮/可选 actions。",
+        props: &[
+            "title",
+            "children",
+            "open",
+            "ontoggle",
+            "actions",
+            "close_label",
+        ],
+        snippet: "title: \"确认\".to_string(), children, open, ontoggle, actions: None, close_label: None",
     },
     PrimitiveDoc {
         id: "tooltip",
@@ -325,9 +361,9 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "toast",
         title: "Toast",
         category: "feedback",
-        summary: "状态提示.",
-        props: &["message"],
-        snippet: "message: \"已保存\".to_string()",
+        summary: "状态提示：default/info/success/warning/error，可关闭。",
+        props: &["message", "title", "variant", "actions", "onclose"],
+        snippet: "message: \"已保存\".to_string(), title: None, variant: Some(\"success\".to_string()), actions: None, onclose: None",
     },
     PrimitiveDoc {
         id: "alert",
@@ -364,7 +400,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
     PrimitiveDoc {
         id: "pagination",
         title: "Pagination",
-        category: "fullstack",
+        category: "navigation",
         summary: "分页导航；page + total + onchange.",
         props: &["page: u32", "total: u32", "onchange"],
         snippet: "page, total, onchange",
@@ -417,6 +453,118 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         props: &["label", "pending", "success", "onclick"],
         snippet: "label: \"运行体检\".to_string(), pending, success, onclick",
     },
+    PrimitiveDoc {
+        id: "progress",
+        title: "Progress",
+        category: "feedback",
+        summary: "进度条；value/max + 可选 label.",
+        props: &["value: u32", "max: u32", "label: Option<String>"],
+        snippet: "value: 60, max: 100, label: Some(\"60%\".to_string())",
+    },
+    PrimitiveDoc {
+        id: "numberinput",
+        title: "NumberInput",
+        category: "forms",
+        summary: "数字输入；value + min/max/step + oninput.",
+        props: &["label", "value", "min", "max", "step", "oninput"],
+        snippet: "label: \"数量\".to_string(), value, min: None, max: None, step: None, oninput",
+    },
+    PrimitiveDoc {
+        id: "divider",
+        title: "Divider",
+        category: "layout",
+        summary: "分割线；可选 label/vertical.",
+        props: &["label: Option<String>", "vertical: Option<bool>"],
+        snippet: "label: Some(\"或\".to_string()), vertical: None",
+    },
+    PrimitiveDoc {
+        id: "navbar",
+        title: "Navbar",
+        category: "navigation",
+        summary: "顶部导航栏；title + children.",
+        props: &["title: String", "children: Element"],
+        snippet: "title: \"one\".to_string(), span { \"右侧操作\" }",
+    },
+    PrimitiveDoc {
+        id: "sidebar",
+        title: "Sidebar",
+        category: "navigation",
+        summary: "侧边导航；items + active + onchange.",
+        props: &["items: Vec<String>", "active", "onchange"],
+        snippet: "items: vec![\"概览\".to_string()], active, onchange",
+    },
+    PrimitiveDoc {
+        id: "stat",
+        title: "Stat",
+        category: "data",
+        summary: "指标卡；label + value + delta.",
+        props: &["label", "value", "delta: Option<String>"],
+        snippet: "label: \"请求数\".to_string(), value: \"128\".to_string(), delta: None",
+    },
+    PrimitiveDoc {
+        id: "kbd",
+        title: "Kbd",
+        category: "data",
+        summary: "键盘快捷键展示.",
+        props: &["keys: Vec<String>"],
+        snippet: "keys: vec![\"Ctrl\".to_string(), \"K\".to_string()]",
+    },
+    PrimitiveDoc {
+        id: "calendar",
+        title: "Calendar",
+        category: "forms",
+        summary: "日期选择/日历；value + onchange.",
+        props: &["label", "value", "onchange"],
+        snippet: "label: \"日期\".to_string(), value, onchange",
+    },
+    PrimitiveDoc {
+        id: "rating",
+        title: "Rating",
+        category: "forms",
+        summary: "评分；value/max + onchange.",
+        props: &["label", "value", "max", "onchange"],
+        snippet: "label: \"评分\".to_string(), value, max: 5, onchange",
+    },
+    PrimitiveDoc {
+        id: "carousel",
+        title: "Carousel",
+        category: "data",
+        summary: "轮播/横滑内容；items + index + onchange.",
+        props: &["items: Vec<String>", "index: usize", "onchange"],
+        snippet: "items: vec![], index: 0, onchange",
+    },
+    PrimitiveDoc {
+        id: "steps",
+        title: "Steps",
+        category: "navigation",
+        summary: "步骤条；items + current.",
+        props: &["items: Vec<String>", "current: usize"],
+        snippet: "items: vec![\"开始\".to_string(), \"完成\".to_string()], current: 0",
+    },
+    PrimitiveDoc {
+        id: "timeline",
+        title: "Timeline",
+        category: "data",
+        summary: "时间线；items.",
+        props: &["items: Vec<String>"],
+        snippet: "items: vec![\"创建\".to_string(), \"发布\".to_string()]",
+    },
+    PrimitiveDoc {
+        id: "popover",
+        title: "Popover",
+        category: "overlays",
+        summary: "弹出层；open + ontoggle + children.",
+        props: &["label", "open", "ontoggle", "children"],
+        snippet: "label: \"更多\".to_string(), open, ontoggle, children",
+    },
+    PrimitiveDoc {
+        id: "combobox",
+        title: "Combobox",
+        category: "forms",
+        summary: "可搜索选择；query/options + onquery/onselect.",
+        props: &["label", "query", "options", "onquery", "onselect"],
+        snippet: "label: \"服务\".to_string(), query, options: vec![], onquery, onselect",
+    },
 ];
 
 fn kit_preset(on: bool) -> &'static str {
@@ -433,11 +581,27 @@ mod tests {
 
     #[test]
     fn documents_all_core_primitives() {
-        assert_eq!(PRIMITIVE_DOCS.len(), 31); // 31 类核心；extended 另见 Playground。
+        // 核心目录可扩展，但必须覆盖 Stitch 主目录中的核心原语且无重复。
+        assert!(PRIMITIVE_DOCS.len() >= 31);
         let mut ids = PRIMITIVE_DOCS.iter().map(|doc| doc.id).collect::<Vec<_>>();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 31);
+        assert_eq!(ids.len(), PRIMITIVE_DOCS.len());
+        for required in [
+            "button",
+            "input",
+            "select",
+            "table",
+            "modal",
+            "toast",
+            "tabs",
+            "pagination",
+            "navbar",
+            "sidebar",
+            "progress",
+        ] {
+            assert!(ids.binary_search(&required).is_ok(), "missing {required}");
+        }
     }
 
     #[test]

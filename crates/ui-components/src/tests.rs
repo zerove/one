@@ -57,3 +57,16 @@ fn field_and_spinner_are_presentational() {
     let value = String::from("alice");
     assert_eq!(value, "alice");
 }
+
+#[test]
+fn button_variant_class_maps_to_cross_platform_classes() {
+    use crate::stitch_primitives::form::button_variant_class;
+
+    assert_eq!(button_variant_class("primary", false), "btn-primary");
+    assert_eq!(button_variant_class("secondary", false), "btn-outline");
+    assert_eq!(button_variant_class("ghost", false), "btn-ghost");
+    assert_eq!(button_variant_class("danger", false), "btn-primary");
+    assert_eq!(button_variant_class("icon", false), "btn-outline btn-icon");
+    assert_eq!(button_variant_class("with-icon", false), "btn-primary");
+    assert_eq!(button_variant_class("unknown", false), "btn-primary");
+}
