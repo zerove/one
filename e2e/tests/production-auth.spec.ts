@@ -36,4 +36,10 @@ test.describe('production auth (AUTH_ENABLED=1)', () => {
     });
     await expect(page.locator('.user-name')).toHaveText(ADMIN.username);
   });
+
+  test('未登录访问受保护页会跳转到登录页', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: '登录' })).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/login/);
+  });
 });

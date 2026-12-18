@@ -1,0 +1,21 @@
+# 契约矩阵（api-server / api-client / CLI / service-mesh）
+
+用途：改接口时按行核对四个面，避免只改一端。每项变更至少补“正常/边界/错误”三类用例（见 `CONSTRAINTS.md` 第 4 节）。
+
+| 能力 | api-server 路由/行为 | api-client 方法 | CLI 命令 | service-mesh 页面/行为 | 主要测试位置 |
+|---|---|---|---|---|---|
+| 存活/就绪/指标 | `GET /health` 200；`GET /ready` 200/503(`not_ready`)；`GET /metrics` 200 Prometheus 文本；均免鉴权 | （无专用方法，通用 HTTP 可调） | 无 | 无（运维端点） | `crates/api-server/src/tests/auth_routes.rs`（health/ready/metrics 免鉴权） |
+| 登录 | `POST /api/auth/login` 200/401；限流 429 | `login()` | `one login <username> [--password]` | `/login` 表单；成功写 token+session，跳转服务页；失败展示错误 | api-server auth_routes；app-state/cli 登录相关测试 |
+| 登出 | `POST /api/auth/logout` 204；需认证 | `logout()` | `one logout` | 退出按钮：清 session/token，调 logout，跳转登录 | api-server auth_routes；cli api_tests |
+| 当前用户 | `GET /api/auth/me` 200/401 | `me()` | `one me` | 启动恢复会话时调用；失败则清本地会话 | api-server auth_routes；cli api_tests |
+| 用户管理 | `GET/POST /api/users`；`DELETE /api/users/{user_id}`；管理员权限 | `list_users/create_user/delete_user()` | `one users ...` | 无专用页面（CLI/接口面） | api-server auth_routes；cli api_tests |
+| 服务目录 | `GET/POST /api/services`；`GET /api/services/{service_id}` | `list_services/register_service/get_service()` | `one services list/get/register` | `/` 服务列表：加载/空/错/401 登出；demo 仅 transport 失败回退 | api-server services；service-mesh services.rs；cli api_tests |
+| 工单 | `GET/POST /api/tickets`；`PATCH /api/tickets/{id}/status` | `list_tickets/create_ticket/update_ticket_status()` | `one tickets ...` | `/tickets` 列表：加载/空/错/401 登出 | api-server services；service-mesh tickets.rs；cli api_tests |
+| 资源 | `GET/POST /api/resources`；`GET/DELETE /api/resources/{id}` | `list_resources/upsert_resource/get_resource/delete_resource()` | `one resources ...` | 无专用页面（CLI/接口面） | api-server services；cli api_tests |
+| 工作区同步 | `POST /api/workspace/sync` | `sync_count()` | `one sync <instances>` | 无专用页面（CLI/接口面） | api-server services；cli api_tests |
+
+已知待补自动化（优先级高→低）：
+
+- service-mesh 页面级 403（禁止）展示断言（当前失败态会显示错误，但无专用断言）。
+- 过期 token（已有 token 但服务端失效）触发清理并跳转登录的浏览器级断言（未登录重定向已由 `e2e/tests/production-auth.spec.ts` 覆盖）。
+- service-mesh 后端 5xx/非 transport 错误的页面展示断言（当前走 Failed/Notice）。

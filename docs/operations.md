@@ -12,6 +12,12 @@
 
 说明：`/health`/`/ready`/`/metrics` 与 `POST /api/auth/login` 免鉴权（见 `crates/api-server/src/auth.rs`）；其余业务接口按 `AUTH_ENABLED` 与角色校验。
 
+反向代理建议：
+
+- 对外只转发业务所需路径（`/api/*` 与前端静态资源）；`/metrics` 仅内网/抓取网段可达。
+- `/health` 可给 LB 存活检查；`/ready` 给编排/滚动发布就绪检查（存储不可用时返回 503）。
+- 代理需转发 `Authorization`；若依赖客户端 IP 限流，只在 `TRUSTED_PROXIES` 配置可信代理 IP。
+
 ## 日志
 
 - 使用 `tracing` + `tracing_subscriber`（`server` 入口初始化）。
@@ -32,6 +38,19 @@
 - 存储为 SQLite；备份时同时考虑 `*.db`、`*.db-wal`、`*.db-shm` 一致性（优先在停机或冷备窗口备份，或使用 SQLite 一致快照方式）。
 - `*.db`/`*.db-wal`/`*.db-shm` 不入库（`.gitignore` 已覆盖）。
 - 迁移前先备份；`purge_expired_tokens` 会在启动时清理过期 token。
+
+备份/恢复示例（停机窗口，按实际路径替换）：
+
+```bash
+# 备份（停机后）
+install -d backups
+cp /var/lib/one/services.db /var/lib/one/services.db-wal /var/lib/one/services.db-shm backups/ 2>/dev/null || true
+cp /var/lib/one/services.db backups/services.db.$(date +%Y%m%d%H%M%S)
+
+# 恢复（停机后）
+cp backups/services.db.YYYYMMDDHHMMSS /var/lib/one/services.db
+rm -f /var/lib/one/services.db-wal /var/lib/one/services.db-shm
+```
 
 ## 冒烟检查
 
