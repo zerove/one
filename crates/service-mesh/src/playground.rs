@@ -187,6 +187,20 @@ pub fn Button() -> Element {
                         placeholder: "输入…".to_string(),
                         oninput: move |value: String| { text.set(value.clone()); last_event.set(format!("Input oninput: {value}")); },
                     }
+                    Input {
+                        label: "只读示例".to_string(),
+                        value: "readonly".to_string(),
+                        placeholder: String::new(),
+                        readonly: Some(true),
+                        oninput: move |_| {},
+                    }
+                    Input {
+                        label: "错误示例".to_string(),
+                        value: "bad".to_string(),
+                        placeholder: "输入…".to_string(),
+                        error: Some("格式不正确".to_string()),
+                        oninput: move |_| {},
+                    }
                 }
                 article { class: "card primitive-demo",
                     h2 { "select" }
@@ -195,6 +209,13 @@ pub fn Button() -> Element {
                         value: selected(),
                         options: platforms.clone(),
                         onchange: move |value: String| { selected.set(value.clone()); last_event.set(format!("Select onchange: {value}")); },
+                    }
+                    Select {
+                        label: "禁用示例".to_string(),
+                        value: "Web".to_string(),
+                        options: platforms.clone(),
+                        disabled: Some(true),
+                        onchange: move |_| {},
                     }
                 }
                 article { class: "card primitive-demo",

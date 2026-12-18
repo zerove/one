@@ -79,12 +79,12 @@ test('Input Select Checkbox Radio Toggle Slider variant contracts on playground'
   const inputTextInputs = page.locator('[data-component-id="input-field-text"]');
   await expect(inputTextInputs.first()).toHaveAttribute('data-component-variant', 'text');
   await expect(inputTextInputs.first().locator('input')).toHaveValue('Dioxus');
-  const inputError = page.locator('[data-component-id="input-field-error"]');
+  const inputError = page.locator('[data-component-id="input-field-error"]').filter({ hasText: '此字段必填' });
   await expect(inputError).toHaveClass(/form-field-error/);
   await expect(inputError.getByRole('alert')).toContainText('此字段必填');
   await expect(inputError.locator('input')).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.locator('[data-component-id="input-field-disabled"] input')).toBeDisabled();
-  await expect(page.locator('[data-component-id="input-field-readonly"] input')).toHaveAttribute('readonly', 'true');
+  await expect(page.locator('[data-component-id="input-field-disabled"]').first().locator('input')).toBeDisabled();
+  await expect(page.locator('[data-component-id="input-field-readonly"]').first().locator('input')).toHaveAttribute('readonly', 'true');
 
   // Two 'select-native' instances exist (main demo + required variant);
   // the main demo is first in DOM order.
@@ -92,10 +92,10 @@ test('Input Select Checkbox Radio Toggle Slider variant contracts on playground'
   await expect(select).toHaveAttribute('data-component-variant', 'native');
   await expect(select).toHaveAttribute('data-component-type', 'select');
   await expect(select.locator('select')).toHaveValue('desktop');
-  const selectError = page.locator('[data-component-id="select-native-error"]');
+  const selectError = page.locator('[data-component-id="select-native-error"]').filter({ hasText: '请选择有效选项' });
   await expect(selectError).toHaveClass(/form-field-error/);
   await expect(selectError).toContainText('请选择有效选项');
-  await expect(page.locator('[data-component-id="select-native-disabled"] select')).toBeDisabled();
+  await expect(page.locator('[data-component-id="select-native-disabled"]').first().locator('select')).toBeDisabled();
 
   // Three 'checkbox-checked' instances share the checked signal; pin the main demo by its label.
   const checkbox = page.locator('[data-component-id="checkbox-checked"]').filter({ hasText: '启用' });
@@ -125,21 +125,21 @@ test('Button variants lock btn-* contract and filled vs outline on playground', 
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
 
-  const primary = page.locator('[data-component-id="button-primary"]');
+  const primary = page.locator('[data-component-id="button-primary"]').first();
   await expect(primary).toHaveAttribute('data-component-variant', 'primary');
   await expect(primary).toHaveClass(/btn-primary/);
-  const secondary = page.locator('[data-component-id="button-secondary"]');
+  const secondary = page.locator('[data-component-id="button-secondary"]').filter({ hasText: '查看文档' });
   await expect(secondary).toHaveAttribute('data-component-variant', 'secondary');
   await expect(secondary).toHaveClass(/btn-outline/);
   await expect(secondary).not.toHaveClass(/btn-primary/);
 
-  const iconButton = page.locator('[data-component-id="button-icon"]');
+  const iconButton = page.locator('[data-component-id="button-icon"]').first();
   await expect(iconButton).toHaveAttribute('data-component-variant', 'icon');
   await expect(iconButton).toHaveClass(/btn-outline/);
   await expect(iconButton).toHaveClass(/btn-icon/);
   await expect(iconButton.locator('svg')).toBeVisible();
 
-  const withIcon = page.locator('[data-component-id="button-with-icon"]');
+  const withIcon = page.locator('[data-component-id="button-with-icon"]').filter({ hasText: '运行 dx serve' });
   await expect(withIcon).toHaveAttribute('data-component-variant', 'with-icon');
   await expect(withIcon).toHaveClass(/btn-primary/);
   await expect(withIcon.locator('svg')).toBeVisible();
@@ -323,7 +323,7 @@ test('Alert Toast Badge tone variant contracts on playground', async ({ page }) 
   await expect(toastSuccess).toHaveAttribute('data-component-variant', 'success');
   await expect(toastSuccess).toHaveAttribute('role', 'status');
   await expect(toastSuccess).toContainText('已保存。');
-  const toastError = page.locator('[data-component-id="toast-error"]');
+  const toastError = page.locator('[data-component-id="toast-error"]').first();
   await expect(toastError).toHaveAttribute('data-component-variant', 'error');
   await expect(toastError).toHaveAttribute('role', 'alert');
   await toastError.getByRole('button', { name: '关闭通知' }).click();
