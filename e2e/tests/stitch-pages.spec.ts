@@ -261,7 +261,7 @@ test('Stitch web portal playground and component docs render real primitives', a
   // Round15: +1 table standard empty-state instance (109 -> 110).
   const extended = page.locator('.extended-demo');
   await expect(extended).toHaveCount(110);
-  await page.getByRole('button', { name: '触发事件' }).click();
+  await page.getByRole('button', { name: '触发事件', exact: true }).click();
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Button onclick');
   await page.getByRole('checkbox', { name: '启用' }).click();
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Checkbox onchange');

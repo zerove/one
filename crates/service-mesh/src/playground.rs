@@ -875,7 +875,7 @@ pub fn Button() -> Element {
                     h2 { "card variants" }
                     Card { title: "Card Elevated".to_string(), variant: Some("elevated".to_string()), subtitle: Some("默认卡片".to_string()), p { class: "kpi-note", "children slot" } }
                     Card { title: "Card Action".to_string(), variant: Some("action".to_string()), subtitle: Some("带操作".to_string()), actions: rsx! { button { class: "btn-primary", r#type: "button", "使用模板" } }, p { class: "kpi-note", "action footer" } }
-                    Card { title: "Card Interactive".to_string(), variant: Some("interactive".to_string()), subtitle: Some("可点击".to_string()), onclick: Some(EventHandler::new(move |_| last_event.set("Card interactive onclick".to_string()))), p { class: "kpi-note", "点击卡片触发事件" } }
+                    Card { title: "Card Interactive".to_string(), variant: Some("interactive".to_string()), subtitle: Some("可点击".to_string()), onclick: Some(EventHandler::new(move |_| last_event.set("Card interactive onclick".to_string()))), p { class: "kpi-note", "点击卡片触发回调" } }
                 }
                 article { class: "card extended-demo",
                     h2 { "alert variants" }
