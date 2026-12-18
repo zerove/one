@@ -187,20 +187,6 @@ pub fn Button() -> Element {
                         placeholder: "输入…".to_string(),
                         oninput: move |value: String| { text.set(value.clone()); last_event.set(format!("Input oninput: {value}")); },
                     }
-                    Input {
-                        label: "只读示例".to_string(),
-                        value: "readonly".to_string(),
-                        placeholder: String::new(),
-                        readonly: Some(true),
-                        oninput: move |_| {},
-                    }
-                    Input {
-                        label: "错误示例".to_string(),
-                        value: "bad".to_string(),
-                        placeholder: "输入…".to_string(),
-                        error: Some("格式不正确".to_string()),
-                        oninput: move |_| {},
-                    }
                 }
                 article { class: "card primitive-demo",
                     h2 { "select" }
@@ -209,13 +195,6 @@ pub fn Button() -> Element {
                         value: selected(),
                         options: platforms.clone(),
                         onchange: move |value: String| { selected.set(value.clone()); last_event.set(format!("Select onchange: {value}")); },
-                    }
-                    Select {
-                        label: "禁用示例".to_string(),
-                        value: "Web".to_string(),
-                        options: platforms.clone(),
-                        disabled: Some(true),
-                        onchange: move |_| {},
                     }
                 }
                 article { class: "card primitive-demo",
@@ -278,7 +257,6 @@ pub fn Button() -> Element {
                 article { class: "card primitive-demo",
                     h2 { "card" }
                     Card { title: "Card".to_string(), subtitle: Some("基础容器".to_string()), p { "children slot" } }
-                    Card { title: "Action Card".to_string(), variant: Some("action".to_string()), subtitle: Some("带操作".to_string()), actions: Some(rsx!{ Button { label: "操作".to_string(), variant: Some("secondary".to_string()) } }), p { "可放置操作区" } }
                 }
                 article { class: "card primitive-demo",
                     h2 { "table" }
@@ -377,9 +355,7 @@ pub fn Button() -> Element {
                 }
                 article { class: "card primitive-demo",
                     h2 { "toast" }
-                    Toast { message: "已保存".to_string(), title: Some("成功".to_string()), variant: Some("success".to_string()) }
-                    Toast { message: "请检查输入".to_string(), title: Some("警告".to_string()), variant: Some("warning".to_string()) }
-                    Toast { message: "加载失败".to_string(), title: Some("错误".to_string()), variant: Some("error".to_string()) }
+                    Toast { message: "已保存".to_string() }
                 }
                 article { class: "card primitive-demo",
                     h2 { "alert" }
