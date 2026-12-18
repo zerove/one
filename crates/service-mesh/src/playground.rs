@@ -377,6 +377,7 @@ pub fn Button() -> Element {
                 article { class: "card primitive-demo",
                     h2 { "toast" }
                     Toast { message: "已保存".to_string() }
+                    Toast { message: "同步完成".to_string(), title: Some("信息".to_string()), variant: Some("info".to_string()) }
                     Toast { message: "请检查输入".to_string(), title: Some("警告".to_string()), variant: Some("warning".to_string()) }
                 }
                 article { class: "card primitive-demo",
