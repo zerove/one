@@ -517,9 +517,11 @@ pub fn ContextMenu(
     open: bool,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "context-menu".to_string());
     rsx! {
-        div { class: "stitch-context-menu",
+        div { class: "stitch-context-menu", "data-component-id": resolved_component_id, "data-component-type": "context-menu", "data-component-variant": if open { "open" } else { "default" },
             button {
                 r#type: "button",
                 aria_expanded: open.to_string(),
@@ -549,6 +551,7 @@ pub fn CommandPalette(
     ontoggle: EventHandler<bool>,
     onquery: EventHandler<String>,
     onchoose: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let query_value = query.to_lowercase();
     let mut active_index = use_signal(|| 0_usize);
@@ -569,8 +572,9 @@ pub fn CommandPalette(
     } else {
         Some(format!("command-palette-option-{current_active}"))
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| "command-palette".to_string());
     rsx! {
-        div { class: "stitch-modal command-palette", role: "dialog", aria_modal: "true", aria_label: "全局命令面板",
+        div { class: "stitch-modal command-palette", role: "dialog", aria_modal: "true", aria_label: "全局命令面板", "data-component-id": resolved_component_id, "data-component-type": "command-palette", "data-component-variant": "default",
             onkeydown: move |evt| {
                 match evt.key() {
                     dioxus::html::Key::Escape => { evt.prevent_default(); ontoggle.call(false); }

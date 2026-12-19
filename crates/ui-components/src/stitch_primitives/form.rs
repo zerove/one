@@ -925,6 +925,7 @@ pub fn SearchBar(
     placeholder: String,
     oninput: EventHandler<String>,
     onclear: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let show_clear = !value.is_empty() && onclear.is_some();
     let data_variant = if value.is_empty() {
@@ -932,16 +933,18 @@ pub fn SearchBar(
     } else {
         "filled"
     };
-    let component_id = if value.is_empty() {
-        "search-bar-default"
-    } else {
-        "search-bar-filled"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if value.is_empty() {
+            "search-bar-default".to_string()
+        } else {
+            "search-bar-filled".to_string()
+        }
+    });
     rsx! {
         div {
             class: "stitch-search-bar w-80 max-w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary focus-within:ring-2 focus-within:ring-light-primary",
             role: "search",
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "search-bar",
             "data-component-variant": data_variant,
             {Icon("search", "material-symbols-outlined text-light-on-surface-variant text-lg")}
