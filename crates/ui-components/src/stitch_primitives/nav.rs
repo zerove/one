@@ -440,9 +440,17 @@ pub fn SplitButton(
     onclick: EventHandler<MouseEvent>,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if open {
+            "split-button-dark".to_string()
+        } else {
+            "split-button-primary".to_string()
+        }
+    });
     rsx! {
-        div { class: "stitch-split-button", "data-component-id": if open { "split-button-dark" } else { "split-button-primary" }, "data-component-type": "split-button", "data-component-variant": if open { "open" } else { "default" },
+        div { class: "stitch-split-button", "data-component-id": resolved_component_id, "data-component-type": "split-button", "data-component-variant": if open { "open" } else { "default" },
             button { class: "split-button-main", r#type: "button", onclick: move |evt| onclick.call(evt), "{label}" }
             button { class: "split-button-toggle", r#type: "button", aria_label: "更多操作", aria_expanded: open.to_string(), aria_haspopup: "menu", onclick: move |_| ontoggle.call(!open), "▾" }
             if open {
@@ -459,10 +467,15 @@ pub fn SplitButton(
 
 /// ShortcutBar 组件。
 #[component]
-pub fn ShortcutBar(items: Vec<(String, String)>, aria_label: Option<String>) -> Element {
+pub fn ShortcutBar(
+    items: Vec<(String, String)>,
+    aria_label: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "快捷键".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "shortcut-bar-default".to_string());
     rsx! {
-        div { class: "stitch-shortcut-bar", aria_label, "data-component-id": "shortcut-bar-default", "data-component-type": "shortcut-bar", "data-component-variant": "default",
+        div { class: "stitch-shortcut-bar", aria_label, "data-component-id": resolved_component_id, "data-component-type": "shortcut-bar", "data-component-variant": "default",
             {items.iter().map(|(keys, label)| {
                 let keys = keys.split('+').map(|key| key.trim().to_string()).collect::<Vec<_>>();
                 rsx! { span { class: "shortcut-item", Kbd { keys } span { "{label}" } } }
@@ -478,12 +491,15 @@ pub fn CopyButton(
     copied: bool,
     copied_label: Option<String>,
     onclick: EventHandler<MouseEvent>,
+    component_id: Option<String>,
 ) -> Element {
-    let component_id = if copied {
-        "copy-button-copied"
-    } else {
-        "copy-button-default"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if copied {
+            "copy-button-copied".to_string()
+        } else {
+            "copy-button-default".to_string()
+        }
+    });
     let shown_label = if copied {
         copied_label.unwrap_or_else(|| "已复制".to_string())
     } else {
@@ -499,7 +515,7 @@ pub fn CopyButton(
             class,
             r#type: "button",
             aria_label: if copied { "已复制" } else { "复制" },
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "copy-button",
             "data-component-variant": if copied { "copied" } else { "default" },
             onclick: move |evt| onclick.call(evt),
@@ -516,10 +532,12 @@ pub fn ServerAction(
     pending: bool,
     success: Option<String>,
     onclick: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let disabled = pending;
+    let resolved_component_id = component_id.unwrap_or_else(|| "server-action".to_string());
     rsx! {
-        div { class: "stitch-server-action",
+        div { class: "stitch-server-action", "data-component-id": resolved_component_id, "data-component-type": "server-action", "data-component-variant": if pending { "pending" } else { "default" },
             button { class: "btn-primary", r#type: "button", disabled, aria_busy: pending.to_string(), onclick: move |evt| { if let Some(onclick) = onclick { onclick.call(evt); } }, if pending { "体检中…" } else { "{label}" } }
             if let Some(success) = success { span { class: "badge", role: "status", "{success}" } }
         }
