@@ -12,6 +12,8 @@ pub fn Playground() -> Element {
     let mut checked = use_signal(|| true);
     let mut radio_value = use_signal(|| "desktop".to_string());
     let mut slider_value = use_signal(|| "42".to_string());
+    let mut slider_error_value = use_signal(|| "18".to_string());
+    let mut slider_disabled_value = use_signal(|| "60".to_string());
     let mut date_value = use_signal(|| "2026-12-07".to_string());
     let mut active_tab = use_signal(|| "desktop".to_string());
     let mut open_dropdown = use_signal(|| false);
@@ -969,6 +971,32 @@ pub fn Button() -> Element {
                         id: Some("accordion-group-demo".to_string()),
                         variant: Some("group".to_string()),
                         p { "组内展开内容" }
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "slider error variants" }
+                    Slider {
+                        label: "风险阈值".to_string(),
+                        value: slider_error_value(),
+                        min: Some("0".to_string()),
+                        max: Some("100".to_string()),
+                        oninput: move |value: String| { slider_error_value.set(value.clone()); last_event.set(format!("Slider Error oninput: {value}")); },
+                        id: Some("slider-error-demo".to_string()),
+                        error: Some("阈值过低，请提高到 20 以上".to_string()),
+                        show_value: Some(true),
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "slider disabled variants" }
+                    Slider {
+                        label: "锁定阈值".to_string(),
+                        value: slider_disabled_value(),
+                        min: Some("0".to_string()),
+                        max: Some("100".to_string()),
+                        oninput: move |value: String| { slider_disabled_value.set(value.clone()); last_event.set(format!("Slider Disabled oninput: {value}")); },
+                        id: Some("slider-disabled-demo".to_string()),
+                        disabled: Some(true),
+                        show_value: Some(true),
                     }
                 }
                 article { class: "card extended-demo",
