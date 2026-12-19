@@ -407,9 +407,17 @@ pub fn Popover(
     children: Element,
     open: bool,
     ontoggle: EventHandler<bool>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if open {
+            "popover-dark".to_string()
+        } else {
+            "popover-default".to_string()
+        }
+    });
     rsx! {
-        div { class: "stitch-popover", "data-component-id": if open { "popover-dark" } else { "popover-default" }, "data-component-type": "popover", "data-component-variant": if open { "open" } else { "default" },
+        div { class: "stitch-popover", "data-component-id": resolved_component_id, "data-component-type": "popover", "data-component-variant": if open { "open" } else { "default" },
             button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{label}" }
             if open { div { class: "stitch-popover-panel", role: "dialog", aria_label: label.as_str(), {children} } }
         }
@@ -424,12 +432,14 @@ pub fn ActionSheet(
     open: bool,
     onchoose: EventHandler<String>,
     ontoggle: EventHandler<bool>,
+    component_id: Option<String>,
 ) -> Element {
     if !open {
         return rsx! {};
     }
+    let resolved_component_id = component_id.unwrap_or_else(|| "action-sheet-default".to_string());
     rsx! {
-        div { class: "stitch-action-sheet", "data-component-id": "action-sheet-default", "data-component-type": "action-sheet", "data-component-variant": "default",
+        div { class: "stitch-action-sheet", "data-component-id": resolved_component_id, "data-component-type": "action-sheet", "data-component-variant": "default",
             div { class: "stitch-action-sheet-panel", role: "dialog", aria_modal: "true", aria_label: title,
                 header { class: "action-sheet-title", "{title}" }
                 {items.iter().map(|item| {
@@ -453,6 +463,7 @@ pub fn ConfirmDialog(
     destructive: Option<bool>,
     ontoggle: EventHandler<bool>,
     onconfirm: EventHandler<MouseEvent>,
+    component_id: Option<String>,
 ) -> Element {
     if !open {
         return rsx! {};
@@ -464,18 +475,20 @@ pub fn ConfirmDialog(
     } else {
         "px-gutter-md py-2 rounded-lg bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
     };
-    let component_id = if destructive {
-        "confirm-dialog-dark"
-    } else {
-        "confirm-dialog-default"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if destructive {
+            "confirm-dialog-dark".to_string()
+        } else {
+            "confirm-dialog-default".to_string()
+        }
+    });
     rsx! {
         div {
             class: "stitch-confirm-dialog bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md shadow-sm max-w-md w-full",
             role: "alertdialog",
             aria_modal: "true",
             aria_label: title.as_str(),
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "confirm-dialog",
             "data-component-variant": if destructive { "destructive" } else { "default" },
             onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { ontoggle.call(false); } },
