@@ -11,9 +11,11 @@ pub fn Dropdown(
     items: Vec<String>,
     open: bool,
     ontoggle: EventHandler<bool>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "dropdown".to_string());
     rsx! {
-        div { class: "stitch-dropdown",
+        div { class: "stitch-dropdown", "data-component-id": resolved_component_id, "data-component-type": "dropdown", "data-component-variant": "standard",
             button {
                 class: "stitch-dropdown-trigger",
                 r#type: "button",
@@ -39,9 +41,11 @@ pub fn DropdownMenu(
     open: bool,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "dropdown-menu".to_string());
     rsx! {
-        div { class: "stitch-dropdown stitch-dropdown-menu-root",
+        div { class: "stitch-dropdown stitch-dropdown-menu-root", "data-component-id": resolved_component_id, "data-component-type": "dropdown-menu", "data-component-variant": "standard",
             button { class: "btn-outline", r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", onclick: move |_| ontoggle.call(!open), "{label}" }
             if open {
                 ul { class: "stitch-dropdown-menu dropdown-content menu", role: "menu",
@@ -300,9 +304,10 @@ pub fn Modal(
 
 /// Tooltip 组件。
 #[component]
-pub fn Tooltip(label: String, tip: String) -> Element {
+pub fn Tooltip(label: String, tip: String, component_id: Option<String>) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "tooltip".to_string());
     rsx! {
-        span { class: "stitch-tooltip", title: "{tip}",
+        span { class: "stitch-tooltip", title: "{tip}", "data-component-id": resolved_component_id, "data-component-type": "tooltip", "data-component-variant": "default",
             "{label}"
             span { class: "stitch-tooltip-tip", "{tip}" }
         }
