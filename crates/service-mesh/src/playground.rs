@@ -8,6 +8,7 @@ use crate::web_ui::{WebSubnav, WebTab};
 pub fn Playground() -> Element {
     let mut text = use_signal(|| "Dioxus".to_string());
     let mut selected = use_signal(|| "desktop".to_string());
+    let mut placeholder_selected = use_signal(String::new);
     let mut checked = use_signal(|| true);
     let mut radio_value = use_signal(|| "desktop".to_string());
     let mut slider_value = use_signal(|| "42".to_string());
@@ -223,12 +224,20 @@ pub fn Button() -> Element {
                         disabled: Some(true),
                         onchange: move |_| {},
                     }
+                    Select {
+                        label: "占位示例".to_string(),
+                        value: placeholder_selected(),
+                        options: platforms.clone(),
+                        placeholder: Some("请选择平台".to_string()),
+                        onchange: move |value: String| { placeholder_selected.set(value.clone()); last_event.set(format!("Select placeholder: {value}")); },
+                    }
                 }
                 article { class: "card primitive-demo",
                     h2 { "checkbox" }
                     Checkbox {
                         label: "启用".to_string(),
                         checked: checked(),
+                        description: Some("带说明文案".to_string()),
                         onchange: move |value| { checked.set(value); last_event.set(format!("Checkbox onchange: {value}")); },
                     }
                 }
@@ -238,6 +247,7 @@ pub fn Button() -> Element {
                         label: "Desktop".to_string(),
                         checked: radio_value() == "desktop",
                         name: "target".to_string(),
+                        description: Some("推荐默认平台".to_string()),
                         onchange: move |_| { radio_value.set("desktop".to_string()); last_event.set("Radio onchange".to_string()); },
                     }
                     Radio {
