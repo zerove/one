@@ -12,6 +12,7 @@ pub fn Banner(
     status: Option<String>,
     actions: Option<Element>,
     onclose: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let status = status.unwrap_or_else(|| "info".to_string());
     let icon = match status.as_str() {
@@ -20,8 +21,9 @@ pub fn Banner(
         "error" => "error",
         _ => "info",
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| format!("banner-{status}"));
     rsx! {
-        div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": format!("banner-{status}"), "data-component-type": "banner", "data-component-variant": status.as_str(),
+        div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": resolved_component_id, "data-component-type": "banner", "data-component-variant": status.as_str(),
             {Icon(icon, "material-symbols-outlined")}
             div { class: "banner-body",
                 if let Some(title) = title { strong { "{title}" } }

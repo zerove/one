@@ -208,6 +208,7 @@ pub fn Sparkline(
     width: Option<f32>,
     height: Option<f32>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let width = width.unwrap_or(120.0).max(1.0);
     let height = height.unwrap_or(32.0).max(1.0);
@@ -216,8 +217,9 @@ pub fn Sparkline(
     let view_box = format!("0 0 {width} {height}");
     let width_attr = width.to_string();
     let height_attr = height.to_string();
+    let resolved_component_id = component_id.unwrap_or_else(|| "sparkline-default".to_string());
     rsx! {
-        svg { class: "stitch-sparkline", view_box, width: width_attr, height: height_attr, role: "img", "aria-label": aria_label, "data-component-id": "sparkline-default", "data-component-type": "sparkline", "data-component-variant": "default",
+        svg { class: "stitch-sparkline", view_box, width: width_attr, height: height_attr, role: "img", "aria-label": aria_label, "data-component-id": resolved_component_id, "data-component-type": "sparkline", "data-component-variant": "default",
             polyline { points, fill: "none", stroke: "currentColor", stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round" }
         }
     }
@@ -259,9 +261,14 @@ pub(crate) fn sparkline_points(values: &[f32], width: f32, height: f32) -> Strin
 
 /// Timeline 组件。
 #[component]
-pub fn Timeline(items: Vec<String>, title: Option<String>) -> Element {
+pub fn Timeline(
+    items: Vec<String>,
+    title: Option<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "timeline-default".to_string());
     rsx! {
-        section { class: "stitch-timeline", "data-component-id": "timeline-default", "data-component-type": "timeline", "data-component-variant": "default",
+        section { class: "stitch-timeline", "data-component-id": resolved_component_id, "data-component-type": "timeline", "data-component-variant": "default",
             if let Some(title) = title { h3 { class: "m-0 font-headline text-title-md", "{title}" } }
             ol { class: "timeline-list",
                 {items.iter().enumerate().map(|(index, item)| rsx! { li { key: "{index}", span { class: "timeline-dot", aria_hidden: "true" } span { class: "timeline-content", "{item}" } } })}
@@ -272,11 +279,17 @@ pub fn Timeline(items: Vec<String>, title: Option<String>) -> Element {
 
 /// List 组件。
 #[component]
-pub fn List(items: Vec<String>, title: Option<String>, ordered: Option<bool>) -> Element {
+pub fn List(
+    items: Vec<String>,
+    title: Option<String>,
+    ordered: Option<bool>,
+    component_id: Option<String>,
+) -> Element {
     let ordered = ordered.unwrap_or(false);
     let variant = if ordered { "ordered" } else { "default" };
+    let resolved_component_id = component_id.unwrap_or_else(|| "list-default".to_string());
     rsx! {
-        section { class: "stitch-list", "data-component-id": "list-default", "data-component-type": "list", "data-component-variant": variant,
+        section { class: "stitch-list", "data-component-id": resolved_component_id, "data-component-type": "list", "data-component-variant": variant,
             if let Some(title) = title { h3 { class: "m-0 font-headline text-title-md", "{title}" } }
             if ordered {
                 ol { class: "stitch-list-items", {items.iter().map(|item| rsx! { li { "{item}" } })} }
@@ -295,6 +308,7 @@ pub fn Badge(
     count: Option<u32>,
     dot: Option<bool>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let variant = variant.unwrap_or_else(|| "status".to_string());
     let variant = match variant.as_str() {
@@ -307,16 +321,16 @@ pub fn Badge(
         _ => "status",
     };
     let dot = dot.unwrap_or(variant == "dot");
-    let component_id = match variant {
-        "numeric" => "badge-numeric",
-        "success" => "badge-success",
-        "warning" => "badge-warning",
-        "error" => "badge-error",
-        "info" => "badge-info",
-        "dot" => "badge-dot",
-        _ => "badge-status",
-    };
-    rsx! { span { class: format!("badge stitch-badge badge-{variant}"), aria_label, "data-component-id": component_id, "data-component-type": "badge", "data-component-variant": variant,
+    let resolved_component_id = component_id.unwrap_or_else(|| match variant {
+        "numeric" => "badge-numeric".to_string(),
+        "success" => "badge-success".to_string(),
+        "warning" => "badge-warning".to_string(),
+        "error" => "badge-error".to_string(),
+        "info" => "badge-info".to_string(),
+        "dot" => "badge-dot".to_string(),
+        _ => "badge-status".to_string(),
+    });
+    rsx! { span { class: format!("badge stitch-badge badge-{variant}"), aria_label, "data-component-id": resolved_component_id, "data-component-type": "badge", "data-component-variant": variant,
         if dot { span { class: "inline-block w-2 h-2 rounded-full bg-light-primary", aria_hidden: "true" } }
         if let Some(count) = count { span { class: "tabular-nums", "{count}" } } else if !label.is_empty() { span { "{label}" } }
     } }
@@ -329,6 +343,7 @@ pub fn Heatmap(
     columns: Option<usize>,
     max: Option<u32>,
     label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let columns = columns.unwrap_or(7).clamp(1, 24);
     let max = max
@@ -336,7 +351,8 @@ pub fn Heatmap(
         .max(1);
     let label = label.unwrap_or_else(|| "热力图".to_string());
     let style = format!("grid-template-columns: repeat({columns}, minmax(0, 1fr));");
-    rsx! { div { class: "stitch-heatmap", style, role: "img", aria_label: label, "data-component-id": "heatmap-default", "data-component-type": "heatmap", "data-component-variant": "default",
+    let resolved_component_id = component_id.unwrap_or_else(|| "heatmap-default".to_string());
+    rsx! { div { class: "stitch-heatmap", style, role: "img", aria_label: label, "data-component-id": resolved_component_id, "data-component-type": "heatmap", "data-component-variant": "default",
         {values.iter().enumerate().map(|(index, value)| { let level = heatmap_level(*value, max); rsx! { span { class: format!("heatmap-cell heatmap-level-{level}"), key: "{index}", title: format!("{value}"), aria_label: format!("{value} / {max}") } } })}
     } }
 }
