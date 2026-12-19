@@ -602,16 +602,18 @@ pub fn NumberInput(
     max: Option<i64>,
     step: Option<i64>,
     onchange: EventHandler<i64>,
+    component_id: Option<String>,
 ) -> Element {
     let step = step.unwrap_or(1).max(1);
     let can_decrement = min.is_none_or(|min| value > min);
     let can_increment = max.is_none_or(|max| value < max);
     let decremented = apply_bounds(value.saturating_sub(step), min, max);
     let incremented = apply_bounds(value.saturating_add(step), min, max);
+    let resolved_component_id = component_id.unwrap_or_else(|| "number-input-default".to_string());
     rsx! {
         div {
             class: "stitch-number-input inline-flex items-center border border-light-outline-variant bg-light-surface-container-lowest rounded-md overflow-hidden",
-            "data-component-id": "number-input-default",
+            "data-component-id": resolved_component_id,
             "data-component-type": "number-input",
             "data-component-variant": "default",
             button { class: "px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface border-r border-light-outline-variant disabled:opacity-50", r#type: "button", aria_label: "减少数值", disabled: !can_decrement, onclick: move |_| onchange.call(decremented),
@@ -903,12 +905,14 @@ pub fn Rating(
     max: Option<u32>,
     aria_label: Option<String>,
     onchange: EventHandler<u32>,
+    component_id: Option<String>,
 ) -> Element {
     let max = max.unwrap_or(5).clamp(1, 10);
     let value = value.clamp(0, max);
     let aria_label = aria_label.unwrap_or_else(|| "评分".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "rating-default".to_string());
     rsx! {
-        div { class: "stitch-rating", role: "radiogroup", aria_label, "data-component-id": "rating-default", "data-component-type": "rating", "data-component-variant": "default",
+        div { class: "stitch-rating", role: "radiogroup", aria_label, "data-component-id": resolved_component_id, "data-component-type": "rating", "data-component-variant": "default",
             {(1..=max).map(|n| {
                 let selected = n <= value;
                 let checked = n == value;
