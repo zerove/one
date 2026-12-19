@@ -355,6 +355,7 @@ pub fn Alert(
     variant: Option<String>,
     actions: Option<Element>,
     onclose: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let variant = variant.unwrap_or_else(|| "info".to_string());
     let variant = match variant.as_str() {
@@ -369,7 +370,7 @@ pub fn Alert(
         "error" => "error",
         _ => "info",
     };
-    let component_id = format!("alert-{variant}");
+    let resolved_component_id = component_id.unwrap_or_else(|| format!("alert-{variant}"));
     let tone_class = match variant {
         "success" => {
             "bg-light-surface-container-lowest border-light-tertiary text-light-on-surface"
@@ -378,7 +379,7 @@ pub fn Alert(
         "error" => "bg-light-error-container text-light-on-error-container border-light-error",
         _ => "bg-light-surface-container-low text-light-on-surface border-light-outline-variant",
     };
-    rsx! { div { class: format!("stitch-alert flex items-center justify-between gap-gutter-md border rounded-md px-gutter-md py-gutter-sm {tone_class}"), role: "alert", "data-component-id": component_id, "data-component-type": "alert", "data-component-variant": variant,
+    rsx! { div { class: format!("stitch-alert flex items-center justify-between gap-gutter-md border rounded-md px-gutter-md py-gutter-sm {tone_class}"), role: "alert", "data-component-id": resolved_component_id, "data-component-type": "alert", "data-component-variant": variant,
         div { class: "flex items-center gap-gutter-sm min-w-0", {Icon(icon, "material-symbols-outlined text-title-md shrink-0")} div { class: "min-w-0", if let Some(title) = title { strong { "{title}" } } p { class: "m-0 font-body text-body-md", "{message}" } } }
         if let Some(actions) = actions { div { class: "flex items-center gap-gutter-xs shrink-0", {actions} } }
         if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭提示", onclick: move |evt| onclose.call(evt), "×" } }
@@ -387,14 +388,16 @@ pub fn Alert(
 
 /// Loading 组件。
 #[component]
-pub fn Loading(label: String) -> Element {
-    rsx! { span { class: "stitch-loading", role: "status", "{label}" } }
+pub fn Loading(label: String, component_id: Option<String>) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "loading".to_string());
+    rsx! { span { class: "stitch-loading", role: "status", "data-component-id": resolved_component_id, "data-component-type": "loading", "data-component-variant": "default", "{label}" } }
 }
 
 /// Skeleton 组件。
 #[component]
-pub fn Skeleton() -> Element {
-    rsx! { div { class: "stitch-skeleton", aria_hidden: "true" } }
+pub fn Skeleton(component_id: Option<String>) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "skeleton".to_string());
+    rsx! { div { class: "stitch-skeleton", aria_hidden: "true", "data-component-id": resolved_component_id, "data-component-type": "skeleton", "data-component-variant": "default" } }
 }
 
 /// Popover 组件。

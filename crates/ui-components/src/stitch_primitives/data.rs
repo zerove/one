@@ -157,9 +157,11 @@ pub fn StatCard(
     value: String,
     note: Option<String>,
     trend: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "stat-card-default".to_string());
     rsx! {
-        article { class: "stitch-stat-card", "data-component-id": "stat-card-default", "data-component-type": "stat-card", "data-component-variant": "default",
+        article { class: "stitch-stat-card", "data-component-id": resolved_component_id, "data-component-type": "stat-card", "data-component-variant": "default",
             span { class: "field-label", "{label}" }
             strong { class: "stat-card-value", "{value}" }
             if let Some(note) = note { span { class: "kpi-note", "{note}" } }
@@ -176,6 +178,7 @@ pub fn StatisticTrend(
     delta: String,
     direction: Option<String>,
     note: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let direction = direction.unwrap_or_else(|| "up".to_string());
     let icon = match direction.as_str() {
@@ -188,9 +191,9 @@ pub fn StatisticTrend(
         "neutral" => "neutral",
         _ => "up",
     };
-    let component_id = format!("statistic-trend-{trend}");
+    let resolved_component_id = component_id.unwrap_or_else(|| format!("statistic-trend-{trend}"));
     rsx! {
-        article { class: format!("stitch-statistic-trend trend-{trend}"), "data-component-id": component_id, "data-component-type": "statistic-trend", "data-component-variant": trend,
+        article { class: format!("stitch-statistic-trend trend-{trend}"), "data-component-id": resolved_component_id, "data-component-type": "statistic-trend", "data-component-variant": trend,
             div { class: "statistic-trend-head", span { class: "field-label", "{label}" } span { class: "statistic-trend-delta", aria_label: format!("{trend} {delta}"), "{icon} {delta}" } }
             strong { class: "stat-card-value", "{value}" }
             if let Some(note) = note { span { class: "kpi-note", "{note}" } }
@@ -721,11 +724,17 @@ pub fn Progress(
 
 /// Steps 组件。
 #[component]
-pub fn Steps(items: Vec<String>, current: usize, aria_label: Option<String>) -> Element {
+pub fn Steps(
+    items: Vec<String>,
+    current: usize,
+    aria_label: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let current = current.min(items.len().saturating_sub(1));
     let aria_label = aria_label.unwrap_or_else(|| "步骤".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "steps-default".to_string());
     rsx! {
-        ol { class: "stitch-steps", aria_label, "data-component-id": "steps-default", "data-component-type": "steps", "data-component-variant": "default",
+        ol { class: "stitch-steps", aria_label, "data-component-id": resolved_component_id, "data-component-type": "steps", "data-component-variant": "default",
             {items.iter().enumerate().map(|(index, item)| {
                 let done = index < current;
                 let active = index == current;

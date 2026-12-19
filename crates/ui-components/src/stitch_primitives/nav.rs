@@ -19,6 +19,7 @@ pub fn Pagination(
     summary: Option<String>,
     variant: Option<String>,
     max_visible: Option<usize>,
+    component_id: Option<String>,
 ) -> Element {
     let total = total.max(1);
     let page = page.clamp(1, total);
@@ -32,6 +33,13 @@ pub fn Pagination(
         }
     }
     let rendered_variant = variant.unwrap_or_else(|| "default".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if rendered_variant == "dark-mobile" {
+            "pagination-dark-mobile".to_string()
+        } else {
+            "pagination-default".to_string()
+        }
+    });
     let range_label = if let Some(summary) = summary.filter(|text| !text.is_empty()) {
         summary
     } else if let Some(total_items) = total_items {
@@ -49,7 +57,7 @@ pub fn Pagination(
     let has_range_label = !range_label.is_empty();
     let items = pagination_items(page, total, max_visible.unwrap_or(total as usize));
     rsx! {
-        nav { class: rendered_class, aria_label: aria_label.unwrap_or_else(|| "分页".to_string()), "data-component-id": if rendered_variant == "dark-mobile" { "pagination-dark-mobile" } else { "pagination-default" }, "data-component-type": "pagination", "data-component-variant": rendered_variant,
+        nav { class: rendered_class, aria_label: aria_label.unwrap_or_else(|| "分页".to_string()), "data-component-id": resolved_component_id, "data-component-type": "pagination", "data-component-variant": rendered_variant,
             if has_range_label { span { class: "pagination-summary field-description", "{range_label}" } }
             span { class: "pagination-controls",
                 button { r#type: "button", disabled: at_start, aria_label: "上一页", onclick: move |_| onchange.call(page - 1), "上一页" }
