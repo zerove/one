@@ -654,6 +654,7 @@ pub fn Progress(
     description: Option<String>,
     variant: Option<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let max = max.unwrap_or(100).max(1);
     let value = value.clamp(0, max);
@@ -697,8 +698,15 @@ pub fn Progress(
     } else {
         "field-description kpi-note"
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if is_dark {
+            "progress-dark".to_string()
+        } else {
+            "progress-default".to_string()
+        }
+    });
     rsx! {
-        div { class: rendered_class, id, "data-component-id": if is_dark { "progress-dark" } else { "progress-default" }, "data-component-type": "progress", "data-component-variant": rendered_variant,
+        div { class: rendered_class, id, "data-component-id": resolved_component_id, "data-component-type": "progress", "data-component-variant": rendered_variant,
             div { class: "flex items-center justify-between",
                 span { class: label_class, "{label}" }
                 span { class: value_class, "{percent:.0}%" }

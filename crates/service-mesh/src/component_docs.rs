@@ -294,7 +294,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "card",
         title: "Card",
         category: "layout",
-        summary: "卡片容器；支持 elevated/action/interactive、subtitle/actions/onclick。",
+        summary: "卡片容器；支持 elevated/action/interactive、subtitle/actions/onclick，可选 component_id 覆盖定位 id。",
         props: &[
             "title",
             "children: Element",
@@ -303,6 +303,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "actions",
             "onclick",
             "class",
+            "component_id",
         ],
         snippet: "title: \"概览\".to_string(), variant: Some(\"elevated\".to_string()), p { \"内容\" }",
     },
@@ -385,8 +386,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "toast",
         title: "Toast",
         category: "feedback",
-        summary: "状态提示：default/info/success/warning/error，可关闭。",
-        props: &["message", "title", "variant", "actions", "onclose"],
+        summary: "状态提示：default/info/success/warning/error，可关闭，可选 component_id 覆盖定位 id。",
+        props: &["message", "title", "variant", "actions", "onclose", "component_id"],
         snippet: "message: \"已保存\".to_string(), title: None, variant: Some(\"success\".to_string()), actions: None, onclose: None",
     },
     PrimitiveDoc {
@@ -481,8 +482,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "progress",
         title: "Progress",
         category: "feedback",
-        summary: "进度条；value/max + 可选 label.",
-        props: &["value: u32", "max: u32", "label: Option<String>"],
+        summary: "进度条；value/max + 可选 label，可选 component_id 覆盖定位 id。",
+        props: &["value: u32", "max: u32", "label: Option<String>", "id", "class", "description", "variant", "aria_label", "component_id"],
         snippet: "value: 60, max: 100, label: Some(\"60%\".to_string())",
     },
     PrimitiveDoc {

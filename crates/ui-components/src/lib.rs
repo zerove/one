@@ -3,6 +3,12 @@
 //! 仅依赖 shared-types 与 Dioxus，不包含任何业务逻辑，也不持有状态。
 //! 所有组件均为纯展示，事件通过 `EventHandler` 向上抛出。
 
+/// 三端共享的 Tailwind 编译产物（Web/Desktop/Mobile WebView 共用）。
+///
+/// 由 `apps/web-client` 的 Tailwind 管线从 `crates/ui-components/styles/one.css` 生成，
+/// 产物入库为 `crates/ui-components/assets/one.css`；修改样式输入后需重新生成并提交。
+pub const ONE_CSS: &str = include_str!("../assets/one.css");
+
 /// Stitch 跨端纯展示原语。
 pub mod stitch_primitives;
 
@@ -116,6 +122,7 @@ pub fn Card(
     actions: Option<Element>,
     onclick: Option<EventHandler<MouseEvent>>,
     class: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let variant = variant.unwrap_or_else(|| "elevated".to_string());
     let variant = match variant.as_str() {
@@ -123,11 +130,11 @@ pub fn Card(
         "interactive" => "interactive",
         _ => "elevated",
     };
-    let component_id = match variant {
-        "action" => "card-action",
-        "interactive" => "card-interactive",
-        _ => "card-elevated",
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| match variant {
+        "action" => "card-action".to_string(),
+        "interactive" => "card-interactive".to_string(),
+        _ => "card-elevated".to_string(),
+    });
     let mut rendered_class = match variant {
         "action" => "card stitch-card w-80 max-w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col justify-between gap-gutter-md".to_string(),
         "interactive" => "card stitch-card w-80 max-w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-sm hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary".to_string(),
@@ -140,7 +147,7 @@ pub fn Card(
         }
     }
     rsx! {
-        article { class: rendered_class, "data-component-id": component_id, "data-component-type": "card", "data-component-variant": variant,
+        article { class: rendered_class, "data-component-id": resolved_component_id, "data-component-type": "card", "data-component-variant": variant,
             onclick: move |evt| { if let Some(onclick) = onclick { onclick.call(evt); } },
             onkeydown: move |evt| {
                 if onclick.is_none() { return; }

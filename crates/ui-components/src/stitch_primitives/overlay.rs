@@ -317,6 +317,7 @@ pub fn Toast(
     variant: Option<String>,
     actions: Option<Element>,
     onclose: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let variant = variant.unwrap_or_else(|| "default".to_string());
     let variant = match variant.as_str() {
@@ -332,8 +333,8 @@ pub fn Toast(
         "warning" => "warning",
         _ => "info",
     };
-    let component_id = format!("toast-{variant}");
-    rsx! { div { class: format!("stitch-toast toast-{variant}"), role: if variant == "error" { "alert" } else { "status" }, "data-component-id": component_id, "data-component-type": "toast", "data-component-variant": variant,
+    let resolved_component_id = component_id.unwrap_or_else(|| format!("toast-{variant}"));
+    rsx! { div { class: format!("stitch-toast toast-{variant}"), role: if variant == "error" { "alert" } else { "status" }, "data-component-id": resolved_component_id, "data-component-type": "toast", "data-component-variant": variant,
         {Icon(icon, "material-symbols-outlined")}
         div { class: "toast-body", if let Some(title) = title { strong { "{title}" } } p { class: "m-0", "{message}" } }
         if let Some(actions) = actions { div { class: "toast-actions", {actions} } }
