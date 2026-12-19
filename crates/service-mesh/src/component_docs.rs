@@ -210,7 +210,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "input",
         title: "Input",
         category: "forms",
-        summary: "文本输入；受控 value + oninput，支持 error/disabled/readonly/description。",
+        summary: "文本输入；受控 value + oninput，支持 error/disabled/readonly/description，可选 component_id 覆盖定位 id。",
         props: &[
             "label",
             "value",
@@ -225,6 +225,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "icon",
             "input_type",
             "class",
+            "component_id",
         ],
         snippet: "label: \"名称\".to_string(), value, placeholder: \"请输入\".to_string(), oninput, error: None, description: None",
     },
@@ -232,7 +233,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "select",
         title: "Select",
         category: "forms",
-        summary: "受控下拉选择；支持 placeholder/error/disabled/required/description。",
+        summary: "受控下拉选择；支持 placeholder/error/disabled/required/description，可选 component_id 覆盖定位 id。",
         props: &[
             "label",
             "value",
@@ -245,6 +246,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "error",
             "description",
             "class",
+            "component_id",
         ],
         snippet: "label: \"平台\".to_string(), value, options: vec![\"web\".to_string()], onchange, placeholder: Some(\"请选择\".to_string())",
     },

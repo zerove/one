@@ -135,22 +135,25 @@ pub fn Input(
     required: Option<bool>,
     input_type: Option<String>,
     description: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let disabled = disabled.unwrap_or(false);
     let readonly = readonly.unwrap_or(false);
     let required = required.unwrap_or(false);
     let has_error = error.as_ref().is_some_and(|message| !message.is_empty());
-    let component_id = if has_error {
-        "input-field-error"
-    } else if disabled {
-        "input-field-disabled"
-    } else if readonly {
-        "input-field-readonly"
-    } else if icon.is_some() {
-        "input-field-icon"
-    } else {
-        "input-field-text"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_error {
+            "input-field-error".to_string()
+        } else if disabled {
+            "input-field-disabled".to_string()
+        } else if readonly {
+            "input-field-readonly".to_string()
+        } else if icon.is_some() {
+            "input-field-icon".to_string()
+        } else {
+            "input-field-text".to_string()
+        }
+    });
     let mut rendered_class = "field stitch-input-field".to_string();
     if has_error {
         rendered_class.push_str(" form-field-error");
@@ -174,7 +177,7 @@ pub fn Input(
     } else {
         None
     };
-    rsx! { label { class: rendered_class, r#for: id.as_deref(), "data-component-id": component_id, "data-component-type": "input-field", "data-component-variant": if has_error { "error" } else if disabled { "disabled" } else if readonly { "readonly" } else { "text" },
+    rsx! { label { class: rendered_class, r#for: id.as_deref(), "data-component-id": resolved_component_id, "data-component-type": "input-field", "data-component-variant": if has_error { "error" } else if disabled { "disabled" } else if readonly { "readonly" } else { "text" },
         span { class: "field-label", "{label}" if required { span { class: "text-light-error", aria_hidden: "true", " *" } } }
         div { class: "input-field-control",
             if let Some(icon) = icon { {Icon(&icon, "material-symbols-outlined input-field-icon")} }
@@ -198,15 +201,18 @@ pub fn Select(
     error: Option<String>,
     description: Option<String>,
     placeholder: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
-    let component_id = if has_error {
-        "select-native-error"
-    } else if disabled.unwrap_or(false) {
-        "select-native-disabled"
-    } else {
-        "select-native"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_error {
+            "select-native-error".to_string()
+        } else if disabled.unwrap_or(false) {
+            "select-native-disabled".to_string()
+        } else {
+            "select-native".to_string()
+        }
+    });
     let mut rendered_class = "field stitch-select".to_string();
     if has_error {
         rendered_class.push_str(" form-field-error");
@@ -234,7 +240,7 @@ pub fn Select(
         label {
             class: rendered_class,
             r#for: id.as_deref(),
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "select",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "native" },
             span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
