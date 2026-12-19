@@ -284,15 +284,15 @@ pub fn Checkbox(
         }
     }
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
-    let component_variant = if has_description {
-        "description"
-    } else if checked {
-        "checked"
-    } else {
-        "standard"
-    };
+    let component_variant = if checked { "checked" } else { "standard" };
     rsx! {
-        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": if has_description { "checkbox-description" } else if checked { "checkbox-checked" } else { "checkbox-standard" }, "data-component-type": "checkbox", "data-component-variant": component_variant,
+        label {
+            class: rendered_class,
+            r#for: id.as_deref(),
+            "data-component-id": if checked { "checkbox-checked" } else { "checkbox-standard" },
+            "data-component-type": "checkbox",
+            "data-component-variant": component_variant,
+            "data-has-description": has_description.to_string(),
             input { r#type: "checkbox", id, checked, disabled: disabled.unwrap_or(false), required: required.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "checkbox-text",
                 span { class: "checkbox-label", "{label}" }
@@ -323,7 +323,13 @@ pub fn Radio(
     }
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     rsx! {
-        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": if has_description { "radio-description" } else { "radio-standard" }, "data-component-type": "radio", "data-component-variant": if has_description { "description" } else { "standard" },
+        label {
+            class: rendered_class,
+            r#for: id.as_deref(),
+            "data-component-id": "radio-standard",
+            "data-component-type": "radio",
+            "data-component-variant": "standard",
+            "data-has-description": has_description.to_string(),
             input { r#type: "radio", id, checked, name, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "radio-text",
                 span { class: "radio-label", "{label}" }
