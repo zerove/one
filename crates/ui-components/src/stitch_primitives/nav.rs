@@ -533,12 +533,10 @@ pub fn CodeBlock(
     language: String,
     filename: String,
     oncopy: EventHandler<String>,
-    component_id: Option<String>,
 ) -> Element {
     let code_to_copy = shared_str(&code);
-    let resolved_component_id = component_id.unwrap_or_else(|| "code-block".to_string());
     rsx! {
-        section { class: "stitch-code-block code-block-shell", "data-component-id": resolved_component_id, "data-component-type": "code-block", "data-component-variant": "default",
+        section { class: "stitch-code-block code-block-shell",
             header { class: "stitch-code-head",
                 span { class: "mono", "{filename}" }
                 span { class: "badge", "{language}" }

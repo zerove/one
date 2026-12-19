@@ -176,11 +176,9 @@ pub fn EmptyState(
     detail: Option<String>,
     action_label: Option<String>,
     onclick: Option<EventHandler<MouseEvent>>,
-    component_id: Option<String>,
 ) -> Element {
-    let resolved_component_id = component_id.unwrap_or_else(|| "empty-state".to_string());
     rsx! {
-        div { class: "empty empty-state", "data-component-id": resolved_component_id, "data-component-type": "empty-state", "data-component-variant": "default",
+        div { class: "empty empty-state",
             p { class: "empty-title", "{message}" }
             if let Some(detail) = detail { if !detail.is_empty() { p { class: "empty-detail", "{detail}" } } }
             if let Some(action_label) = action_label {
