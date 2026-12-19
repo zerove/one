@@ -275,6 +275,7 @@ pub fn Checkbox(
     required: Option<bool>,
     class: Option<String>,
     description: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let mut rendered_class = "stitch-checkbox".to_string();
     if let Some(extra) = class {
@@ -285,11 +286,18 @@ pub fn Checkbox(
     }
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let component_variant = if checked { "checked" } else { "standard" };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if checked {
+            "checkbox-checked".to_string()
+        } else {
+            "checkbox-standard".to_string()
+        }
+    });
     rsx! {
         label {
             class: rendered_class,
             r#for: id.as_deref(),
-            "data-component-id": if checked { "checkbox-checked" } else { "checkbox-standard" },
+            "data-component-id": resolved_component_id,
             "data-component-type": "checkbox",
             "data-component-variant": component_variant,
             "data-has-description": has_description.to_string(),
@@ -313,6 +321,7 @@ pub fn Radio(
     disabled: Option<bool>,
     class: Option<String>,
     description: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let mut rendered_class = "stitch-radio".to_string();
     if let Some(extra) = class {
@@ -322,11 +331,12 @@ pub fn Radio(
         }
     }
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
+    let resolved_component_id = component_id.unwrap_or_else(|| "radio-standard".to_string());
     rsx! {
         label {
             class: rendered_class,
             r#for: id.as_deref(),
-            "data-component-id": "radio-standard",
+            "data-component-id": resolved_component_id,
             "data-component-type": "radio",
             "data-component-variant": "standard",
             "data-has-description": has_description.to_string(),
