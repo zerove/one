@@ -195,8 +195,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "badge",
         title: "Badge",
         category: "basic",
-        summary: "状态/标签徽章；支持 status/success/warning/error/info/numeric/dot。",
-        props: &["label: String", "variant: Option<String>", "count: Option<u32>", "dot: Option<bool>", "aria_label: Option<String>"],
+        summary: "状态/标签徽章；支持 status/success/warning/error/info/numeric/dot，可选 component_id。",
+        props: &["label: String", "variant: Option<String>", "count: Option<u32>", "dot: Option<bool>", "aria_label: Option<String>", "component_id"],
         snippet: "label: \"warning\".to_string(), variant: Some(\"warning\".to_string())",
     },
     PrimitiveDoc {
