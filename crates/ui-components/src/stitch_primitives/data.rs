@@ -20,6 +20,7 @@ pub fn Table(
     sorted_column: Option<String>,
     sort_direction: Option<String>,
     onsort: Option<EventHandler<String>>,
+    component_id: Option<String>,
 ) -> Element {
     let mut rendered_class = "stitch-table".to_string();
     if let Some(extra) = class {
@@ -43,16 +44,18 @@ pub fn Table(
     let column_count = headers.len().max(1) + leading_columns;
     let is_empty = rows.is_empty();
     let empty_message = empty_message.unwrap_or_else(|| "暂无数据".to_string());
-    let component_id = if rendered_variant == "sortable-selectable" {
-        "table-sortable-selectable"
-    } else {
-        "table-standard"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if rendered_variant == "sortable-selectable" {
+            "table-sortable-selectable".to_string()
+        } else {
+            "table-standard".to_string()
+        }
+    });
     rsx! {
         table {
             class: rendered_class,
             id,
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "table",
             "data-component-variant": rendered_variant.as_str(),
             if let Some(caption) = caption.filter(|text| !text.is_empty()) { caption { "{caption}" } }

@@ -365,6 +365,7 @@ pub fn Toggle(
     disabled: Option<bool>,
     description: Option<String>,
     class: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let mut rendered_class = "stitch-toggle".to_string();
     if let Some(extra) = class {
@@ -374,15 +375,17 @@ pub fn Toggle(
         }
     }
     let has_description = description.is_some();
-    let component_id = if has_description {
-        "toggle-with-description"
-    } else if checked {
-        "toggle-standard-on"
-    } else {
-        "toggle-standard"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_description {
+            "toggle-with-description".to_string()
+        } else if checked {
+            "toggle-standard-on".to_string()
+        } else {
+            "toggle-standard".to_string()
+        }
+    });
     rsx! {
-        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
+        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": resolved_component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
             input { r#type: "checkbox", id, checked, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "toggle-text", span { class: "toggle-label", "{label}" } if let Some(description) = description { span { class: "toggle-description kpi-note", "{description}" } } }
         }

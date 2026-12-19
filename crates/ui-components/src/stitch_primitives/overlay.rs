@@ -247,6 +247,7 @@ pub fn Modal(
     actions: Option<Element>,
     close_label: Option<String>,
     size: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let close_label = close_label.unwrap_or_else(|| "关闭".to_string());
     let size = match size.as_deref() {
@@ -259,10 +260,11 @@ pub fn Modal(
         "lg" => "720px",
         _ => "520px",
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| format!("modal-{size}"));
     rsx! {
         div {
             class: "stitch-modal-wrap",
-            "data-component-id": format!("modal-{size}"),
+            "data-component-id": resolved_component_id,
             "data-component-type": "modal",
             "data-component-variant": size,
             onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
