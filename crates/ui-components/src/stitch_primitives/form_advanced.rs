@@ -19,6 +19,7 @@ pub fn DatePicker(
     error: Option<String>,
     description: Option<String>,
     class: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let mut rendered_class = "field stitch-date-picker".to_string();
@@ -44,11 +45,20 @@ pub fn DatePicker(
     } else {
         None
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_error {
+            "date-picker-error".to_string()
+        } else if disabled.unwrap_or(false) {
+            "date-picker-disabled".to_string()
+        } else {
+            "date-picker-default".to_string()
+        }
+    });
     rsx! {
         label {
             class: rendered_class,
             r#for: id.as_deref(),
-            "data-component-id": if has_error { "date-picker-error" } else if disabled.unwrap_or(false) { "date-picker-disabled" } else { "date-picker-default" },
+            "data-component-id": resolved_component_id,
             "data-component-type": "date-picker",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "default" },
             span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
@@ -172,6 +182,7 @@ pub fn DateRangePicker(
     onend: EventHandler<String>,
     label_start: Option<String>,
     label_end: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let label_start = label_start.unwrap_or_else(|| "开始日期".to_string());
     let label_end = label_end.unwrap_or_else(|| "结束日期".to_string());
@@ -185,8 +196,10 @@ pub fn DateRangePicker(
     } else {
         Some(start.as_str())
     };
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "date-range-picker-default".to_string());
     rsx! {
-        div { class: "stitch-date-range-picker", "data-component-id": "date-range-picker-default", "data-component-type": "date-range-picker", "data-component-variant": "default",
+        div { class: "stitch-date-range-picker", "data-component-id": resolved_component_id, "data-component-type": "date-range-picker", "data-component-variant": "default",
             label { class: "field", span { class: "field-label", "{label_start}" } input { class: "field-input", r#type: "date", value: "{start}", max: start_max, oninput: move |evt| onstart.call(evt.value()) } }
             label { class: "field", span { class: "field-label", "{label_end}" } input { class: "field-input", r#type: "date", value: "{end}", min: end_min, oninput: move |evt| onend.call(evt.value()) } }
         }
@@ -288,8 +301,14 @@ pub fn EnvEditor(
 
 /// ColorPicker 组件。
 #[component]
-pub fn ColorPicker(label: String, value: String, onchange: EventHandler<String>) -> Element {
-    rsx! { label { class: "field stitch-color-picker", "data-component-id": "color-picker-default", "data-component-type": "color-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "color-picker-input", r#type: "color", value: "{value}", oninput: move |evt| onchange.call(evt.value()) } } }
+pub fn ColorPicker(
+    label: String,
+    value: String,
+    onchange: EventHandler<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "color-picker-default".to_string());
+    rsx! { label { class: "field stitch-color-picker", "data-component-id": resolved_component_id, "data-component-type": "color-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "color-picker-input", r#type: "color", value: "{value}", oninput: move |evt| onchange.call(evt.value()) } } }
 }
 
 /// RichTextEditor 组件。
@@ -349,6 +368,7 @@ pub fn FileUpload(
     prompt: Option<String>,
     hint: Option<String>,
     icon: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let rendered_variant = variant.unwrap_or_else(|| "default".to_string());
@@ -379,15 +399,17 @@ pub fn FileUpload(
     } else {
         None
     };
-    let component_id = if has_error {
-        "file-upload-error"
-    } else if disabled.unwrap_or(false) {
-        "file-upload-disabled"
-    } else if is_dropzone {
-        "file-upload-dropzone"
-    } else {
-        "file-upload-default"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_error {
+            "file-upload-error".to_string()
+        } else if disabled.unwrap_or(false) {
+            "file-upload-disabled".to_string()
+        } else if is_dropzone {
+            "file-upload-dropzone".to_string()
+        } else {
+            "file-upload-default".to_string()
+        }
+    });
     let component_variant = if has_error {
         "error".to_string()
     } else if disabled.unwrap_or(false) {
@@ -402,7 +424,7 @@ pub fn FileUpload(
         label {
             class: rendered_class,
             r#for: id.as_deref(),
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "file-upload",
             "data-component-variant": component_variant,
             span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }

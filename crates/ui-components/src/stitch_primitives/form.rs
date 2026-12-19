@@ -409,6 +409,7 @@ pub fn Slider(
     class: Option<String>,
     show_value: Option<bool>,
     ticks: Option<Vec<String>>,
+    component_id: Option<String>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let mut rendered_class = "field stitch-slider".to_string();
@@ -424,15 +425,17 @@ pub fn Slider(
             rendered_class.push_str(&extra);
         }
     }
-    let component_id = if has_error {
-        "slider-error"
-    } else if disabled.unwrap_or(false) {
-        "slider-disabled"
-    } else if ticks.as_ref().is_some_and(|ticks| !ticks.is_empty()) {
-        "slider-discrete"
-    } else {
-        "slider-continuous"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_error {
+            "slider-error".to_string()
+        } else if disabled.unwrap_or(false) {
+            "slider-disabled".to_string()
+        } else if ticks.as_ref().is_some_and(|ticks| !ticks.is_empty()) {
+            "slider-discrete".to_string()
+        } else {
+            "slider-continuous".to_string()
+        }
+    });
     let error_id = id.as_ref().map(|id| format!("{id}-error"));
     let description_id = id.as_ref().map(|id| format!("{id}-description"));
     let list_id = id.as_ref().map(|id| format!("{id}-ticks"));
@@ -450,7 +453,7 @@ pub fn Slider(
         label {
             class: rendered_class,
             r#for: id.as_deref(),
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "slider",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else if has_ticks { "discrete" } else { "continuous" },
             div { class: "slider-header",
@@ -503,15 +506,18 @@ pub fn Textarea(
     class: Option<String>,
     max_length: Option<usize>,
     show_counter: Option<bool>,
+    component_id: Option<String>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
-    let component_id = if has_error {
-        "textarea-error"
-    } else if disabled.unwrap_or(false) {
-        "textarea-disabled"
-    } else {
-        "textarea-default"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_error {
+            "textarea-error".to_string()
+        } else if disabled.unwrap_or(false) {
+            "textarea-disabled".to_string()
+        } else {
+            "textarea-default".to_string()
+        }
+    });
     let rendered_variant = if has_error {
         "error"
     } else if disabled.unwrap_or(false) {
@@ -563,7 +569,7 @@ pub fn Textarea(
         label {
             class: rendered_class,
             r#for: id.as_deref(),
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "textarea",
             "data-component-variant": rendered_variant,
             div { class: "textarea-header",
@@ -744,6 +750,7 @@ pub fn OtpInput(
     length: Option<usize>,
     disabled: Option<bool>,
     onchange: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let length = length.unwrap_or(6).clamp(1, 12);
     let disabled = disabled.unwrap_or(false);
@@ -757,8 +764,9 @@ pub fn OtpInput(
                 .unwrap_or_default()
         })
         .collect::<Vec<_>>();
+    let resolved_component_id = component_id.unwrap_or_else(|| "otp-input-default".to_string());
     rsx! {
-        div { class: "stitch-otp-input", "data-component-id": "otp-input-default", "data-component-type": "otp-input", "data-component-variant": "default",
+        div { class: "stitch-otp-input", "data-component-id": resolved_component_id, "data-component-type": "otp-input", "data-component-variant": "default",
             {slots.iter().enumerate().map(|(index, slot_value)| {
                 let current = shared_str(&value);
                 let slot_value = shared_str(slot_value);
@@ -803,7 +811,11 @@ pub(crate) fn replace_otp_character(current: &str, index: usize, incoming: &str)
 /// `value` 为待评估密码；`min_length` 为最少字符数（按 Unicode 字符计，默认 8）。
 /// 评分与 checklist 只作提示，不负责实际密码校验。
 #[component]
-pub fn PasswordStrength(value: String, min_length: Option<usize>) -> Element {
+pub fn PasswordStrength(
+    value: String,
+    min_length: Option<usize>,
+    component_id: Option<String>,
+) -> Element {
     let min_length = min_length.unwrap_or(8).max(1);
     let score = password_strength_score(&value, min_length);
     let level = match score {
@@ -821,8 +833,10 @@ pub fn PasswordStrength(value: String, min_length: Option<usize>) -> Element {
         _ => "强",
     };
     let percent = score * 25;
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "password-strength-default".to_string());
     rsx! {
-        div { class: format!("stitch-password-strength password-strength-{level}"), "data-component-id": "password-strength-default", "data-component-type": "password-strength", "data-component-variant": level,
+        div { class: format!("stitch-password-strength password-strength-{level}"), "data-component-id": resolved_component_id, "data-component-type": "password-strength", "data-component-variant": level,
             div { class: "flex items-center justify-between", span { class: "kpi-note", "密码强度" } span { class: "font-label", "{label}" } }
             div { class: "stitch-password-strength-meter", role: "meter", aria_valuenow: score.to_string(), aria_valuemin: "0", aria_valuemax: "4", aria_label: "密码强度",
                 div { class: "stitch-password-strength-fill", style: format!("width: {percent}%;") }
@@ -984,12 +998,17 @@ pub fn Avatar(label: String, initials: Option<String>) -> Element {
 
 /// AvatarGroup 组件。
 #[component]
-pub fn AvatarGroup(names: Vec<String>, max: Option<usize>) -> Element {
+pub fn AvatarGroup(
+    names: Vec<String>,
+    max: Option<usize>,
+    component_id: Option<String>,
+) -> Element {
     let max = max.unwrap_or(4).max(1);
     let shown = names.iter().take(max).collect::<Vec<_>>();
     let extra = names.len().saturating_sub(shown.len());
+    let resolved_component_id = component_id.unwrap_or_else(|| "avatar-group-default".to_string());
     rsx! {
-        div { class: "stitch-avatar-group", role: "group", aria_label: "参与者", "data-component-id": "avatar-group-default", "data-component-type": "avatar-group", "data-component-variant": "default",
+        div { class: "stitch-avatar-group", role: "group", aria_label: "参与者", "data-component-id": resolved_component_id, "data-component-type": "avatar-group", "data-component-variant": "default",
             {shown.iter().map(|name| {
                 let name = shared_str(name);
                 rsx! { Avatar { label: name.to_string() } }
@@ -1001,11 +1020,17 @@ pub fn AvatarGroup(names: Vec<String>, max: Option<usize>) -> Element {
 
 /// Kbd 组件。
 #[component]
-pub fn Kbd(keys: Vec<String>, separator: Option<String>, aria_label: Option<String>) -> Element {
+pub fn Kbd(
+    keys: Vec<String>,
+    separator: Option<String>,
+    aria_label: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let separator = separator.unwrap_or_else(|| "+".to_string());
     let aria_label = aria_label.unwrap_or_else(|| keys.join(&separator));
+    let resolved_component_id = component_id.unwrap_or_else(|| "kbd-combo".to_string());
     rsx! {
-        kbd { class: "stitch-kbd", aria_label, "data-component-id": "kbd-combo", "data-component-type": "kbd", "data-component-variant": "default",
+        kbd { class: "stitch-kbd", aria_label, "data-component-id": resolved_component_id, "data-component-type": "kbd", "data-component-variant": "default",
             {keys.iter().enumerate().map(|(index, key)| rsx! {
                 span { key: "{index}",
                     if index > 0 { span { class: "kbd-separator", aria_hidden: "true", "{separator}" } }
