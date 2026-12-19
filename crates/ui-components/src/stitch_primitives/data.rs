@@ -126,9 +126,14 @@ pub fn Table(
 
 /// Descriptions 组件。
 #[component]
-pub fn Descriptions(items: Vec<(String, String)>, title: Option<String>) -> Element {
+pub fn Descriptions(
+    items: Vec<(String, String)>,
+    title: Option<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "descriptions-default".to_string());
     rsx! {
-        section { class: "stitch-descriptions", "data-component-id": "descriptions-default", "data-component-type": "descriptions", "data-component-variant": "default",
+        section { class: "stitch-descriptions", "data-component-id": resolved_component_id, "data-component-type": "descriptions", "data-component-variant": "default",
             if let Some(title) = title { h3 { class: "m-0 font-headline text-title-md", "{title}" } }
             dl { class: "descriptions-grid",
                 {items.iter().map(|(key, value)| rsx! { div { class: "description-item", dt { "{key}" } dd { "{value}" } } })}
@@ -139,9 +144,14 @@ pub fn Descriptions(items: Vec<(String, String)>, title: Option<String>) -> Elem
 
 /// KeyValue 组件。
 #[component]
-pub fn KeyValue(items: Vec<(String, String)>, title: Option<String>) -> Element {
+pub fn KeyValue(
+    items: Vec<(String, String)>,
+    title: Option<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "key-value-default".to_string());
     rsx! {
-        section { class: "stitch-key-value", "data-component-id": "key-value-default", "data-component-type": "key-value", "data-component-variant": "default",
+        section { class: "stitch-key-value", "data-component-id": resolved_component_id, "data-component-type": "key-value", "data-component-variant": "default",
             if let Some(title) = title { h3 { class: "m-0 font-headline text-title-md", "{title}" } }
             div { class: "key-value-list",
                 {items.iter().map(|(key, value)| rsx! { div { class: "key-value-row", span { class: "key-value-key", "{key}" } span { class: "key-value-value", "{value}" } } })}
@@ -388,10 +398,12 @@ pub fn TreeView(
     active: Option<String>,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let active = active.unwrap_or_default();
     let aria_label = aria_label.unwrap_or_else(|| "树视图".to_string());
-    rsx! { nav { class: "stitch-tree-view", aria_label, "data-component-id": "tree-view-default", "data-component-type": "tree-view", "data-component-variant": "default", ul { class: "tree-root", {items.iter().map(|node| render_tree_node(node, &active, onchange))} } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "tree-view-default".to_string());
+    rsx! { nav { class: "stitch-tree-view", aria_label, "data-component-id": resolved_component_id, "data-component-type": "tree-view", "data-component-variant": "default", ul { class: "tree-root", {items.iter().map(|node| render_tree_node(node, &active, onchange))} } } }
 }
 
 pub(crate) fn render_tree_node(
@@ -408,9 +420,14 @@ pub(crate) fn render_tree_node(
 
 /// Kanban 组件。
 #[component]
-pub fn Kanban(columns: Vec<(String, Vec<String>)>, title: Option<String>) -> Element {
+pub fn Kanban(
+    columns: Vec<(String, Vec<String>)>,
+    title: Option<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "kanban-default".to_string());
     rsx! {
-        section { class: "stitch-kanban", aria_label: title.as_deref().unwrap_or("Kanban"), "data-component-id": "kanban-default", "data-component-type": "kanban", "data-component-variant": "default",
+        section { class: "stitch-kanban", aria_label: title.as_deref().unwrap_or("Kanban"), "data-component-id": resolved_component_id, "data-component-type": "kanban", "data-component-variant": "default",
             if let Some(title) = title.as_ref() { h3 { class: "m-0", "{title}" } }
             div { class: "kanban-board",
                 {columns.iter().map(|(column_title, items)| rsx! { section { class: "kanban-column", h4 { class: "m-0", "{column_title}" } if items.is_empty() { p { class: "kpi-note", "暂无卡片" } } else { div { class: "kanban-cards", {items.iter().map(|item| rsx! { article { class: "kanban-card", "{item}" } })} } } } })}
@@ -421,10 +438,15 @@ pub fn Kanban(columns: Vec<(String, Vec<String>)>, title: Option<String>) -> Ele
 
 /// Masonry 组件。
 #[component]
-pub fn Masonry(items: Vec<String>, columns: Option<usize>) -> Element {
+pub fn Masonry(
+    items: Vec<String>,
+    columns: Option<usize>,
+    component_id: Option<String>,
+) -> Element {
     let columns = columns.unwrap_or(3).clamp(1, 6);
     let style = format!("column-count: {columns};");
-    rsx! { div { class: "stitch-masonry", style, "data-component-id": "masonry-default", "data-component-type": "masonry", "data-component-variant": "default", {items.iter().map(|item| rsx! { article { class: "masonry-item", "{item}" } })} } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "masonry-default".to_string());
+    rsx! { div { class: "stitch-masonry", style, "data-component-id": resolved_component_id, "data-component-type": "masonry", "data-component-variant": "default", {items.iter().map(|item| rsx! { article { class: "masonry-item", "{item}" } })} } }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -438,9 +460,15 @@ pub enum MarkdownBlock {
 
 /// MarkdownPreview 组件。
 #[component]
-pub fn MarkdownPreview(value: String, title: Option<String>) -> Element {
+pub fn MarkdownPreview(
+    value: String,
+    title: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let blocks = markdown_blocks(&value);
-    rsx! { article { class: "stitch-markdown-preview", aria_label: title.as_deref().unwrap_or("Markdown Preview"), "data-component-id": "markdown-preview-default", "data-component-type": "markdown-preview", "data-component-variant": "default",
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "markdown-preview-default".to_string());
+    rsx! { article { class: "stitch-markdown-preview", aria_label: title.as_deref().unwrap_or("Markdown Preview"), "data-component-id": resolved_component_id, "data-component-type": "markdown-preview", "data-component-variant": "default",
         if let Some(title) = title.as_ref() { h3 { class: "m-0", "{title}" } }
         {blocks.iter().map(|block| match block {
             MarkdownBlock::Heading(level, text) => rsx! { h4 { class: format!("markdown-heading-{level}"), "{text}" } },
@@ -495,21 +523,33 @@ pub(crate) fn markdown_blocks(value: &str) -> Vec<MarkdownBlock> {
 
 /// JsonViewer 组件。
 #[component]
-pub fn JsonViewer(value: String, title: Option<String>, max_height: Option<String>) -> Element {
+pub fn JsonViewer(
+    value: String,
+    title: Option<String>,
+    max_height: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let title = title.unwrap_or_else(|| "JSON".to_string());
     let style = max_height
         .map(|height| format!("max-height: {height}; overflow:auto;"))
         .unwrap_or_default();
-    rsx! { section { class: "stitch-json-viewer", aria_label: title, "data-component-id": "json-viewer-default", "data-component-type": "json-viewer", "data-component-variant": "default", header { class: "kpi-head", span { class: "mono", "{title}" } span { class: "badge", "json" } } pre { class: "code-block json-viewer-pre", style, code { "{value}" } } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "json-viewer-default".to_string());
+    rsx! { section { class: "stitch-json-viewer", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "json-viewer", "data-component-variant": "default", header { class: "kpi-head", span { class: "mono", "{title}" } span { class: "badge", "json" } } pre { class: "code-block json-viewer-pre", style, code { "{value}" } } } }
 }
 
 /// DiffViewer 组件。
 #[component]
-pub fn DiffViewer(old: String, new: String, filename: Option<String>) -> Element {
+pub fn DiffViewer(
+    old: String,
+    new: String,
+    filename: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let filename = filename.unwrap_or_else(|| "diff".to_string());
     let diff = unified_diff_lines(&old, &new);
+    let resolved_component_id = component_id.unwrap_or_else(|| "diff-viewer-default".to_string());
     rsx! {
-        section { class: "stitch-diff-viewer", aria_label: format!("{filename} diff"), "data-component-id": "diff-viewer-default", "data-component-type": "diff-viewer", "data-component-variant": "default",
+        section { class: "stitch-diff-viewer", aria_label: format!("{filename} diff"), "data-component-id": resolved_component_id, "data-component-type": "diff-viewer", "data-component-variant": "default",
             header { class: "diff-head", span { class: "mono", "{filename}" } span { class: "badge", "diff" } }
             pre { class: "diff-body",
                 {diff.iter().map(|(kind, line)| {
@@ -551,10 +591,15 @@ pub(crate) fn unified_diff_lines(old: &str, new: &str) -> Vec<(String, String)> 
 
 /// Terminal 组件。
 #[component]
-pub fn Terminal(lines: Vec<String>, title: Option<String>) -> Element {
+pub fn Terminal(
+    lines: Vec<String>,
+    title: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let title = title.unwrap_or_else(|| "terminal".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "terminal-default".to_string());
     rsx! {
-        section { class: "stitch-terminal", aria_label: title, "data-component-id": "terminal-default", "data-component-type": "terminal", "data-component-variant": "default",
+        section { class: "stitch-terminal", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "terminal", "data-component-variant": "default",
             header { class: "terminal-head", span { class: "mono", "{title}" } span { class: "badge", "shell" } }
             pre { class: "terminal terminal-lines", style: "white-space: pre-wrap; overflow-wrap: anywhere;", "{lines.join(\"\\n\")}" }
         }
@@ -563,10 +608,15 @@ pub fn Terminal(lines: Vec<String>, title: Option<String>) -> Element {
 
 /// LogStream 组件。
 #[component]
-pub fn LogStream(lines: Vec<String>, title: Option<String>) -> Element {
+pub fn LogStream(
+    lines: Vec<String>,
+    title: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let title = title.unwrap_or_else(|| "日志".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "log-stream-default".to_string());
     rsx! {
-        section { class: "stitch-log-stream", aria_label: title, "data-component-id": "log-stream-default", "data-component-type": "log-stream", "data-component-variant": "default",
+        section { class: "stitch-log-stream", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "log-stream", "data-component-variant": "default",
             header { class: "kpi-head", h3 { class: "m-0", "{title}" } span { class: "badge", "{lines.len()} lines" } }
             div { class: "log-stream-body", role: "log", aria_live: "polite",
                 if lines.is_empty() {
@@ -583,7 +633,12 @@ pub fn LogStream(lines: Vec<String>, title: Option<String>) -> Element {
 
 /// ChatBubble 组件。
 #[component]
-pub fn ChatBubble(message: String, role: Option<String>, author: Option<String>) -> Element {
+pub fn ChatBubble(
+    message: String,
+    role: Option<String>,
+    author: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let role = role.unwrap_or_else(|| "assistant".to_string());
     let user = role == "user";
     let class = if user {
@@ -591,13 +646,15 @@ pub fn ChatBubble(message: String, role: Option<String>, author: Option<String>)
     } else {
         "stitch-chat-bubble assistant"
     };
-    let component_id = if user {
-        "chat-bubble-user"
-    } else {
-        "chat-bubble-assistant"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if user {
+            "chat-bubble-user".to_string()
+        } else {
+            "chat-bubble-assistant".to_string()
+        }
+    });
     rsx! {
-        article { class, "data-component-id": component_id, "data-component-type": "chat-bubble", "data-component-variant": if user { "user" } else { "assistant" },
+        article { class, "data-component-id": resolved_component_id, "data-component-type": "chat-bubble", "data-component-variant": if user { "user" } else { "assistant" },
             if let Some(author) = author { span { class: "kpi-note", "{author}" } }
             p { class: "chat-bubble-message", "{message}" }
         }
@@ -606,7 +663,12 @@ pub fn ChatBubble(message: String, role: Option<String>, author: Option<String>)
 
 /// SyncStatus 组件。
 #[component]
-pub fn SyncStatus(label: String, status: Option<String>, detail: Option<String>) -> Element {
+pub fn SyncStatus(
+    label: String,
+    status: Option<String>,
+    detail: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let status = status.unwrap_or_else(|| "synced".to_string());
     let icon = match status.as_str() {
         "syncing" => "sync",
@@ -614,8 +676,9 @@ pub fn SyncStatus(label: String, status: Option<String>, detail: Option<String>)
         "error" => "error",
         _ => "check_circle",
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| format!("sync-status-{status}"));
     rsx! {
-        div { class: format!("stitch-sync-status sync-{status}"), role: "status", "data-component-id": format!("sync-status-{status}"), "data-component-type": "sync-status", "data-component-variant": status.as_str(),
+        div { class: format!("stitch-sync-status sync-{status}"), role: "status", "data-component-id": resolved_component_id, "data-component-type": "sync-status", "data-component-variant": status.as_str(),
             {Icon(icon, "material-symbols-outlined")}
             div { span { class: "field-label", "{label}" } if let Some(detail) = detail { p { class: "kpi-note m-0", "{detail}" } } }
         }
@@ -624,9 +687,15 @@ pub fn SyncStatus(label: String, status: Option<String>, detail: Option<String>)
 
 /// ReleaseNotes 组件。
 #[component]
-pub fn ReleaseNotes(version: String, title: String, items: Vec<String>) -> Element {
+pub fn ReleaseNotes(
+    version: String,
+    title: String,
+    items: Vec<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "release-notes-default".to_string());
     rsx! {
-        article { class: "stitch-release-notes", "data-component-id": "release-notes-default", "data-component-type": "release-notes", "data-component-variant": "default",
+        article { class: "stitch-release-notes", "data-component-id": resolved_component_id, "data-component-type": "release-notes", "data-component-variant": "default",
             header { span { class: "badge", "{version}" } h3 { class: "m-0 font-headline text-title-md", "{title}" } }
             ul { class: "release-notes-list", {items.iter().map(|item| rsx! { li { "{item}" } })} }
         }
@@ -635,7 +704,12 @@ pub fn ReleaseNotes(version: String, title: String, items: Vec<String>) -> Eleme
 
 /// MetricRing 组件。
 #[component]
-pub fn MetricRing(value: u32, max: Option<u32>, label: String) -> Element {
+pub fn MetricRing(
+    value: u32,
+    max: Option<u32>,
+    label: String,
+    component_id: Option<String>,
+) -> Element {
     let max = max.unwrap_or(100).max(1);
     let value = value.clamp(0, max);
     let percent = metric_ring_percent(value, max);
@@ -644,8 +718,9 @@ pub fn MetricRing(value: u32, max: Option<u32>, label: String) -> Element {
     let dash_offset = circumference * (1.0 - percent / 100.0);
     let dash_array = circumference.to_string();
     let dash_offset = dash_offset.to_string();
+    let resolved_component_id = component_id.unwrap_or_else(|| "metric-ring-default".to_string());
     rsx! {
-        div { class: "stitch-metric-ring", "data-component-id": "metric-ring-default", "data-component-type": "metric-ring", "data-component-variant": "default",
+        div { class: "stitch-metric-ring", "data-component-id": resolved_component_id, "data-component-type": "metric-ring", "data-component-variant": "default",
             svg { view_box: "0 0 72 72", width: "72", height: "72", role: "img", "aria-label": format!("{label} {percent:.0}%"),
                 circle { cx: "36", cy: "36", r: "28", fill: "none", stroke: "var(--outline-variant)", stroke_width: "8" }
                 circle { cx: "36", cy: "36", r: "28", fill: "none", stroke: "var(--primary)", stroke_width: "8", stroke_linecap: "round", stroke_dasharray: dash_array, stroke_dashoffset: dash_offset, transform: "rotate(-90 36 36)" }
@@ -775,10 +850,13 @@ pub fn SegmentedControl(
     active: String,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "选项".to_string());
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "segmented-control-default".to_string());
     rsx! {
-        div { class: "stitch-segmented-control", role: "radiogroup", aria_label, "data-component-id": "segmented-control-default", "data-component-type": "segmented-control", "data-component-variant": "default",
+        div { class: "stitch-segmented-control", role: "radiogroup", aria_label, "data-component-id": resolved_component_id, "data-component-type": "segmented-control", "data-component-variant": "default",
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 let selected = active == *item;
