@@ -71,6 +71,7 @@ pub fn Accordion(
     disabled: Option<bool>,
     description: Option<String>,
     variant: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let mut rendered_class = "stitch-accordion".to_string();
     if let Some(extra) = class {
@@ -83,11 +84,18 @@ pub fn Accordion(
     let trigger_id = format!("{base_id}-trigger");
     let body_id = format!("{base_id}-body");
     let rendered_variant = variant.unwrap_or_else(|| "single".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if rendered_variant == "group" {
+            "accordion-group".to_string()
+        } else {
+            "accordion-single".to_string()
+        }
+    });
     rsx! {
         section {
             class: rendered_class,
             id,
-            "data-component-id": if rendered_variant == "group" { "accordion-group" } else { "accordion-single" },
+            "data-component-id": resolved_component_id,
             "data-component-type": "accordion",
             "data-component-variant": rendered_variant,
             button {
@@ -124,6 +132,7 @@ pub fn Tabs(
     variant: Option<String>,
     icons: Option<Vec<String>>,
     panels: Option<Vec<String>>,
+    component_id: Option<String>,
 ) -> Element {
     let item_count = items.len();
     let mut rendered_class = "stitch-tabs".to_string();
@@ -136,11 +145,13 @@ pub fn Tabs(
     let base_id = id.as_deref().unwrap_or("stitch-tabs");
     let accessible_label = aria_label.unwrap_or_else(|| "标签页".to_string());
     let rendered_variant = variant.unwrap_or_else(|| "horizontal".to_string());
-    let component_id = if rendered_variant == "with-icon" {
-        "tabs-with-icon"
-    } else {
-        "tabs-horizontal"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if rendered_variant == "with-icon" {
+            "tabs-with-icon".to_string()
+        } else {
+            "tabs-horizontal".to_string()
+        }
+    });
     let is_disabled = disabled.unwrap_or(false);
     let icons = icons.unwrap_or_default();
     let panels = panels.unwrap_or_default();
@@ -192,7 +203,7 @@ pub fn Tabs(
     let active_panel = panels.get(active_index).cloned().unwrap_or_default();
     if has_panels {
         rsx! {
-            div { class: rendered_class, id, "data-component-id": component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant,
+            div { class: rendered_class, id, "data-component-id": resolved_component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant,
                 div { class: "stitch-tablist", role: "tablist", aria_label: accessible_label, {tab_buttons} }
                 div { class: "stitch-tab-panel", role: "tabpanel", id: active_panel_id, aria_labelledby: active_button_id, tabindex: "0",
                     p { class: "field-description kpi-note", "{active_panel}" }
@@ -201,7 +212,7 @@ pub fn Tabs(
         }
     } else {
         rsx! {
-            div { class: rendered_class, id, role: "tablist", aria_label: accessible_label, "data-component-id": component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant, {tab_buttons} }
+            div { class: rendered_class, id, role: "tablist", aria_label: accessible_label, "data-component-id": resolved_component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant, {tab_buttons} }
         }
     }
 }
@@ -228,9 +239,11 @@ pub fn Drawer(
     children: Element,
     open: bool,
     ontoggle: EventHandler<bool>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "drawer".to_string());
     rsx! {
-        div { class: "stitch-drawer", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
+        div { class: "stitch-drawer", "data-component-id": resolved_component_id, "data-component-type": "drawer", "data-component-variant": "standard", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
             button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
             if open { aside { class: "stitch-drawer-panel", role: "dialog", aria_label: title, {children} } }
         }
