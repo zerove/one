@@ -680,6 +680,7 @@ pub fn Combobox(
     onchange: EventHandler<String>,
     ontoggle: EventHandler<bool>,
     oninput: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let query = value.to_lowercase();
     let visible_options = options
@@ -688,13 +689,15 @@ pub fn Combobox(
         .cloned()
         .collect::<Vec<_>>();
     let placeholder = placeholder.unwrap_or_else(|| "输入或选择…".to_string());
-    let component_id = if value.is_empty() {
-        "combobox-default"
-    } else {
-        "combobox-dark"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if value.is_empty() {
+            "combobox-default".to_string()
+        } else {
+            "combobox-dark".to_string()
+        }
+    });
     rsx! {
-        div { class: "stitch-combobox", "data-component-id": component_id, "data-component-type": "combobox", "data-component-variant": if value.is_empty() { "default" } else { "filled" },
+        div { class: "stitch-combobox", "data-component-id": resolved_component_id, "data-component-type": "combobox", "data-component-variant": if value.is_empty() { "default" } else { "filled" },
             input {
                 r#type: "text",
                 class: "field-input",
@@ -870,13 +873,15 @@ pub fn TagInput(
     oninput: EventHandler<String>,
     onadd: EventHandler<String>,
     onremove: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let placeholder = placeholder.unwrap_or_else(|| "输入标签按回车...".to_string());
     let can_add = !value.trim().is_empty();
     let keydown_value = shared_str(&value);
     let click_value = keydown_value.clone();
+    let resolved_component_id = component_id.unwrap_or_else(|| "tag-input-default".to_string());
     rsx! {
-        div { class: "stitch-tag-input", "data-component-id": "tag-input-default", "data-component-type": "tag-input", "data-component-variant": "default",
+        div { class: "stitch-tag-input", "data-component-id": resolved_component_id, "data-component-type": "tag-input", "data-component-variant": "default",
             div { class: "tag-list", id: "stitch-tags",
                 {tags.iter().map(|item| {
                     let tag = shared_str(item);
