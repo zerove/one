@@ -151,10 +151,12 @@ pub fn Sidebar(
     active: String,
     title: Option<String>,
     onchange: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let title = title.unwrap_or_else(|| "导航".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "sidebar-default".to_string());
     rsx! {
-        aside { class: "stitch-sidebar", aria_label: title, "data-component-id": "sidebar-default", "data-component-type": "sidebar", "data-component-variant": "default",
+        aside { class: "stitch-sidebar", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "sidebar", "data-component-variant": "default",
             h3 { class: "m-0 font-headline text-title-md", "{title}" }
             ul { class: "sidebar-menu",
                 {items.iter().map(|item| {
@@ -186,9 +188,11 @@ pub fn Navbar(
     active: String,
     onchange: EventHandler<String>,
     actions: Option<Element>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "navbar-default".to_string());
     rsx! {
-        nav { class: "stitch-navbar", aria_label: "主导航", "data-component-id": "navbar-default", "data-component-type": "navbar", "data-component-variant": "default",
+        nav { class: "stitch-navbar", aria_label: "主导航", "data-component-id": resolved_component_id, "data-component-type": "navbar", "data-component-variant": "default",
             BrandMark { brand, children: rsx! {} }
             div { class: "navbar-items",
                 {items.iter().map(|item| {
@@ -529,10 +533,12 @@ pub fn CodeBlock(
     language: String,
     filename: String,
     oncopy: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let code_to_copy = shared_str(&code);
+    let resolved_component_id = component_id.unwrap_or_else(|| "code-block".to_string());
     rsx! {
-        section { class: "stitch-code-block code-block-shell",
+        section { class: "stitch-code-block code-block-shell", "data-component-id": resolved_component_id, "data-component-type": "code-block", "data-component-variant": "default",
             header { class: "stitch-code-head",
                 span { class: "mono", "{filename}" }
                 span { class: "badge", "{language}" }
