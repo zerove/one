@@ -8,6 +8,10 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
 
     // daisyUI 基础组件类。
     assert!(css.contains(".btn"), "应包含 daisyUI .btn");
+    assert!(
+        css.contains(".btn-danger"),
+        "应包含共享 Button danger 语义类"
+    );
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(

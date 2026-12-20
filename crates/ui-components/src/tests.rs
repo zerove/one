@@ -65,8 +65,11 @@ fn button_variant_class_maps_to_cross_platform_classes() {
     assert_eq!(button_variant_class("primary", false), "btn-primary");
     assert_eq!(button_variant_class("secondary", false), "btn-outline");
     assert_eq!(button_variant_class("ghost", false), "btn-ghost");
-    assert_eq!(button_variant_class("danger", false), "btn-primary");
+    assert_eq!(button_variant_class("danger", false), "btn-danger");
     assert_eq!(button_variant_class("icon", false), "btn-outline btn-icon");
     assert_eq!(button_variant_class("with-icon", false), "btn-primary");
     assert_eq!(button_variant_class("unknown", false), "btn-primary");
+    // disabled/loading 保留 variant 类，弱化交由 :disabled 规则。
+    assert_eq!(button_variant_class("danger", true), "btn-danger");
+    assert_eq!(button_variant_class("ghost", true), "btn-ghost");
 }

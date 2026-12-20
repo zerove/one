@@ -212,11 +212,19 @@ pub fn Field(
     autocomplete: Option<String>,
 ) -> Element {
     let input_type = input_type.unwrap_or_else(|| "text".to_string());
+    let input_id = use_hook(|| {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+        format!(
+            "field-auto-{}",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    });
     rsx! {
-        label { class: "field",
+        label { class: "field", r#for: input_id.as_str(),
             span { class: "field-label", "{label}" }
             input {
                 class: "field-input",
+                id: input_id.as_str(),
                 r#type: "{input_type}",
                 value: "{value}",
                 placeholder: "{placeholder}",

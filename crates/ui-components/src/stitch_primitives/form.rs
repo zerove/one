@@ -4,6 +4,16 @@ use super::data::Badge;
 use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static NEXT_FIELD_ID: AtomicUsize = AtomicUsize::new(1);
+
+fn next_field_id(prefix: &str) -> String {
+    format!(
+        "{prefix}-auto-{}",
+        NEXT_FIELD_ID.fetch_add(1, Ordering::Relaxed)
+    )
+}
 
 /// 基础按钮。
 ///
@@ -104,16 +114,17 @@ pub fn Button(
     }
 }
 
-/// 跨端按钮契约：输出 app-shell BASE_CSS 定义的 `btn-*` 类（原生端与 web 同效），
-/// 不输出 Tailwind 生成类。variant 映射：primary/with-icon/danger → `btn-primary`，
-/// secondary → `btn-outline`，ghost → `btn-ghost`，icon → `btn-outline btn-icon`；
-/// disabled/loading 时保留对应 variant 类，弱化由 BASE_CSS 的 `:disabled` 规则承担。
+/// 跨端按钮契约：输出 `btn-*` 语义类（由共享 Tailwind 产物 / BASE_CSS 过渡层共同定义），
+/// 不输出 Tailwind 生成类。variant 映射：primary/with-icon → `btn-primary`，
+/// secondary → `btn-outline`，ghost → `btn-ghost`，danger → `btn-danger`，
+/// icon → `btn-outline btn-icon`；disabled/loading 时保留对应 variant 类，弱化由 `:disabled` 规则承担。
 pub(crate) fn button_variant_class(variant: &str, _disabled: bool) -> &'static str {
     match variant {
         "secondary" => "btn-outline",
         "ghost" => "btn-ghost",
+        "danger" => "btn-danger",
         "icon" => "btn-outline btn-icon",
-        "with-icon" | "danger" => "btn-primary",
+        "with-icon" => "btn-primary",
         _ => "btn-primary",
     }
 }
@@ -140,6 +151,8 @@ pub fn Input(
     description: Option<String>,
     component_id: Option<String>,
 ) -> Element {
+    let fallback_id = use_hook(|| next_field_id("input-field"));
+    let id = Some(id.unwrap_or(fallback_id));
     let disabled = disabled.unwrap_or(false);
     let readonly = readonly.unwrap_or(false);
     let required = required.unwrap_or(false);
@@ -208,6 +221,8 @@ pub fn Select(
     component_id: Option<String>,
     multiple: Option<bool>,
 ) -> Element {
+    let fallback_id = use_hook(|| next_field_id("select"));
+    let id = Some(id.unwrap_or(fallback_id));
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let readonly = readonly.unwrap_or(false);
     let multiple = multiple.unwrap_or(false);
@@ -349,7 +364,7 @@ pub fn Select(
                 }
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.as_deref(), role: "status", "{error}" }
+                p { class: "field-error", id: error_id.as_deref(), role: "alert", "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
                 p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
             }

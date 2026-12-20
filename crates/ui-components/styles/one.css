@@ -33,3 +33,38 @@
     --p: 0.44 0.13 158;
   }
 }
+
+@layer components {
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    border: none;
+    border-radius: 8px;
+    padding: 0 16px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    background: var(--error, #ba1a1a);
+    color: var(--on-error, #ffffff);
+  }
+
+  .btn-danger:hover:not(:disabled),
+  .btn-danger:focus-visible:not(:disabled) {
+    filter: brightness(0.96);
+  }
+
+  .btn-danger:focus-visible {
+    outline: 2px solid var(--error, #ba1a1a);
+    outline-offset: 2px;
+  }
+
+  .btn-danger:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}

@@ -16,24 +16,37 @@ mod primitive_tests {
 
     #[test]
     fn button_variants_map_to_cross_platform_btn_classes() {
-        // 跨端契约：共享 Button 输出 app-shell BASE_CSS 定义的 btn-* 类（三端同效），
-        // 不再输出 web-only 的 Tailwind 生成类。BASE_CSS 中必须存在对应选择器：
-        // .btn-primary / .btn-outline（app-shell lib.rs）与 .btn-icon（同文件新增）。
+        // 跨端契约：共享 Button 输出 `btn-*` 语义类（BASE_CSS 过渡层 + 共享 Tailwind 产物共同定义），
+        // 不输出 Tailwind 生成类。btn-danger 由共享 input @layer components 定义。
         assert_eq!(button_variant_class("primary", false), "btn-primary");
         assert_eq!(button_variant_class("secondary", false), "btn-outline");
+        assert_eq!(button_variant_class("ghost", false), "btn-ghost");
+        assert_eq!(button_variant_class("danger", false), "btn-danger");
         assert_eq!(button_variant_class("icon", false), "btn-outline btn-icon");
         assert_eq!(button_variant_class("with-icon", false), "btn-primary");
-        // disabled 保留对应 variant 类（弱化由 BASE_CSS :disabled 规则承担），不产出灰底组合类。
+        // disabled/loading 保留对应 variant 类（弱化由 :disabled 规则承担），不产出灰底组合类。
         assert_eq!(button_variant_class("primary", true), "btn-primary");
         assert_eq!(button_variant_class("secondary", true), "btn-outline");
+        assert_eq!(button_variant_class("ghost", true), "btn-ghost");
+        assert_eq!(button_variant_class("danger", true), "btn-danger");
         assert_eq!(button_variant_class("icon", true), "btn-outline btn-icon");
         assert_eq!(button_variant_class("with-icon", true), "btn-primary");
-        // 契约名锁定：输出类只能是 BASE_CSS 已定义的 btn-* 集合，不得出现 Tailwind 类或未定义占位类。
-        for variant in ["primary", "secondary", "icon", "with-icon"] {
+        // 契约名锁定：输出类只能是已定义的 btn-* 集合，不得出现 Tailwind 类或未定义占位类。
+        for variant in [
+            "primary",
+            "secondary",
+            "ghost",
+            "danger",
+            "icon",
+            "with-icon",
+        ] {
             for class in button_variant_class(variant, false).split_whitespace() {
                 assert!(
-                    matches!(class, "btn-primary" | "btn-outline" | "btn-icon"),
-                    "variant {variant} 输出未在 BASE_CSS 定义的类 {class}"
+                    matches!(
+                        class,
+                        "btn-primary" | "btn-outline" | "btn-ghost" | "btn-danger" | "btn-icon"
+                    ),
+                    "variant {variant} 输出未定义的类 {class}"
                 );
             }
         }
