@@ -21,9 +21,8 @@ e2e/playwright-report/
 e2e/test-results/
 e2e/e2e-services.db*
 
-# Web 样式管线产物（由 npm run build:css 生成，不入仓）
+# Web 前端依赖（样式产物 crates/ui-components/assets/one.css 已入库）
 apps/web-client/node_modules/
-apps/web-client/public/app.css
 
 # 本地并行开发契约（只读参考，不入库）
 .plan/

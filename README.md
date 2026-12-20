@@ -80,6 +80,17 @@ sudo apt-get install pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
   libayatana-appindicator3-dev librsvg2-dev libxdo-dev
 ```
 
+### Web 样式（Tailwind）
+
+三端共享样式产物已入库：`crates/ui-components/assets/one.css`（由 `crates/ui-components/styles/one.css` 编译）。正常 `dx serve/build` 与桌面/移动端构建不依赖 Node；仅在修改共享样式输入或组件 class 后需要重新生成：
+
+```bash
+cd apps/web-client
+npm ci            # 首次
+npm run build:css
+npm run check:css # 校验产物与输入一致（CI 同款检查）
+```
+
 ## 演示
 
 Mock 数据默认关闭。需要离线演示时显式启用：

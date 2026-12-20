@@ -6,10 +6,7 @@ cd "$(dirname "$0")/.."
 
 JUSTRUST="${JUSTRUST:-justrust}"
 
-echo "==> 构建 server (release)"
-"$JUSTRUST" build -p server --release --locked
-
-echo "==> 生成 Web 样式 (Tailwind 官方管线，替代 Play CDN)"
+echo "==> 生成共享 Web 样式 (Tailwind，三端共用产物)"
 if ! command -v npm >/dev/null 2>&1; then
     echo "错误: 未找到 npm。请安装 Node.js (>=18) 后重试。" >&2
     exit 1
@@ -21,6 +18,10 @@ fi
     fi
     npm run build:css
 )
+test -s crates/ui-components/assets/one.css
+
+echo "==> 构建 server (release)"
+"$JUSTRUST" build -p server --release --locked
 
 echo "==> 构建 web client (release)"
 (cd apps/web-client && dx build --release --platform web)

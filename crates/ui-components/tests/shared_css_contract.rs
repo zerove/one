@@ -1,0 +1,30 @@
+//! 共享 Tailwind 产物契约：确保入库的 one.css 可被三端内联加载且包含关键类。
+
+/// 入库共享样式非空，且包含三端组件依赖的关键选择器。
+#[test]
+fn one_css_is_non_empty_and_contains_key_selectors() {
+    let css = ui_components::ONE_CSS;
+    assert!(!css.is_empty(), "ONE_CSS 不应为空");
+
+    // daisyUI 基础组件类。
+    assert!(css.contains(".btn"), "应包含 daisyUI .btn");
+
+    // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
+    assert!(
+        css.contains(".bg-light-surface-container-lowest"),
+        "应包含 Card 使用的 Tailwind 工具类"
+    );
+    assert!(css.contains(".rounded-full"), "应包含圆角工具类");
+
+    // 带冒号的变体类在 CSS 中转义为 `\:`，不能按未转义字面量误判。
+    assert!(
+        css.contains(r".focus-visible\:outline-2"),
+        "应包含 focus-visible 变体类（CSS 转义后）"
+    );
+
+    // 从 index.html 迁入的 daisyUI 主题变量应存在于共享产物。
+    assert!(
+        css.contains("[data-theme=one]"),
+        "应包含 one 主题变量选择器"
+    );
+}

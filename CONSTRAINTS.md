@@ -23,7 +23,7 @@ justrust test -p <crate>
 |---|---|---|
 | 1 开发迭代 | 本地窄验证（串行）：`justrust check/test -p <crate>`（改动哪个 crate 跑哪个，不与全量并行抢占，fmt 可单跑 `cargo fmt --all -- --check`） | 只能说「该 crate 窄验证通过」，**不得**说已完成 |
 | 2 本地全量 | `bash scripts/test.sh` 全绿（fmt + workspace clippy `-D warnings` + workspace 测试 + service-mesh demo）；改前端另跑 web 构建、改部署链另跑 `scripts/build.sh`/`scripts/e2e.sh`（本地环境具备时） | 可宣称「本地全量通过」，跨平台项仍不算过 |
-| 3 远端 CI 最终验收 | 推送后 GitHub Actions 在该提交上全绿：`ci.yml` 的 quality（含 `JUSTRUST=cargo` 重跑 `scripts/test.sh` + server release 构建）、supply-chain（`scripts/supply-chain.sh --offline` 结构门禁 + `cargo-deny`）、web（`dx build --release --platform web` + `app.css` 非空）、desktop、desktop-cross-platform（windows/macos `cargo check -p desktop-app --all-targets`）、mobile-check（`aarch64-linux-android` check）、mobile-android-apk、mobile-ios-check（`aarch64-apple-ios` check，阻塞门禁，无 `continue-on-error`）、build、e2e（`scripts/e2e.sh` 含 stitch 补充规格 + `scripts/e2e-auth.sh` 真实鉴权 E2E），及 `adg.yml` 基线检查 | 全部绿才算完成；任一 job 红即未完成，本地绿不能抵消 |
+| 3 远端 CI 最终验收 | 推送后 GitHub Actions 在该提交上全绿：`ci.yml` 的 quality（含 `JUSTRUST=cargo` 重跑 `scripts/test.sh` + server release 构建）、supply-chain（`scripts/supply-chain.sh --offline` 结构门禁 + `cargo-deny`）、web（共享 Tailwind 产物 `crates/ui-components/assets/one.css` 新鲜且非空 + `dx build --release --platform web`）、desktop、desktop-cross-platform（windows/macos `cargo check -p desktop-app --all-targets`）、mobile-check（`aarch64-linux-android` check）、mobile-android-apk、mobile-ios-check（`aarch64-apple-ios` check，阻塞门禁，无 `continue-on-error`）、build、e2e（`scripts/e2e.sh` 含 stitch 补充规格 + `scripts/e2e-auth.sh` 真实鉴权 E2E），及 `adg.yml` 基线检查 | 全部绿才算完成；任一 job 红即未完成，本地绿不能抵消 |
 
 口径要点：
 
@@ -90,6 +90,6 @@ justrust test -p <crate>
 
 - desktop-app：windows-latest、macos-latest 的 `cargo check -p desktop-app --all-targets --locked`（CI 有位）；
 - mobile-app：`cargo check -p mobile-app --target aarch64-linux-android --all-targets --locked`（Android）与 `cargo check -p mobile-app --target aarch64-apple-ios --all-targets --locked`（iOS，均为阻塞门禁，不再 `continue-on-error`）；Android APK 由 `mobile-android-apk` job 产出 artifact；
-- web：`dx build --release --platform web` 且 `public/app.css` 非空；
+- web：共享 Tailwind 产物 `crates/ui-components/assets/one.css` 新鲜且非空，并通过 `dx build --release --platform web`；
 - E2E：`scripts/e2e.sh`（含 `stitch-*.spec.ts` 补充规格）与 `scripts/e2e-auth.sh`（`AUTH_ENABLED=1` 真实鉴权浏览器 E2E = `production-auth.spec.ts`）均在 CI `e2e` job 内。
 仅 Linux 本地绿不等于完成：第 1、2 级证据对这三项不成立，必须有第 3 级远端 CI 对应 job 在本次提交上为绿（或本人跑通等价命令并贴输出后由验证者认账）；未跑真机运行的只称「编译检查通过」。（CI job 清单见第 1 节第 3 级表。）

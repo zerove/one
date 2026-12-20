@@ -2,10 +2,11 @@
   "name": "web-client-styles",
   "version": "0.1.0",
   "private": true,
-  "description": "web-client 官方 Tailwind 管线（替代 Play CDN 与 daisyUI CDN），由 build:css 产出 public/app.css 供 dx 拷贝",
+  "description": "共享 Tailwind 样式管线（Web/Desktop/Mobile 共用）：编译 crates/ui-components/styles/one.css 到入库产物 crates/ui-components/assets/one.css",
   "scripts": {
-    "build:css": "tailwindcss -c tailwind.config.js -i styles/app.css -o public/app.css --minify",
-    "build:css:dev": "tailwindcss -c tailwind.config.js -i styles/app.css -o public/app.css"
+    "build:css": "tailwindcss -c tailwind.config.js -i ../../crates/ui-components/styles/one.css -o ../../crates/ui-components/assets/one.css --minify",
+    "build:css:dev": "tailwindcss -c tailwind.config.js -i ../../crates/ui-components/styles/one.css -o ../../crates/ui-components/assets/one.css",
+    "check:css": "tailwindcss -c tailwind.config.js -i ../../crates/ui-components/styles/one.css -o ../../crates/ui-components/assets/one.css.__check__ --minify && node -e \"const fs=require('fs');const p='../../crates/ui-components/assets/one.css';const c=p+'.__check__';const a=fs.readFileSync(p);const b=fs.readFileSync(c);fs.unlinkSync(c);if(a.equals(b))process.exit(0);console.error('ERROR: crates/ui-components/assets/one.css 过期，请在 apps/web-client 下运行 npm run build:css 并提交产物');process.exit(1);\""
   },
   "devDependencies": {
     "@tailwindcss/container-queries": "^0.1.1",

@@ -102,12 +102,12 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web-client/package-lock.json
 
-      - name: Build web styles (Tailwind official pipeline)
+      - name: Check shared web styles (Tailwind, committed artifact)
         working-directory: apps/web-client
         run: |
           npm ci
-          npm run build:css
-          test -s public/app.css
+          npm run check:css
+          test -s ../../crates/ui-components/assets/one.css
 
       - name: Build web client
         working-directory: apps/web-client
@@ -383,6 +383,13 @@ jobs:
           tar -xzf /tmp/dx.tar.gz -C /tmp
           sudo install -m 755 /tmp/dx /usr/local/bin/dx
           dx --version
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web-client/package-lock.json
 
       - name: scripts/build.sh (server + desktop + web/wasm)
         run: JUSTRUST=cargo bash scripts/build.sh

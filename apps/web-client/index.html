@@ -6,24 +6,10 @@
     <meta name="color-scheme" content="light" />
     <title>one · Dioxus Fullstack Suite</title>
 
-    <!-- Styles: official Tailwind pipeline (apps/web-client/styles/app.css -> public/app.css via npm run build:css; config in tailwind.config.js migrated verbatim from former inline config). Replaces Play CDN + daisyUI CDN. -->
-    <link href="app.css" rel="stylesheet" type="text/css" />
+    <!-- 共享 Tailwind 样式由 service-mesh::App 根部通过 ui-components::ONE_CSS 注入（三端共用），不再链接 web 专属 app.css。 -->
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet" />
     <!-- 图标为内联 SVG（ui-components::Icon），字体无关，三端统一，不再加载 Material Symbols 字体 CDN。 -->
-    <style>
-      [data-theme="one"] {
-        --p: 0.42 0.16 14; --pc: 1 0 0;
-        --s: 0.48 0.13 242; --sc: 1 0 0;
-        --a: 0.41 0.08 178; --ac: 1 0 0;
-        --b1: 1 0 0; --b2: 0.985 0.008 15; --b3: 0.955 0.018 15; --bc: 0.22 0.02 15;
-        --n: 0.23 0.02 15; --nc: 0.98 0.01 15;
-        --rounded-box: 12px; --rounded-btn: 8px; --rounded-badge: 4px;
-      }
-      [data-theme="one-dark"] { color-scheme: dark; }
-      [data-theme="one-ocean"], [data-theme="one-ocean-dark"] { --p: 0.46 0.15 245; }
-      [data-theme="one-forest"], [data-theme="one-forest-dark"] { --p: 0.44 0.13 158; }
-    </style>
 
     <script>
       // Runtime API config for web. The file is part of the deployable bundle,

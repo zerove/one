@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* daisyUI 主题变量（从 apps/web-client/index.html 迁入，三端共享）。 */
+@layer base {
+  [data-theme="one"] {
+    --p: 0.42 0.16 14;
+    --pc: 1 0 0;
+    --s: 0.48 0.13 242;
+    --sc: 1 0 0;
+    --a: 0.41 0.08 178;
+    --ac: 1 0 0;
+    --b1: 1 0 0;
+    --b2: 0.985 0.008 15;
+    --b3: 0.955 0.018 15;
+    --bc: 0.22 0.02 15;
+    --n: 0.23 0.02 15;
+    --nc: 0.98 0.01 15;
+    --rounded-box: 12px;
+    --rounded-btn: 8px;
+    --rounded-badge: 4px;
+  }
+  [data-theme="one-dark"] {
+    color-scheme: dark;
+  }
+  [data-theme="one-ocean"],
+  [data-theme="one-ocean-dark"] {
+    --p: 0.46 0.15 245;
+  }
+  [data-theme="one-forest"],
+  [data-theme="one-forest-dark"] {
+    --p: 0.44 0.13 158;
+  }
+}

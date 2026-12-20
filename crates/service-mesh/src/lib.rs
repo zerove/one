@@ -85,7 +85,11 @@ pub fn App() -> Element {
         async move { auth::restore_session(platform, session, client, restored).await }
     });
 
-    rsx! { Router::<Route> {} }
+    rsx! {
+        // 三端共享 Tailwind 编译产物：在根部加载一次，Web/Desktop/Mobile WebView 共用。
+        style { {ui_components::ONE_CSS} }
+        Router::<Route> {}
+    }
 }
 
 /// 已登录守卫：恢复完成前不跳转；未登录重定向到 `Route::Login`。
