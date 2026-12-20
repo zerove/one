@@ -164,7 +164,14 @@ pub fn Card(
                 }
                 div { class: "card-body", {children} }
             }
-            if let Some(actions) = actions { footer { class: "flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant", {actions} } }
+            if let Some(actions) = actions {
+                footer {
+                    class: "flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant",
+                    onclick: move |evt| evt.stop_propagation(),
+                    onkeydown: move |evt| evt.stop_propagation(),
+                    {actions}
+                }
+            }
         }
     }
 }

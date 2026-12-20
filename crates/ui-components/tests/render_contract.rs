@@ -313,3 +313,32 @@ fn qrcode_renders_generated_svg_not_fallback() {
         rendered.join(" | ")
     );
 }
+
+fn render_interactive_card_with_actions() -> Element {
+    rsx! {
+        Card {
+            title: "交互".to_string(),
+            onclick: EventHandler::new(|_| {}),
+            actions: Some(rsx! { button { "动作" } }),
+            p { "内容" }
+        }
+    }
+}
+
+#[test]
+fn interactive_card_with_actions_renders_boundary_handlers() {
+    let listeners = rendered_listeners(render_interactive_card_with_actions);
+    // article + actions footer both have click/keydown to keep card activation and action boundary explicit.
+    assert_eq!(
+        listeners.iter().filter(|name| *name == "click").count(),
+        2,
+        "listeners={}",
+        listeners.join(", ")
+    );
+    assert_eq!(
+        listeners.iter().filter(|name| *name == "keydown").count(),
+        2,
+        "listeners={}",
+        listeners.join(", ")
+    );
+}
