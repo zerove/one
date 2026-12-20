@@ -261,8 +261,9 @@ test('Stitch web portal playground and component docs render real primitives', a
   // Round15: +1 table standard empty-state instance (109 -> 110).
   // Round16: +2 slider error/disabled state demos (110 -> 112).
   // Round17: +2 timepicker error/disabled state demos (112 -> 114).
+  // Round18: +2 accordion/tabs disabled state demos (114 -> 116).
   const extended = page.locator('.extended-demo');
-  await expect(extended).toHaveCount(114);
+  await expect(extended).toHaveCount(116);
   await page.getByRole('button', { name: '触发事件', exact: true }).click();
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Button onclick');
   await page.getByRole('checkbox', { name: '启用' }).click();

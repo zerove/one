@@ -339,8 +339,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "tabs",
         title: "Tabs",
         category: "navigation",
-        summary: "受控 tabs + active + onchange，可选 component_id 覆盖定位 id。",
-        props: &["items: Vec<String>", "active", "onchange", "id", "variant", "panels", "icons", "component_id"],
+        summary: "受控 tabs + active + onchange；支持 disabled、panels/icons 与 variant(with-icon)，可选 component_id 覆盖定位 id。",
+        props: &["items: Vec<String>", "active", "onchange", "id", "disabled", "variant", "panels", "icons", "component_id"],
         snippet: "items: vec![], active, onchange",
     },
     PrimitiveDoc {

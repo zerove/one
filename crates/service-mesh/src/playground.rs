@@ -1093,6 +1093,30 @@ pub fn Button() -> Element {
                         description: Some("时间窗口已锁定".to_string()),
                     }
                 }
+                article { class: "card extended-demo",
+                    h2 { "accordion disabled variants" }
+                    Accordion {
+                        title: "Accordion Disabled".to_string(),
+                        open: false,
+                        ontoggle: move |value| last_event.set(format!("Accordion Disabled ontoggle: {value}")),
+                        disabled: Some(true),
+                        description: Some("禁用状态下不可展开".to_string()),
+                        component_id: Some("accordion-disabled".to_string()),
+                        p { "禁用插槽内容" }
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "tabs disabled variants" }
+                    Tabs {
+                        items: platforms.clone(),
+                        active: active_tab(),
+                        onchange: move |value: String| { active_tab.set(value.clone()); last_event.set(format!("Tabs Disabled onchange: {value}")); },
+                        id: Some("tabs-disabled-demo".to_string()),
+                        aria_label: Some("禁用标签页".to_string()),
+                        disabled: Some(true),
+                        component_id: Some("tabs-disabled".to_string()),
+                    }
+                }
             }
         }
     }

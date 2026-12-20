@@ -23,6 +23,33 @@ test('Accordion group variant contract on playground', async ({ page }) => {
   await expect(accordion.locator('.stitch-accordion-body')).toHaveCount(0);
 });
 
+test('Accordion disabled variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const accordion = page.locator('[data-component-id="accordion-disabled"]');
+  await expect(accordion).toHaveAttribute('data-component-type', 'accordion');
+  await expect(accordion).toHaveAttribute('data-component-variant', 'single');
+  const trigger = accordion.locator('button.stitch-accordion-trigger');
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(accordion).toContainText('禁用状态下不可展开');
+  await expect(accordion.locator('.stitch-accordion-body')).toHaveCount(0);
+});
+
+test('Tabs disabled variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const tabs = page.locator('[data-component-id="tabs-disabled"]');
+  await expect(tabs).toHaveAttribute('data-component-type', 'tabs');
+  await expect(tabs).toHaveAttribute('data-component-variant', 'horizontal');
+  const tabButtons = tabs.locator('[role="tab"]');
+  await expect(tabButtons).toHaveCount(3);
+  await expect(tabButtons.nth(0)).toBeDisabled();
+  await expect(tabButtons.nth(1)).toBeDisabled();
+  await expect(tabButtons.nth(2)).toBeDisabled();
+  await expect(tabButtons.nth(0)).toHaveAttribute('aria-selected', 'true');
+});
+
 test('DatePicker error variant contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
