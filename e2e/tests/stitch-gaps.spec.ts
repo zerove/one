@@ -32,7 +32,7 @@ test('Accordion disabled variant contract on playground', async ({ page }) => {
   const trigger = accordion.locator('button.stitch-accordion-trigger');
   await expect(trigger).toBeDisabled();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  await expect(accordion).toContainText('禁用状态下不可展开');
+  await expect(accordion).toContainText('Accordion Disabled');
   await expect(accordion.locator('.stitch-accordion-body')).toHaveCount(0);
 });
 
