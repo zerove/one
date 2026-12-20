@@ -365,15 +365,13 @@ fn select_error_renders_alert_role_and_invalid_state() {
             .attributes
             .iter()
             .any(|(k, v)| k == "role" && v == "alert"),
-        "Select error 应使用 role=alert: {:?}",
-        collector.attributes
+        "Select error 应使用 role=alert"
     );
     assert!(
         collector
             .attributes
             .iter()
             .any(|(k, v)| k == "aria-invalid" && v == "true"),
-        "Select error 应设置 aria-invalid=true: {:?}",
-        collector.attributes
+        "Select error 应设置 aria-invalid=true"
     );
 }
