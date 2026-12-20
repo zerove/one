@@ -11,6 +11,30 @@ test('Table standard variant contract on playground', async ({ page }) => {
   await expect(table).toContainText('Desktop');
 });
 
+test('Table pagination linkage contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const table = page.locator('[data-component-id="table-paged"]');
+  const pager = page.locator('[data-component-id="pagination-table"]');
+  await expect(table).toHaveAttribute('data-component-type', 'table');
+  await expect(table).toContainText('分页联动表格');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table).toContainText('Desktop');
+  await expect(table).toContainText('Web');
+  await expect(table).not.toContainText('Mobile');
+  await expect(pager).toContainText('第 1–2 条，共 4 条记录');
+  await pager.getByRole('button', { name: '下一页' }).click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Table Pagination onchange: 2');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table).toContainText('Mobile');
+  await expect(table).toContainText('Server');
+  await expect(table).not.toContainText('Desktop');
+  await expect(pager).toContainText('第 3–4 条，共 4 条记录');
+  await pager.getByRole('button', { name: '上一页' }).click();
+  await expect(table).toContainText('Desktop');
+  await expect(pager).toContainText('第 1–2 条，共 4 条记录');
+});
+
 test('Table compact density contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });

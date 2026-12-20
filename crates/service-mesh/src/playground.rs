@@ -27,6 +27,7 @@ pub fn Playground() -> Element {
     let mut palette_open = use_signal(|| false);
     let mut palette_query = use_signal(String::new);
     let mut page = use_signal(|| 1);
+    let mut table_page = use_signal(|| 1_u32);
     let mut textarea_value = use_signal(|| "多行输入…".to_string());
     let mut server_pending = use_signal(|| false);
     let mut confirm_open = use_signal(|| false);
@@ -133,6 +134,21 @@ pub fn Button() -> Element {
     rsx! { button { "Primary" } }
 }"#
     .to_string();
+    let table_all_rows = [
+        vec!["Desktop".to_string(), "ok".to_string()],
+        vec!["Web".to_string(), "ok".to_string()],
+        vec!["Mobile".to_string(), "pending".to_string()],
+        vec!["Server".to_string(), "ok".to_string()],
+    ];
+    let table_page_size: u32 = 2;
+    let table_total_pages: u32 = 2;
+    let table_start = ((table_page().saturating_sub(1)) * table_page_size) as usize;
+    let table_paged_rows: Vec<Vec<String>> = table_all_rows
+        .iter()
+        .skip(table_start)
+        .take(table_page_size as usize)
+        .cloned()
+        .collect();
 
     rsx! {
         main { class: "playground scaffold-shell playground-shell",
@@ -977,6 +993,27 @@ pub fn Button() -> Element {
                         empty_message: Some("暂无数据".to_string()),
                         variant: Some("standard".to_string()),
                         id: Some("table-empty-demo".to_string()),
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "table pagination linkage" }
+                    Table {
+                        headers: vec!["平台".to_string(), "状态".to_string()],
+                        rows: table_paged_rows.clone(),
+                        caption: Some("分页联动表格".to_string()),
+                        empty_message: Some("暂无数据".to_string()),
+                        variant: Some("standard".to_string()),
+                        component_id: Some("table-paged".to_string()),
+                        id: Some("table-paged-demo".to_string()),
+                    }
+                    Pagination {
+                        page: table_page(),
+                        total: table_total_pages,
+                        onchange: move |value| { table_page.set(value); last_event.set(format!("Table Pagination onchange: {value}")); },
+                        page_size: Some(table_page_size),
+                        total_items: Some(4),
+                        component_id: Some("pagination-table".to_string()),
+                        class: Some("playground-pagination".to_string()),
                     }
                 }
                 article { class: "card extended-demo",
