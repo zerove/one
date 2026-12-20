@@ -327,18 +327,24 @@ pub fn QuickFilterPills(
 
 /// Divider 组件。
 #[component]
-pub fn Divider(label: Option<String>, vertical: Option<bool>) -> Element {
+pub fn Divider(
+    label: Option<String>,
+    vertical: Option<bool>,
+    component_id: Option<String>,
+) -> Element {
     let vertical = vertical.unwrap_or(false);
     let class = if vertical {
         "stitch-divider vertical"
     } else {
         "stitch-divider"
     };
-    let component_id = if label.is_some() {
-        "divider-labeled"
-    } else {
-        "divider-default"
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if label.is_some() {
+            "divider-labeled".to_string()
+        } else {
+            "divider-default".to_string()
+        }
+    });
     let variant = if vertical {
         "vertical"
     } else if label.is_some() {
@@ -347,7 +353,7 @@ pub fn Divider(label: Option<String>, vertical: Option<bool>) -> Element {
         "default"
     };
     rsx! {
-        div { class, role: "separator", aria_orientation: if vertical { "vertical" } else { "horizontal" }, "data-component-id": component_id, "data-component-type": "divider", "data-component-variant": variant,
+        div { class, role: "separator", aria_orientation: if vertical { "vertical" } else { "horizontal" }, "data-component-id": resolved_component_id, "data-component-type": "divider", "data-component-variant": variant,
             if let Some(label) = label { span { class: "divider-label", "{label}" } }
         }
     }

@@ -164,7 +164,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "button",
         title: "Button",
         category: "basic",
-        summary: "按钮变体：primary/secondary/ghost/danger/with-icon/icon；支持 size(sm/md/lg)/loading/disabled。",
+        summary: "按钮变体：primary/secondary/ghost/danger/with-icon/icon；支持 size(sm/md/lg)/loading/disabled；可选 component_id 覆盖定位 id。",
         props: &[
             "label: String",
             "disabled: Option<bool>",
@@ -174,6 +174,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "size: Option<String>",
             "onclick: Option<EventHandler<MouseEvent>>",
             "class: Option<String>",
+            "component_id",
         ],
         snippet: "label: \"执行\".to_string(), variant: Some(\"primary\".to_string()), size: Some(\"md\".to_string()), onclick: Some(EventHandler::new(|_| {}))",
     },
@@ -499,8 +500,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "divider",
         title: "Divider",
         category: "layout",
-        summary: "分割线；可选 label/vertical.",
-        props: &["label: Option<String>", "vertical: Option<bool>"],
+        summary: "分割线；可选 label/vertical；可选 component_id 覆盖定位 id。",
+        props: &["label: Option<String>", "vertical: Option<bool>", "component_id"],
         snippet: "label: Some(\"或\".to_string()), vertical: None",
     },
     PrimitiveDoc {

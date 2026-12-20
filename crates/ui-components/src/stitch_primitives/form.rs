@@ -20,6 +20,7 @@ pub fn Button(
     class: Option<String>,
     loading: Option<bool>,
     size: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let loading = loading.unwrap_or(false);
     let disabled = disabled.unwrap_or(false) || loading;
@@ -49,13 +50,15 @@ pub fn Button(
             rendered_class.push_str(&extra_class);
         }
     }
-    let component_id = if loading {
-        format!("button-{variant}-loading")
-    } else if disabled && variant == "primary" {
-        "button-primary-disabled".to_string()
-    } else {
-        format!("button-{variant}")
-    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if loading {
+            format!("button-{variant}-loading")
+        } else if disabled && variant == "primary" {
+            "button-primary-disabled".to_string()
+        } else {
+            format!("button-{variant}")
+        }
+    });
     let component_variant = if loading {
         "loading"
     } else if disabled {
@@ -84,7 +87,7 @@ pub fn Button(
             disabled,
             aria_busy: if loading { Some("true") } else { None },
             aria_label: if aria_label.is_empty() { None } else { Some(aria_label) },
-            "data-component-id": component_id,
+            "data-component-id": resolved_component_id,
             "data-component-type": "button",
             "data-component-variant": component_variant,
             "data-component-size": size,
@@ -655,6 +658,7 @@ pub fn FormField(
     error: Option<String>,
     required: Option<bool>,
     children: Element,
+    component_id: Option<String>,
 ) -> Element {
     let required = required.unwrap_or(false);
     let has_error = error.as_ref().is_some_and(|message| !message.is_empty());
@@ -663,8 +667,9 @@ pub fn FormField(
     } else {
         "stitch-form-field field"
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| "form-field-default".to_string());
     rsx! {
-        div { class, "data-component-id": "form-field-default", "data-component-type": "form-field", "data-component-variant": if has_error { "error" } else { "default" },
+        div { class, "data-component-id": resolved_component_id, "data-component-type": "form-field", "data-component-variant": if has_error { "error" } else { "default" },
             span { class: "field-label", "{label}" if required { span { class: "text-light-error", aria_hidden: "true", " *" } } }
             {children}
             if let Some(error) = error {
