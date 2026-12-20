@@ -920,7 +920,7 @@ pub fn Button() -> Element {
                     h2 { "alert variants" }
                     Alert { title: Some("Info".to_string()), message: "信息提示".to_string(), variant: Some("info".to_string()) }
                     Alert { title: Some("Success".to_string()), message: "全端构建通过。".to_string(), variant: Some("success".to_string()) }
-                    Alert { title: Some("Warning".to_string()), message: "未配置生产数据库。".to_string(), variant: Some("warning".to_string()) }
+                    Alert { title: Some("Warning".to_string()), message: "未配置生产数据库。".to_string(), variant: Some("warning".to_string()), actions: Some(rsx! { button { class: "btn-outline", r#type: "button", onclick: move |_| last_event.set("Alert action".to_string()), "配置" } }) }
                     Alert { title: Some("Error".to_string()), message: "编译失败。".to_string(), variant: Some("error".to_string()), onclose: Some(EventHandler::new(move |_| last_event.set("Alert onclose".to_string()))) }
                 }
                 article { class: "card extended-demo",
@@ -933,7 +933,7 @@ pub fn Button() -> Element {
                 article { class: "card extended-demo",
                     h2 { "toast variants" }
                     Toast { title: Some("Success".to_string()), message: "已保存。".to_string(), variant: Some("success".to_string()) }
-                    Toast { title: Some("Default".to_string()), message: "已复制。".to_string(), variant: Some("default".to_string()) }
+                    Toast { title: Some("Default".to_string()), message: "已复制。".to_string(), variant: Some("default".to_string()), actions: Some(rsx! { button { class: "btn-ghost", r#type: "button", onclick: move |_| last_event.set("Toast action".to_string()), "撤销" } }) }
                     Toast { title: Some("Error".to_string()), message: "保存失败。".to_string(), variant: Some("error".to_string()), onclose: Some(EventHandler::new(move |_| last_event.set("Toast onclose".to_string()))) }
                 }
                 article { class: "card extended-demo",

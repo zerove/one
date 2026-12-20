@@ -390,7 +390,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "toast",
         title: "Toast",
         category: "feedback",
-        summary: "状态提示：default/info/success/warning/error，可关闭，可选 component_id 覆盖定位 id。",
+        summary: "状态提示：default/info/success/warning/error，支持 actions/可关闭，可选 component_id 覆盖定位 id。",
         props: &["message", "title", "variant", "actions", "onclose", "component_id"],
         snippet: "message: \"已保存\".to_string(), title: None, variant: Some(\"success\".to_string()), actions: None, onclose: None",
     },

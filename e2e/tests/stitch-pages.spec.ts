@@ -320,6 +320,8 @@ test('Alert Toast Badge tone variant contracts on playground', async ({ page }) 
   await expect(alertSuccess).toContainText('全端构建通过。');
   await expect(page.locator('[data-component-id="alert-error"]')).toContainText('编译失败。');
   await expect(page.locator('[data-component-id="alert-warning"]')).toContainText('未配置生产数据库。');
+  await page.locator('[data-component-id="alert-warning"]').getByRole('button', { name: '配置' }).click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Alert action');
   await expect(page.locator('[data-component-id="alert-info"]').first()).toContainText('注意');
 
   // Toast: overlay.rs error->role=alert else role=status; playground toast + variants.
@@ -333,6 +335,9 @@ test('Alert Toast Badge tone variant contracts on playground', async ({ page }) 
   await expect(toastError).toHaveAttribute('role', 'alert');
   await toastError.getByRole('button', { name: '关闭通知' }).click();
   await expect(page.locator('.scaffold-side .terminal')).toContainText('Toast onclose');
+  const toastAction = page.locator('[data-component-id="toast-default"]').filter({ hasText: '已复制。' });
+  await toastAction.getByRole('button', { name: '撤销' }).click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Toast action');
 
   // Badge: data.rs Badge variant mapping; badge-status has two instances (default + explicit status).
   const badgeNumeric = page.locator('[data-component-id="badge-numeric"]');
