@@ -618,11 +618,13 @@ pub fn Tour(
     onchange: EventHandler<usize>,
     ontoggle: EventHandler<bool>,
     onfinish: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     if !open || steps.is_empty() {
         return rsx! {};
     }
     let current = current.min(steps.len() - 1);
     let at_end = current + 1 >= steps.len();
-    rsx! { div { class: "stitch-tour", role: "dialog", aria_modal: "true", aria_label: "产品引导", "data-component-id": "tour-default", "data-component-type": "tour", "data-component-variant": "default", span { class: "badge", "{current + 1} / {steps.len()}" } p { class: "tour-message", "{steps[current]}" } div { class: "tour-actions", button { class: "btn-outline", r#type: "button", disabled: current == 0, onclick: move |_| onchange.call(current.saturating_sub(1)), "上一步" } if at_end { button { class: "btn-primary", r#type: "button", onclick: move |evt| { if let Some(onfinish) = onfinish { onfinish.call(evt); } ontoggle.call(false); }, "完成" } } else { button { class: "btn-primary", r#type: "button", onclick: move |_| onchange.call(current + 1), "下一步" } } } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "tour-default".to_string());
+    rsx! { div { class: "stitch-tour", role: "dialog", aria_modal: "true", aria_label: "产品引导", "data-component-id": resolved_component_id, "data-component-type": "tour", "data-component-variant": "default", span { class: "badge", "{current + 1} / {steps.len()}" } p { class: "tour-message", "{steps[current]}" } div { class: "tour-actions", button { class: "btn-outline", r#type: "button", disabled: current == 0, onclick: move |_| onchange.call(current.saturating_sub(1)), "上一步" } if at_end { button { class: "btn-primary", r#type: "button", onclick: move |evt| { if let Some(onfinish) = onfinish { onfinish.call(evt); } ontoggle.call(false); }, "完成" } } else { button { class: "btn-primary", r#type: "button", onclick: move |_| onchange.call(current + 1), "下一步" } } } } }
 }

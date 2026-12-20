@@ -122,9 +122,11 @@ pub fn PageHeader(
     badge: Option<String>,
     actions: Option<Element>,
     onback: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "page-header-default".to_string());
     rsx! {
-        header { class: "stitch-page-header w-full p-5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap items-center justify-between gap-4", "data-component-id": "page-header-default", "data-component-type": "page-header", "data-component-variant": "default",
+        header { class: "stitch-page-header w-full p-5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap items-center justify-between gap-4", "data-component-id": resolved_component_id, "data-component-type": "page-header", "data-component-variant": "default",
             div { class: "flex items-start gap-3 min-w-0",
                 if let Some(onback) = onback {
                     button { class: "mt-0.5 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-light-outline-variant text-light-on-surface", r#type: "button", aria_label: "返回上一页", onclick: move |evt| onback.call(evt),
@@ -208,9 +210,15 @@ pub fn Navbar(
 
 /// BottomNav 组件。
 #[component]
-pub fn BottomNav(items: Vec<String>, active: String, onchange: EventHandler<String>) -> Element {
+pub fn BottomNav(
+    items: Vec<String>,
+    active: String,
+    onchange: EventHandler<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "bottom-nav-default".to_string());
     rsx! {
-        nav { class: "stitch-bottom-nav", aria_label: "底部导航", "data-component-id": "bottom-nav-default", "data-component-type": "bottom-nav", "data-component-variant": "default",
+        nav { class: "stitch-bottom-nav", aria_label: "底部导航", "data-component-id": resolved_component_id, "data-component-type": "bottom-nav", "data-component-variant": "default",
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 let selected = active == *item;
@@ -226,11 +234,13 @@ pub fn Anchor(
     items: Vec<(String, String)>,
     active: Option<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let active = active.unwrap_or_default();
     let aria_label = aria_label.unwrap_or_else(|| "页面目录".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "anchor-default".to_string());
     rsx! {
-        nav { class: "stitch-anchor", aria_label, "data-component-id": "anchor-default", "data-component-type": "anchor", "data-component-variant": "default",
+        nav { class: "stitch-anchor", aria_label, "data-component-id": resolved_component_id, "data-component-type": "anchor", "data-component-variant": "default",
             {items.iter().map(|(label, href)| {
                 let selected = active == *href;
                 rsx! { a { class: if selected { "anchor-link active" } else { "anchor-link" }, href: href, aria_current: if selected { "location" } else { "" }, "{label}" } }
@@ -246,9 +256,11 @@ pub fn AppShell(
     header: Element,
     children: Element,
     footer: Option<Element>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "app-shell-default".to_string());
     rsx! {
-        div { class: "stitch-app-shell", "data-component-id": "app-shell-default", "data-component-type": "app-shell", "data-component-variant": "default",
+        div { class: "stitch-app-shell", "data-component-id": resolved_component_id, "data-component-type": "app-shell", "data-component-variant": "default",
             aside { class: "app-shell-sidebar", {sidebar} }
             div { class: "app-shell-main",
                 header { class: "app-shell-header", {header} }
@@ -261,10 +273,15 @@ pub fn AppShell(
 
 /// BackTop 组件。
 #[component]
-pub fn BackTop(label: Option<String>, onclick: EventHandler<MouseEvent>) -> Element {
+pub fn BackTop(
+    label: Option<String>,
+    onclick: EventHandler<MouseEvent>,
+    component_id: Option<String>,
+) -> Element {
     let label = label.unwrap_or_else(|| "返回顶部".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "back-top-default".to_string());
     rsx! {
-        button { class: "stitch-back-top", r#type: "button", aria_label: label.as_str(), title: label.as_str(), onclick: move |evt| onclick.call(evt), "data-component-id": "back-top-default", "data-component-type": "back-top", "data-component-variant": "default", "↑" }
+        button { class: "stitch-back-top", r#type: "button", aria_label: label.as_str(), title: label.as_str(), onclick: move |evt| onclick.call(evt), "data-component-id": resolved_component_id, "data-component-type": "back-top", "data-component-variant": "default", "↑" }
     }
 }
 
@@ -276,9 +293,11 @@ pub fn FilterBar(
     query: String,
     onchange: EventHandler<String>,
     oninput: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "filter-bar-default".to_string());
     rsx! {
-        section { class: "stitch-filter-bar", "data-component-id": "filter-bar-default", "data-component-type": "filter-bar", "data-component-variant": "default",
+        section { class: "stitch-filter-bar", "data-component-id": resolved_component_id, "data-component-type": "filter-bar", "data-component-variant": "default",
             input { class: "field-input", r#type: "search", value: "{query}", placeholder: "搜索…", aria_label: "搜索", oninput: move |evt| oninput.call(evt.value()) }
             QuickFilterPills { items: filters, active, onchange }
         }
@@ -291,9 +310,12 @@ pub fn QuickFilterPills(
     items: Vec<String>,
     active: String,
     onchange: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "quick-filter-pills-default".to_string());
     rsx! {
-        div { class: "stitch-quick-filter-pills", role: "group", aria_label: "快速筛选", "data-component-id": "quick-filter-pills-default", "data-component-type": "quick-filter-pills", "data-component-variant": "default",
+        div { class: "stitch-quick-filter-pills", role: "group", aria_label: "快速筛选", "data-component-id": resolved_component_id, "data-component-type": "quick-filter-pills", "data-component-variant": "default",
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 let selected = active == *item;
@@ -338,6 +360,7 @@ pub fn SplitPane(
     right: Element,
     title: Option<String>,
     orientation: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let orientation = orientation.unwrap_or_else(|| "horizontal".to_string());
     let vertical = orientation == "vertical";
@@ -347,7 +370,7 @@ pub fn SplitPane(
         "stitch-split-pane horizontal"
     };
     rsx! {
-        section { class, "data-component-id": if vertical { "split-pane-dark" } else { "split-pane-default" }, "data-component-type": "split-pane", "data-component-variant": if vertical { "vertical" } else { "horizontal" },
+        section { class, "data-component-id": component_id.unwrap_or_else(|| if vertical { "split-pane-dark".to_string() } else { "split-pane-default".to_string() }), "data-component-type": "split-pane", "data-component-variant": if vertical { "vertical" } else { "horizontal" },
             if let Some(title) = title { header { class: "split-pane-head", h3 { class: "m-0", "{title}" } } }
             div { class: "split-pane-body",
                 div { class: "split-pane-side", {left} }
@@ -364,18 +387,20 @@ pub fn Carousel(
     active: usize,
     onchange: EventHandler<usize>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let len = items.len();
     let aria_label = aria_label.unwrap_or_else(|| "轮播".to_string());
     if len == 0 {
         return rsx! { div { class: "stitch-carousel empty-state", role: "region", aria_label, "暂无内容" } };
     }
+    let resolved_component_id = component_id.unwrap_or_else(|| "carousel-default".to_string());
     let current_index = active.min(len - 1);
     let previous_index = wrapping_index(current_index, len, -1);
     let next_index = wrapping_index(current_index, len, 1);
     let current = items[current_index].as_str();
     rsx! {
-        section { class: "stitch-carousel", role: "region", aria_label, aria_roledescription: "carousel", "data-component-id": "carousel-default", "data-component-type": "carousel", "data-component-variant": "default",
+        section { class: "stitch-carousel", role: "region", aria_label, aria_roledescription: "carousel", "data-component-id": resolved_component_id, "data-component-type": "carousel", "data-component-variant": "default",
             button { class: "carousel-control", r#type: "button", aria_label: "上一项", onclick: move |_| onchange.call(previous_index), "‹" }
             div { class: "carousel-stage", aria_live: "polite", "{current}" }
             button { class: "carousel-control", r#type: "button", aria_label: "下一项", onclick: move |_| onchange.call(next_index), "›" }
@@ -404,10 +429,12 @@ pub fn FloatingActionButton(
     label: String,
     icon: Option<String>,
     onclick: EventHandler<MouseEvent>,
+    component_id: Option<String>,
 ) -> Element {
     let icon = icon.unwrap_or_else(|| "add".to_string());
+    let resolved_component_id = component_id.unwrap_or_else(|| "fab-default".to_string());
     rsx! {
-        button { class: "stitch-floating-action-button", r#type: "button", aria_label: label.as_str(), title: label.as_str(), onclick: move |evt| onclick.call(evt), "data-component-id": "fab-default", "data-component-type": "floating-action-button", "data-component-variant": "default",
+        button { class: "stitch-floating-action-button", r#type: "button", aria_label: label.as_str(), title: label.as_str(), onclick: move |evt| onclick.call(evt), "data-component-id": resolved_component_id, "data-component-type": "floating-action-button", "data-component-variant": "default",
             {Icon(&icon, "material-symbols-outlined")}
         }
     }
@@ -419,10 +446,13 @@ pub fn FloatingToolbar(
     items: Vec<String>,
     title: Option<String>,
     onchoose: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let title = title.unwrap_or_else(|| "浮动工具栏".to_string());
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "floating-toolbar-default".to_string());
     rsx! {
-        div { class: "stitch-floating-toolbar", role: "toolbar", aria_label: title, "data-component-id": "floating-toolbar-default", "data-component-type": "floating-toolbar", "data-component-variant": "default",
+        div { class: "stitch-floating-toolbar", role: "toolbar", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "floating-toolbar", "data-component-variant": "default",
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 rsx! { button { r#type: "button", aria_label: item.as_str(), title: item.as_str(), onclick: move |_| onchoose.call(value.to_string()), "{item}" } }

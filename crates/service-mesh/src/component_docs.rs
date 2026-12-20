@@ -555,9 +555,9 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "carousel",
         title: "Carousel",
         category: "data",
-        summary: "轮播/横滑内容；items + index + onchange.",
-        props: &["items: Vec<String>", "index: usize", "onchange"],
-        snippet: "items: vec![], index: 0, onchange",
+        summary: "轮播/横滑内容；items + active + onchange；可选 component_id 覆盖定位 id。",
+        props: &["items: Vec<String>", "active: usize", "onchange", "component_id"],
+        snippet: "items: vec![], active: 0, onchange",
     },
     PrimitiveDoc {
         id: "steps",
