@@ -342,3 +342,38 @@ fn interactive_card_with_actions_renders_boundary_handlers() {
         listeners.join(", ")
     );
 }
+
+fn render_select_error() -> Element {
+    rsx! {
+        ui_components::Select {
+            label: "平台".to_string(),
+            value: "web".to_string(),
+            options: vec!["web".to_string()],
+            onchange: move |_| {},
+            error: Some("请选择".to_string()),
+        }
+    }
+}
+
+#[test]
+fn select_error_renders_alert_role_and_invalid_state() {
+    let mut dom = VirtualDom::new(render_select_error);
+    let mut collector = Collector::default();
+    dom.rebuild(&mut collector);
+    assert!(
+        collector
+            .attributes
+            .iter()
+            .any(|(k, v)| k == "role" && v == "alert"),
+        "Select error 应使用 role=alert: {:?}",
+        collector.attributes
+    );
+    assert!(
+        collector
+            .attributes
+            .iter()
+            .any(|(k, v)| k == "aria-invalid" && v == "true"),
+        "Select error 应设置 aria-invalid=true: {:?}",
+        collector.attributes
+    );
+}
