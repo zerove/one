@@ -300,31 +300,30 @@ pub fn Select(
                     aria_readonly: readonly.to_string(),
                     aria_describedby: describedby,
                     {options.iter().map(|option| {
-                        let option_value = option.clone();
-                        let option_for_change = option.clone();
-                        let is_selected = selected_values.iter().any(|item| item == &option_value);
-                        let next_values = selected_values.clone();
+                        let option_label = option.as_str();
+                        let is_selected = selected_values.iter().any(|item| item == option);
+                        let mut next: Vec<&str> = selected_values.iter().map(String::as_str).collect();
+                        if let Some(pos) = next.iter().position(|item| *item == option_label) {
+                            next.remove(pos);
+                        } else {
+                            next.push(option_label);
+                        }
+                        let next_value = next.join(",");
                         rsx! {
                             span { class: "stitch-select-multiple-option",
                                 input {
                                     r#type: "checkbox",
                                     checked: is_selected,
                                     disabled: disabled.unwrap_or(false),
-                                    aria_label: option_value.clone(),
+                                    aria_label: option_label,
                                     onchange: move |_| {
                                         if readonly || disabled.unwrap_or(false) {
                                             return;
                                         }
-                                        let mut next = next_values.clone();
-                                        if let Some(pos) = next.iter().position(|item| item == &option_for_change) {
-                                            next.remove(pos);
-                                        } else {
-                                            next.push(option_for_change.clone());
-                                        }
-                                        onchange.call(next.join(","));
+                                        onchange.call(String::from(next_value.as_str()));
                                     },
                                 }
-                                span { "{option_value}" }
+                                span { "{option_label}" }
                             }
                         }
                     })}
@@ -332,7 +331,7 @@ pub fn Select(
             } else {
                 select {
                     class: "field-input",
-                    id: id.clone(),
+                    id: id.as_deref().map(ToOwned::to_owned),
                     value: "{value}",
                     disabled: disabled.unwrap_or(false),
                     required: required.unwrap_or(false),
