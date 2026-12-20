@@ -91,6 +91,7 @@ pub fn Calendar(
     month: Option<String>,
     onchange: EventHandler<String>,
     onmonthchange: Option<EventHandler<String>>,
+    component_id: Option<String>,
 ) -> Element {
     let view_month = month
         .filter(|month| parse_month(month).is_some())
@@ -108,8 +109,9 @@ pub fn Calendar(
     let previous_month = shared_str(&shift_month(&month_label, -1));
     let next_month = shared_str(&shift_month(&month_label, 1));
     let weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+    let resolved_component_id = component_id.unwrap_or_else(|| "calendar-default".to_string());
     rsx! {
-        section { class: "stitch-calendar", aria_label: "日历", "data-component-id": "calendar-default", "data-component-type": "calendar", "data-component-variant": "default",
+        section { class: "stitch-calendar", aria_label: "日历", "data-component-id": resolved_component_id, "data-component-type": "calendar", "data-component-variant": "default",
             header { class: "calendar-head",
                 button { r#type: "button", aria_label: "上一个月", onclick: move |_| { if let Some(onmonthchange) = onmonthchange { onmonthchange.call(previous_month.to_string()); } }, "‹" }
                 strong { "{month_label}" }
@@ -208,9 +210,15 @@ pub fn DateRangePicker(
 
 /// TimePicker 组件。
 #[component]
-pub fn TimePicker(label: String, value: String, onchange: EventHandler<String>) -> Element {
+pub fn TimePicker(
+    label: String,
+    value: String,
+    onchange: EventHandler<String>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "time-picker-default".to_string());
     rsx! {
-        label { class: "field stitch-time-picker", "data-component-id": "time-picker-default", "data-component-type": "time-picker", "data-component-variant": "default",
+        label { class: "field stitch-time-picker", "data-component-id": resolved_component_id, "data-component-type": "time-picker", "data-component-variant": "default",
             span { class: "field-label", "{label}" }
             input { class: "field-input", r#type: "time", value: "{value}", oninput: move |evt| onchange.call(evt.value()) }
         }
@@ -226,9 +234,11 @@ pub fn StepperInput(
     max: Option<i64>,
     step: Option<i64>,
     onchange: EventHandler<i64>,
+    component_id: Option<String>,
 ) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| "stepper-input-default".to_string());
     rsx! {
-        div { class: "stitch-stepper-input", "data-component-id": "stepper-input-default", "data-component-type": "stepper-input", "data-component-variant": "default",
+        div { class: "stitch-stepper-input", "data-component-id": resolved_component_id, "data-component-type": "stepper-input", "data-component-variant": "default",
             NumberInput { label, value, min, max, step, onchange }
         }
     }
@@ -236,9 +246,16 @@ pub fn StepperInput(
 
 /// CreditCardInput 组件。
 #[component]
-pub fn CreditCardInput(label: String, value: String, onchange: EventHandler<String>) -> Element {
+pub fn CreditCardInput(
+    label: String,
+    value: String,
+    onchange: EventHandler<String>,
+    component_id: Option<String>,
+) -> Element {
     let brand = credit_card_brand(&value);
-    rsx! { label { class: "field stitch-credit-card-input", "data-component-id": "credit-card-input-default", "data-component-type": "credit-card-input", "data-component-variant": brand.to_lowercase(), span { class: "field-label", "{label}" } div { class: "credit-card-input-wrap", input { class: "field-input", r#type: "text", value: "{value}", placeholder: "4242 4242 4242 4242", inputmode: "numeric", autocomplete: "cc-number", oninput: move |evt| onchange.call(evt.value()) } span { class: "badge", "{brand}" } } } }
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "credit-card-input-default".to_string());
+    rsx! { label { class: "field stitch-credit-card-input", "data-component-id": resolved_component_id, "data-component-type": "credit-card-input", "data-component-variant": brand.to_lowercase(), span { class: "field-label", "{label}" } div { class: "credit-card-input-wrap", input { class: "field-input", r#type: "text", value: "{value}", placeholder: "4242 4242 4242 4242", inputmode: "numeric", autocomplete: "cc-number", oninput: move |evt| onchange.call(evt.value()) } span { class: "badge", "{brand}" } } } }
 }
 
 pub(crate) fn credit_card_brand(value: &str) -> &'static str {
@@ -266,6 +283,7 @@ pub fn CronPicker(
     value: String,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "Cron 表达式".to_string());
     let presets = [
@@ -276,7 +294,8 @@ pub fn CronPicker(
         "0 0 * * *",
         "0 0 1 * *",
     ];
-    rsx! { section { class: "stitch-cron-picker", "data-component-id": "cron-picker-default", "data-component-type": "cron-picker", "data-component-variant": "default", span { class: "field-label", "{aria_label}" } input { class: "field-input mono", value: "{value}", aria_label, placeholder: "* * * * *", oninput: move |evt| onchange.call(evt.value()) } div { class: "cron-presets", {presets.iter().map(|preset| { let value = shared_str(preset); rsx! { button { class: if value.as_ref() == *preset { "active" } else { "" }, r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{preset}" } } })} } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "cron-picker-default".to_string());
+    rsx! { section { class: "stitch-cron-picker", "data-component-id": resolved_component_id, "data-component-type": "cron-picker", "data-component-variant": "default", span { class: "field-label", "{aria_label}" } input { class: "field-input mono", value: "{value}", aria_label, placeholder: "* * * * *", oninput: move |evt| onchange.call(evt.value()) } div { class: "cron-presets", {presets.iter().map(|preset| { let value = shared_str(preset); rsx! { button { class: if value.as_ref() == *preset { "active" } else { "" }, r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{preset}" } } })} } } }
 }
 
 /// EnvEditor 组件。
@@ -284,6 +303,7 @@ pub fn CronPicker(
 pub fn EnvEditor(
     items: Vec<(String, String)>,
     onchange: EventHandler<Vec<(String, String)>>,
+    component_id: Option<String>,
 ) -> Element {
     // 每行三个 handler 都需要整表快照：共享一份 `Rc<[(String,String)]>`，
     // 点击时才 `to_vec()` 物化（每行由 3 份深拷贝降为 1 份引用计数）。
@@ -293,7 +313,8 @@ pub fn EnvEditor(
         input { class: "field-input mono", value: value, placeholder: "value", aria_label: "环境变量值", oninput: move |evt| { let mut next = items_for_value.to_vec(); next[index].1 = evt.value(); onchange.call(next); } }
         button { r#type: "button", aria_label: "删除环境变量", onclick: move |_| { let mut next = items_for_remove.to_vec(); if index < next.len() { next.remove(index); } onchange.call(next); }, "×" }
     } } })} };
-    rsx! { section { class: "stitch-env-editor", aria_label: "环境变量", "data-component-id": "env-editor-default", "data-component-type": "env-editor", "data-component-variant": "default",
+    let resolved_component_id = component_id.unwrap_or_else(|| "env-editor-default".to_string());
+    rsx! { section { class: "stitch-env-editor", aria_label: "环境变量", "data-component-id": resolved_component_id, "data-component-type": "env-editor", "data-component-variant": "default",
         {rows}
         button { class: "btn-outline", r#type: "button", onclick: move |_| { let mut next = shared_items.to_vec(); next.push((String::new(), String::new())); onchange.call(next); }, "添加变量" }
     } }
@@ -317,13 +338,16 @@ pub fn RichTextEditor(
     value: String,
     onchange: EventHandler<String>,
     placeholder: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let placeholder = placeholder.unwrap_or_else(|| "输入富文本…".to_string());
     let shared = shared_str(&value);
     let value_for_bold = shared.clone();
     let value_for_italic = shared.clone();
     let value_for_list = shared;
-    rsx! { section { class: "stitch-rich-text-editor", "data-component-id": "rich-text-editor-default", "data-component-type": "rich-text-editor", "data-component-variant": "default", div { class: "rich-text-toolbar", role: "toolbar", aria_label: "格式化",
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "rich-text-editor-default".to_string());
+    rsx! { section { class: "stitch-rich-text-editor", "data-component-id": resolved_component_id, "data-component-type": "rich-text-editor", "data-component-variant": "default", div { class: "rich-text-toolbar", role: "toolbar", aria_label: "格式化",
         button { r#type: "button", aria_label: "加粗", onclick: move |_| { let next = if value_for_bold.is_empty() { "**粗体**".to_string() } else { format!("{value_for_bold}**粗体**") }; onchange.call(next); }, "B" }
         button { r#type: "button", aria_label: "斜体", onclick: move |_| { let next = if value_for_italic.is_empty() { "_斜体_".to_string() } else { format!("{value_for_italic}_斜体_") }; onchange.call(next); }, "I" }
         button { r#type: "button", aria_label: "列表", onclick: move |_| { let next = if value_for_list.is_empty() { "\n- 列表项".to_string() } else { format!("{value_for_list}\n- 列表项") }; onchange.call(next); }, "List" }
@@ -338,12 +362,14 @@ pub fn PromptInput(
     pending: bool,
     oninput: EventHandler<String>,
     onsubmit: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let placeholder = placeholder.unwrap_or_else(|| "输入指令…".to_string());
     let can_submit = !value.trim().is_empty() && !pending;
     let submit_value = shared_str(&value);
+    let resolved_component_id = component_id.unwrap_or_else(|| "prompt-input-default".to_string());
     rsx! {
-        form { class: "stitch-prompt-input", aria_label: "提示输入", "data-component-id": "prompt-input-default", "data-component-type": "prompt-input", "data-component-variant": "default",
+        form { class: "stitch-prompt-input", aria_label: "提示输入", "data-component-id": resolved_component_id, "data-component-type": "prompt-input", "data-component-variant": "default",
             onsubmit: move |evt| { evt.prevent_default(); if can_submit { onsubmit.call(submit_value.to_string()); } },
             textarea { class: "field-input", value: "{value}", placeholder, disabled: pending, aria_label: "提示", oninput: move |evt| oninput.call(evt.value()) }
             button { class: "btn-primary", r#type: "submit", disabled: !can_submit, aria_busy: pending.to_string(), if pending { "运行中…" } else { "发送" } }
@@ -464,13 +490,16 @@ pub fn CascadeSelect(
     value_secondary: String,
     onchange_primary: EventHandler<String>,
     onchange_secondary: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
     let secondary_options = options
         .iter()
         .find(|(name, _)| *name == value_primary)
         .map(|(_, children)| children.as_slice())
         .unwrap_or(&[]);
-    rsx! { section { class: "stitch-cascade-select", "data-component-id": "cascade-select-default", "data-component-type": "cascade-select", "data-component-variant": "default",
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "cascade-select-default".to_string());
+    rsx! { section { class: "stitch-cascade-select", "data-component-id": resolved_component_id, "data-component-type": "cascade-select", "data-component-variant": "default",
         label { class: "field", span { class: "field-label", "一级" } select { class: "field-input", value: "{value_primary}", onchange: move |evt| { onchange_primary.call(evt.value()); onchange_secondary.call(String::new()); }, {options.iter().map(|(name, _)| rsx! { option { value: name, "{name}" } })} } }
         label { class: "field", span { class: "field-label", "二级" } select { class: "field-input", value: "{value_secondary}", onchange: move |evt| onchange_secondary.call(evt.value()), option { value: "", "请选择" } {secondary_options.iter().map(|name| rsx! { option { value: name, "{name}" } })} } }
     } }
@@ -483,9 +512,12 @@ pub fn AddressPicker(
     regions: Vec<String>,
     onchange: EventHandler<String>,
     label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let label = label.unwrap_or_else(|| "地址".to_string());
-    rsx! { section { class: "stitch-address-picker", "data-component-id": "address-picker-default", "data-component-type": "address-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "field-input", value: "{value}", placeholder: "详细地址", oninput: move |evt| onchange.call(evt.value()) } if !regions.is_empty() { div { class: "address-picker-regions", {regions.iter().map(|region| { let value = shared_str(region); rsx! { button { r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{region}" } } })} } } } }
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "address-picker-default".to_string());
+    rsx! { section { class: "stitch-address-picker", "data-component-id": resolved_component_id, "data-component-type": "address-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "field-input", value: "{value}", placeholder: "详细地址", oninput: move |evt| onchange.call(evt.value()) } if !regions.is_empty() { div { class: "address-picker-regions", {regions.iter().map(|region| { let value = shared_str(region); rsx! { button { r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{region}" } } })} } } } }
 }
 
 /// Mention 组件。
@@ -497,6 +529,7 @@ pub fn Mention(
     oninput: EventHandler<String>,
     onchoose: EventHandler<String>,
     ontoggle: EventHandler<bool>,
+    component_id: Option<String>,
 ) -> Element {
     let query = value
         .rfind('@')
@@ -508,5 +541,6 @@ pub fn Mention(
         .take(8)
         .cloned()
         .collect::<Vec<_>>();
-    rsx! { div { class: "stitch-mention", "data-component-id": "mention-default", "data-component-type": "mention", "data-component-variant": "default", input { class: "field-input", value: "{value}", placeholder: "输入 @ 提及…", oninput: move |evt| { let value = evt.value(); let mentioned = value.contains('@'); oninput.call(value); ontoggle.call(mentioned); } } if open { ul { class: "stitch-dropdown-menu", role: "listbox", if visible.is_empty() { li { class: "kpi-note", "无匹配" } } else { {visible.iter().map(|item| { let name = shared_str(item); rsx! { li { button { r#type: "button", role: "option", onclick: move |_| { onchoose.call(name.to_string()); ontoggle.call(false); }, "@{item}" } } } })} } } } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "mention-default".to_string());
+    rsx! { div { class: "stitch-mention", "data-component-id": resolved_component_id, "data-component-type": "mention", "data-component-variant": "default", input { class: "field-input", value: "{value}", placeholder: "输入 @ 提及…", oninput: move |evt| { let value = evt.value(); let mentioned = value.contains('@'); oninput.call(value); ontoggle.call(mentioned); } } if open { ul { class: "stitch-dropdown-menu", role: "listbox", if visible.is_empty() { li { class: "kpi-note", "无匹配" } } else { {visible.iter().map(|item| { let name = shared_str(item); rsx! { li { button { r#type: "button", role: "option", onclick: move |_| { onchoose.call(name.to_string()); ontoggle.call(false); }, "@{item}" } } } })} } } } } }
 }

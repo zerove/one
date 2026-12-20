@@ -539,9 +539,9 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "calendar",
         title: "Calendar",
         category: "forms",
-        summary: "日期选择/日历；value + onchange.",
-        props: &["label", "value", "onchange"],
-        snippet: "label: \"日期\".to_string(), value, onchange",
+        summary: "日期选择/日历；value + onchange；可选 component_id 覆盖定位 id。",
+        props: &["value", "month", "onchange", "onmonthchange", "component_id"],
+        snippet: "value, month: None, onchange, onmonthchange: None",
     },
     PrimitiveDoc {
         id: "rating",
