@@ -886,6 +886,7 @@ pub fn Button() -> Element {
                     Toggle { label: "Disabled toggle".to_string(), checked: checked(), onchange: move |_| {}, disabled: Some(true) }
                     Select { label: "Required select".to_string(), value: selected(), options: platforms.clone(), onchange: move |value| selected.set(value), id: Some("select-required".to_string()), required: Some(true) }
                     Select { label: "Disabled select".to_string(), value: selected(), options: platforms.clone(), onchange: move |_| {}, disabled: Some(true) }
+                    Select { label: "Readonly select".to_string(), value: selected(), options: platforms.clone(), onchange: move |value: String| last_event.set(format!("Select Readonly onchange: {value}")), readonly: Some(true), id: Some("select-readonly".to_string()) }
                     Select { label: "Error select".to_string(), value: selected(), options: platforms.clone(), onchange: move |value| selected.set(value), id: Some("select-error".to_string()), error: Some("请选择有效选项".to_string()) }
                 }
                 article { class: "card extended-demo",

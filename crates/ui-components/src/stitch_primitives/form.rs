@@ -199,6 +199,7 @@ pub fn Select(
     onchange: EventHandler<String>,
     id: Option<String>,
     disabled: Option<bool>,
+    readonly: Option<bool>,
     required: Option<bool>,
     class: Option<String>,
     error: Option<String>,
@@ -207,11 +208,14 @@ pub fn Select(
     component_id: Option<String>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
+    let readonly = readonly.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
         if has_error {
             "select-native-error".to_string()
         } else if disabled.unwrap_or(false) {
             "select-native-disabled".to_string()
+        } else if readonly {
+            "select-native-readonly".to_string()
         } else {
             "select-native".to_string()
         }
@@ -245,7 +249,7 @@ pub fn Select(
             r#for: id.as_deref(),
             "data-component-id": resolved_component_id,
             "data-component-type": "select",
-            "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "native" },
+            "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else if readonly { "readonly" } else { "native" },
             span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
             select {
                 class: "field-input",
@@ -254,8 +258,9 @@ pub fn Select(
                 disabled: disabled.unwrap_or(false),
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
+                aria_readonly: readonly.to_string(),
                 aria_describedby: describedby,
-                onchange: move |evt| onchange.call(evt.value()),
+                onchange: move |evt| { if !readonly { onchange.call(evt.value()); } },
                 if let Some(placeholder) = placeholder.filter(|text| !text.is_empty()) {
                     option { value: "", selected: value.is_empty(), disabled: required.unwrap_or(false), "{placeholder}" }
                 }

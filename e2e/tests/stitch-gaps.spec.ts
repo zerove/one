@@ -50,6 +50,20 @@ test('Tabs disabled variant contract on playground', async ({ page }) => {
   await expect(tabButtons.nth(0)).toHaveAttribute('aria-selected', 'true');
 });
 
+test('Select readonly variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const select = page.locator('[data-component-id="select-native-readonly"]');
+  await expect(select).toHaveAttribute('data-component-type', 'select');
+  await expect(select).toHaveAttribute('data-component-variant', 'readonly');
+  const control = select.locator('select');
+  await expect(control).not.toBeDisabled();
+  await expect(control).toHaveAttribute('aria-readonly', 'true');
+  await expect(control).toHaveValue('desktop');
+  await control.selectOption('web');
+  await expect(page.locator('.scaffold-side .terminal')).not.toContainText('Select Readonly onchange');
+});
+
 test('DatePicker error variant contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
