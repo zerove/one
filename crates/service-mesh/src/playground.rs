@@ -8,6 +8,7 @@ use crate::web_ui::{WebSubnav, WebTab};
 pub fn Playground() -> Element {
     let mut text = use_signal(|| "Dioxus".to_string());
     let mut selected = use_signal(|| "desktop".to_string());
+    let mut selected_multi = use_signal(|| "desktop,web".to_string());
     let mut placeholder_selected = use_signal(String::new);
     let mut checked = use_signal(|| true);
     let mut radio_value = use_signal(|| "desktop".to_string());
@@ -903,6 +904,7 @@ pub fn Button() -> Element {
                     Select { label: "Required select".to_string(), value: selected(), options: platforms.clone(), onchange: move |value| selected.set(value), id: Some("select-required".to_string()), required: Some(true) }
                     Select { label: "Disabled select".to_string(), value: selected(), options: platforms.clone(), onchange: move |_| {}, disabled: Some(true) }
                     Select { label: "Readonly select".to_string(), value: selected(), options: platforms.clone(), onchange: move |value: String| last_event.set(format!("Select Readonly onchange: {value}")), readonly: Some(true), id: Some("select-readonly".to_string()) }
+                    Select { label: "Multiple select".to_string(), value: selected_multi(), options: platforms.clone(), onchange: move |value: String| { selected_multi.set(value.clone()); last_event.set(format!("Select Multiple onchange: {value}")); }, multiple: Some(true), id: Some("select-multiple".to_string()) }
                     Select { label: "Error select".to_string(), value: selected(), options: platforms.clone(), onchange: move |value| selected.set(value), id: Some("select-error".to_string()), error: Some("请选择有效选项".to_string()) }
                 }
                 article { class: "card extended-demo",

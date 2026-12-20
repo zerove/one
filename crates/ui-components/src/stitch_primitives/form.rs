@@ -206,11 +206,23 @@ pub fn Select(
     description: Option<String>,
     placeholder: Option<String>,
     component_id: Option<String>,
+    multiple: Option<bool>,
 ) -> Element {
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let readonly = readonly.unwrap_or(false);
+    let multiple = multiple.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
-        if has_error {
+        if multiple {
+            if has_error {
+                "select-multiple-error".to_string()
+            } else if disabled.unwrap_or(false) {
+                "select-multiple-disabled".to_string()
+            } else if readonly {
+                "select-multiple-readonly".to_string()
+            } else {
+                "select-multiple".to_string()
+            }
+        } else if has_error {
             "select-native-error".to_string()
         } else if disabled.unwrap_or(false) {
             "select-native-disabled".to_string()
@@ -243,31 +255,99 @@ pub fn Select(
     } else {
         None
     };
+    let selected_values: Vec<String> = if multiple {
+        value
+            .split(',')
+            .map(|item| item.trim().to_string())
+            .filter(|item| !item.is_empty())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let variant = if multiple {
+        if has_error {
+            "multiple-error"
+        } else if disabled.unwrap_or(false) {
+            "multiple-disabled"
+        } else if readonly {
+            "multiple-readonly"
+        } else {
+            "multiple"
+        }
+    } else if has_error {
+        "error"
+    } else if disabled.unwrap_or(false) {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "native"
+    };
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
+            r#for: if multiple { None } else { id.as_deref() },
             "data-component-id": resolved_component_id,
             "data-component-type": "select",
-            "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else if readonly { "readonly" } else { "native" },
+            "data-component-variant": variant,
             span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
-            select {
-                class: "field-input",
-                id,
-                value: "{value}",
-                disabled: disabled.unwrap_or(false),
-                required: required.unwrap_or(false),
-                aria_invalid: has_error.to_string(),
-                aria_readonly: readonly.to_string(),
-                aria_describedby: describedby,
-                onchange: move |evt| { if !readonly { onchange.call(evt.value()); } },
-                if let Some(placeholder) = placeholder.filter(|text| !text.is_empty()) {
-                    option { value: "", selected: value.is_empty(), disabled: required.unwrap_or(false), "{placeholder}" }
+            if multiple {
+                div {
+                    class: "field-input stitch-select-multiple",
+                    id: id.as_deref(),
+                    role: "group",
+                    aria_invalid: has_error.to_string(),
+                    aria_readonly: readonly.to_string(),
+                    aria_describedby: describedby,
+                    {options.iter().map(|option| {
+                        let option_value = option.clone();
+                        let option_for_change = option.clone();
+                        let is_selected = selected_values.iter().any(|item| item == &option_value);
+                        let next_values = selected_values.clone();
+                        rsx! {
+                            span { class: "stitch-select-multiple-option",
+                                input {
+                                    r#type: "checkbox",
+                                    checked: is_selected,
+                                    disabled: disabled.unwrap_or(false),
+                                    aria_label: option_value.clone(),
+                                    onchange: move |_| {
+                                        if readonly || disabled.unwrap_or(false) {
+                                            return;
+                                        }
+                                        let mut next = next_values.clone();
+                                        if let Some(pos) = next.iter().position(|item| item == &option_for_change) {
+                                            next.remove(pos);
+                                        } else {
+                                            next.push(option_for_change.clone());
+                                        }
+                                        onchange.call(next.join(","));
+                                    },
+                                }
+                                span { "{option_value}" }
+                            }
+                        }
+                    })}
                 }
-                {options.iter().map(|option| {
-                    let selected = *option == value;
-                    rsx! { option { value: "{option}", selected, "{option}" } }
-                })}
+            } else {
+                select {
+                    class: "field-input",
+                    id: id.clone(),
+                    value: "{value}",
+                    disabled: disabled.unwrap_or(false),
+                    required: required.unwrap_or(false),
+                    aria_invalid: has_error.to_string(),
+                    aria_readonly: readonly.to_string(),
+                    aria_describedby: describedby,
+                    onchange: move |evt| { if !readonly { onchange.call(evt.value()); } },
+                    if let Some(placeholder) = placeholder.filter(|text| !text.is_empty()) {
+                        option { value: "", selected: value.is_empty(), disabled: required.unwrap_or(false), "{placeholder}" }
+                    }
+                    {options.iter().map(|option| {
+                        let selected = *option == value;
+                        rsx! { option { value: "{option}", selected, "{option}" } }
+                    })}
+                }
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
                 p { class: "field-error", id: error_id.as_deref(), role: "status", "{error}" }

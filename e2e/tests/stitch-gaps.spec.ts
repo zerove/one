@@ -104,6 +104,24 @@ test('Select readonly variant contract on playground', async ({ page }) => {
   await expect(page.locator('.scaffold-side .terminal')).not.toContainText('Select Readonly onchange');
 });
 
+test('Select multiple variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const select = page.locator('[data-component-id="select-multiple"]');
+  await expect(select).toHaveAttribute('data-component-type', 'select');
+  await expect(select).toHaveAttribute('data-component-variant', 'multiple');
+  const desktop = select.getByRole('checkbox', { name: 'desktop' });
+  const web = select.getByRole('checkbox', { name: 'web' });
+  const mobile = select.getByRole('checkbox', { name: 'mobile' });
+  await expect(desktop).toBeChecked();
+  await expect(web).toBeChecked();
+  await expect(mobile).not.toBeChecked();
+  await mobile.check();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Select Multiple onchange: desktop,web,mobile');
+  await desktop.uncheck();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('Select Multiple onchange: web,mobile');
+});
+
 test('DatePicker error variant contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });

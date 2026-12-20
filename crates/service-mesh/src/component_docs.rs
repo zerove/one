@@ -235,7 +235,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "select",
         title: "Select",
         category: "forms",
-        summary: "受控下拉选择；支持 placeholder/error/disabled/readonly/required/description，可选 component_id 覆盖定位 id。",
+        summary: "受控下拉选择；支持 placeholder/error/disabled/readonly/required/description/multiple，可选 component_id 覆盖定位 id。",
         props: &[
             "label",
             "value",
@@ -245,6 +245,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "disabled",
             "readonly",
             "required",
+            "multiple",
             "placeholder",
             "error",
             "description",
