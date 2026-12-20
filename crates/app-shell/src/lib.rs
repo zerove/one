@@ -301,6 +301,7 @@ button.btn-primary { border: none; background: var(--primary); color: var(--on-p
 .stitch-table th { text-align: left; padding: var(--gutter-sm) var(--gutter-md); border-bottom: 1px solid var(--outline-variant); color: var(--on-surface-variant); background: var(--surface-container-low); font-size: 11px; letter-spacing: 0.04em; }
 .stitch-table td { padding: var(--gutter-sm) var(--gutter-md); border-bottom: 1px solid var(--outline-variant); font-size: 14px; }
 .stitch-table tr:last-child td { border-bottom: none; }
+.stitch-table-compact th, .stitch-table-compact td { padding: var(--gutter-xs) var(--gutter-md); }
 
 .stitch-accordion { border: 1px solid var(--outline-variant); border-radius: var(--rounded-md); background: var(--surface-container-lowest); overflow: hidden; }
 .stitch-accordion-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-md); padding: var(--gutter-sm) var(--gutter-md); border: none; background: transparent; color: var(--on-surface); cursor: pointer; }

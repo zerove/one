@@ -13,6 +13,7 @@ pub fn Table(
     empty_message: Option<String>,
     class: Option<String>,
     variant: Option<String>,
+    density: Option<String>,
     id: Option<String>,
     selected_rows: Option<Vec<usize>>,
     ontoggle_row: Option<EventHandler<usize>>,
@@ -30,6 +31,13 @@ pub fn Table(
         }
     }
     let rendered_variant = variant.unwrap_or_else(|| "standard".to_string());
+    let rendered_density = match density.as_deref() {
+        Some("compact") => "compact",
+        _ => "comfortable",
+    };
+    if rendered_density == "compact" {
+        rendered_class.push_str(" stitch-table-compact");
+    }
     let selectable = rendered_variant == "sortable-selectable" || ontoggle_row.is_some();
     let sortable = rendered_variant == "sortable-selectable" || onsort.is_some();
     let selected_rows = selected_rows.unwrap_or_default();
@@ -58,6 +66,7 @@ pub fn Table(
             "data-component-id": resolved_component_id,
             "data-component-type": "table",
             "data-component-variant": rendered_variant.as_str(),
+            "data-component-density": rendered_density,
             if let Some(caption) = caption.filter(|text| !text.is_empty()) { caption { "{caption}" } }
             thead {
                 tr {

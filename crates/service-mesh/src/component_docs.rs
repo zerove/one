@@ -314,7 +314,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "table",
         title: "Table",
         category: "data",
-        summary: "表格；支持 caption/empty/排序/行选择，可选 component_id 覆盖定位 id。",
+        summary: "表格；支持 caption/empty/排序/行选择与 density(comfortable/compact)，可选 component_id 覆盖定位 id。",
         props: &[
             "headers: Vec<String>",
             "rows: Vec<Vec<String>>",
@@ -323,6 +323,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "selected_rows",
             "ontoggle_row",
             "onsort",
+            "density",
             "id",
             "component_id",
         ],

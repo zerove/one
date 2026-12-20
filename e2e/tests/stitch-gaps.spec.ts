@@ -11,6 +11,22 @@ test('Table standard variant contract on playground', async ({ page }) => {
   await expect(table).toContainText('Desktop');
 });
 
+test('Table compact density contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const table = page.locator('[data-component-id="table-compact"]');
+  await expect(table).toHaveAttribute('data-component-type', 'table');
+  await expect(table).toHaveAttribute('data-component-variant', 'standard');
+  await expect(table).toHaveAttribute('data-component-density', 'compact');
+  await expect(table).toHaveClass(/stitch-table-compact/);
+  await expect(table).toContainText('紧凑表格');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table.locator('tbody td').first()).toHaveCSS('padding-top', '4px');
+  const standard = page.locator('[data-component-id="table-standard"]').filter({ hasText: '标准表格' });
+  await expect(standard).toHaveAttribute('data-component-density', 'comfortable');
+  await expect(standard.locator('tbody td').first()).toHaveCSS('padding-top', '8px');
+});
+
 test('Accordion group variant contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });

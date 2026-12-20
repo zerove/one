@@ -954,6 +954,19 @@ pub fn Button() -> Element {
                         variant: Some("standard".to_string()),
                         id: Some("table-standard-demo".to_string()),
                     }
+                    Table {
+                        headers: vec!["平台".to_string(), "状态".to_string()],
+                        rows: vec![
+                            vec!["Desktop".to_string(), "ok".to_string()],
+                            vec!["Web".to_string(), "ok".to_string()],
+                        ],
+                        caption: Some("紧凑表格".to_string()),
+                        empty_message: Some("暂无数据".to_string()),
+                        variant: Some("standard".to_string()),
+                        density: Some("compact".to_string()),
+                        component_id: Some("table-compact".to_string()),
+                        id: Some("table-compact-demo".to_string()),
+                    }
                 }
                 article { class: "card extended-demo",
                     h2 { "table empty state" }
