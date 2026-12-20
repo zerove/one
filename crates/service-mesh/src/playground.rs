@@ -22,6 +22,7 @@ pub fn Playground() -> Element {
     let mut open_modal = use_signal(|| false);
     let mut open_modal_sm = use_signal(|| false);
     let mut open_modal_lg = use_signal(|| false);
+    let mut open_modal_non_modal = use_signal(|| false);
     let mut last_event = use_signal(|| "就绪".to_string());
     let mut palette_open = use_signal(|| false);
     let mut palette_query = use_signal(String::new);
@@ -1115,6 +1116,19 @@ pub fn Button() -> Element {
                         aria_label: Some("禁用标签页".to_string()),
                         disabled: Some(true),
                         component_id: Some("tabs-disabled".to_string()),
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "modal non-modal variants" }
+                    Modal {
+                        title: "Modal Non-modal".to_string(),
+                        open: open_modal_non_modal(),
+                        ontoggle: move |value| open_modal_non_modal.set(value),
+                        non_modal: Some(true),
+                        actions: Some(rsx! {
+                            Button { label: "知道了".to_string(), onclick: move |_| open_modal_non_modal.set(false) }
+                        }),
+                        p { "非模态对话框内容" }
                     }
                 }
             }

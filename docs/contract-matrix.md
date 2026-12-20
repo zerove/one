@@ -23,7 +23,7 @@
 
 参考：Stitch `Dioxus Fullstack Suite`（project `18095159954696214475`）组件库/交互文档屏幕。
 
-- 已覆盖（playground/docs 可见）：Button `primary/secondary/ghost/danger/icon/with-icon/loading/disabled` + `sm/md/lg` 尺寸；Input 默认/只读/错误/禁用；Select 默认/占位/错误/禁用；Checkbox/Radio 默认+description；Slider 默认/错误/禁用（含刻度+当前值）；DatePicker/TimePicker 默认/错误/禁用；Accordion/Tabs 默认/禁用（含 Accordion group、Tabs with-icon）；Modal `sm/md/lg` 尺寸、关闭/动作区；Toast `default/info/warning/success/error`（部分在扩展区）；Card `elevated/action/interactive` + subtitle/actions。
+- 已覆盖（playground/docs 可见）：Button `primary/secondary/ghost/danger/icon/with-icon/loading/disabled` + `sm/md/lg` 尺寸；Input 默认/只读/错误/禁用；Select 默认/占位/错误/禁用；Checkbox/Radio 默认+description；Slider 默认/错误/禁用（含刻度+当前值）；DatePicker/TimePicker 默认/错误/禁用；Accordion/Tabs 默认/禁用（含 Accordion group、Tabs with-icon）；Modal `sm/md/lg` 尺寸/非模态、关闭/动作区；Toast `default/info/warning/success/error`（部分在扩展区）；Card `elevated/action/interactive` + subtitle/actions。
 - 契约约定：`data-component-id` 默认表示稳定变体锚点；需要多实例定位时使用可选 `component_id` 覆盖（保持 `variant` 语义不变），e2e 优先用容器/文本/variant 定位。
 - 例外：`CodeBlock`/`EmptyState` 当前 e2e 契约明确无 `data-component-*`（`e2e/tests/stitch-datax.spec.ts`），变更前需先改契约与测试。
-- 仍缺（后续）：更多组件的 Stitch 细粒度变体（如 Select 只读/多选、Table 密度/分页联动、Modal 尺寸/非模态）需按需补齐；新增同 variant 多实例时保持 e2e 容器/文本定位与视觉基线同步更新。
+- 仍缺（后续）：更多组件的 Stitch 细粒度变体（如 Select 只读/多选、Table 密度/分页联动）需按需补齐；新增同 variant 多实例时保持 e2e 容器/文本定位与视觉基线同步更新。

@@ -363,7 +363,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "modal",
         title: "Modal",
         category: "overlays",
-        summary: "受控 modal；支持 size(sm/md/lg)、关闭按钮与可选 actions，可选 component_id 覆盖定位 id。",
+        summary: "受控 modal；支持 size(sm/md/lg)、非模态(non_modal)、关闭按钮与可选 actions，可选 component_id 覆盖定位 id。",
         props: &[
             "title",
             "children",
@@ -372,6 +372,7 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
             "actions",
             "close_label",
             "size",
+            "non_modal",
             "component_id",
         ],
         snippet: "title: \"确认\".to_string(), children, open, ontoggle, size: Some(\"md\".to_string())",

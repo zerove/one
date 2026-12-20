@@ -130,6 +130,23 @@ test('Drawer panel appears on toggle on playground', async ({ page }) => {
   await expect(panel).toContainText('抽屉内容');
 });
 
+test('Modal non-modal variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const modal = page.locator('[data-component-id="modal-non-modal-md"]');
+  await expect(modal).toHaveCount(1);
+  await expect(modal).toHaveAttribute('data-component-type', 'modal');
+  await expect(modal).toHaveAttribute('data-component-variant', 'md');
+  await expect(modal.locator('[role="dialog"]')).toHaveCount(0);
+  await modal.getByRole('button', { name: 'Modal Non-modal' }).click();
+  const dialog = modal.locator('[role="dialog"]');
+  await expect(dialog).toHaveAttribute('aria-modal', 'false');
+  await expect(dialog).toHaveClass(/stitch-modal-non-modal/);
+  await expect(dialog).toContainText('非模态对话框内容');
+  await dialog.getByRole('button', { name: '关闭弹窗' }).click();
+  await expect(modal.locator('[role="dialog"]')).toHaveCount(0);
+});
+
 test('Modal dialog aria-modal contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });

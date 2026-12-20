@@ -264,9 +264,11 @@ pub fn Modal(
     actions: Option<Element>,
     close_label: Option<String>,
     size: Option<String>,
+    non_modal: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
     let close_label = close_label.unwrap_or_else(|| "关闭".to_string());
+    let non_modal = non_modal.unwrap_or(false);
     let size = match size.as_deref() {
         Some("sm") => "sm",
         Some("lg") => "lg",
@@ -277,7 +279,18 @@ pub fn Modal(
         "lg" => "720px",
         _ => "520px",
     };
-    let resolved_component_id = component_id.unwrap_or_else(|| format!("modal-{size}"));
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if non_modal {
+            format!("modal-non-modal-{size}")
+        } else {
+            format!("modal-{size}")
+        }
+    });
+    let dialog_class = if non_modal {
+        format!("stitch-modal stitch-modal-{size} stitch-modal-non-modal")
+    } else {
+        format!("stitch-modal stitch-modal-{size}")
+    };
     rsx! {
         div {
             class: "stitch-modal-wrap",
@@ -287,7 +300,7 @@ pub fn Modal(
             onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
             button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
             if open {
-                div { class: format!("stitch-modal stitch-modal-{size}"), role: "dialog", aria_modal: "true", aria_label: title, style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
+                div { class: dialog_class, role: "dialog", aria_modal: if non_modal { "false" } else { "true" }, aria_label: title, style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
                     div { class: "modal-head", style: "display:flex;align-items:center;justify-content:space-between;gap:8px;",
                         h3 { class: "m-0", "{title}" }
                         button { class: "btn-ghost", r#type: "button", aria_label: "关闭弹窗", onclick: move |_| ontoggle.call(false), "{close_label}" }
