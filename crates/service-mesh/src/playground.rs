@@ -98,6 +98,8 @@ pub fn Playground() -> Element {
     let mut open_accordion_group = use_signal(|| false);
     let mut date_error_value = use_signal(|| "2026-12-09".to_string());
     let mut date_disabled_value = use_signal(|| "2026-12-10".to_string());
+    let mut time_error_value = use_signal(|| "23:45".to_string());
+    let mut time_disabled_value = use_signal(|| "08:15".to_string());
     let mut confirm_default_open = use_signal(|| false);
     let mut pull_refreshing_held = use_signal(|| true);
     let mut table_rows = vec![
@@ -1068,6 +1070,28 @@ pub fn Button() -> Element {
                 article { class: "card extended-demo",
                     h2 { "pagination dark-mobile variants" }
                     Pagination { variant: Some("dark-mobile".to_string()), page: page(), total: 8, onchange: move |value| { page.set(value); last_event.set(format!("Pagination onchange: {value}")); }, page_size: Some(10), total_items: Some(48), class: Some("playground-pagination".to_string()), max_visible: Some(4) }
+                }
+                article { class: "card extended-demo",
+                    h2 { "timepicker error variants" }
+                    TimePicker {
+                        label: "Error time".to_string(),
+                        value: time_error_value(),
+                        onchange: move |value: String| { time_error_value.set(value.clone()); last_event.set(format!("TimePicker Error onchange: {value}")); },
+                        id: Some("time-picker-error-demo".to_string()),
+                        required: Some(true),
+                        error: Some("时间格式无效或超出可选范围".to_string()),
+                    }
+                }
+                article { class: "card extended-demo",
+                    h2 { "timepicker disabled variants" }
+                    TimePicker {
+                        label: "Disabled time".to_string(),
+                        value: time_disabled_value(),
+                        onchange: move |value: String| { time_disabled_value.set(value.clone()); last_event.set(format!("TimePicker Disabled onchange: {value}")); },
+                        id: Some("time-picker-disabled-demo".to_string()),
+                        disabled: Some(true),
+                        description: Some("时间窗口已锁定".to_string()),
+                    }
                 }
             }
         }

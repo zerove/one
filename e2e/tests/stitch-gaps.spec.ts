@@ -44,6 +44,30 @@ test('DatePicker disabled variant contract on playground', async ({ page }) => {
   await expect(picker.locator('input[type="date"]')).toBeDisabled();
 });
 
+test('TimePicker error variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const picker = page.locator('[data-component-id="time-picker-error"]');
+  await expect(picker).toHaveAttribute('data-component-type', 'time-picker');
+  await expect(picker).toHaveAttribute('data-component-variant', 'error');
+  await expect(picker).toHaveClass(/form-field-error/);
+  await expect(picker).toContainText('时间格式无效或超出可选范围');
+  await expect(picker.locator('input[type="time"]')).toHaveAttribute('aria-invalid', 'true');
+  await expect(picker.locator('.field-label')).toContainText('*');
+});
+
+test('TimePicker disabled variant contract on playground', async ({ page }) => {
+  await page.goto('/playground', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
+  const picker = page.locator('[data-component-id="time-picker-disabled"]');
+  await expect(picker).toHaveAttribute('data-component-type', 'time-picker');
+  await expect(picker).toHaveAttribute('data-component-variant', 'disabled');
+  await expect(picker).toHaveClass(/form-field-disabled/);
+  await expect(picker).toContainText('时间窗口已锁定');
+  await expect(picker.locator('input[type="time"]')).toBeDisabled();
+  await expect(picker.locator('input[type="time"]')).toHaveValue('08:15');
+});
+
 test('FileUpload default variant contract on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });

@@ -214,13 +214,71 @@ pub fn TimePicker(
     label: String,
     value: String,
     onchange: EventHandler<String>,
+    id: Option<String>,
+    disabled: Option<bool>,
+    required: Option<bool>,
+    error: Option<String>,
+    description: Option<String>,
+    class: Option<String>,
     component_id: Option<String>,
 ) -> Element {
-    let resolved_component_id = component_id.unwrap_or_else(|| "time-picker-default".to_string());
+    let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
+    let mut rendered_class = "field stitch-time-picker".to_string();
+    if has_error {
+        rendered_class.push_str(" form-field-error");
+    }
+    if disabled.unwrap_or(false) {
+        rendered_class.push_str(" form-field-disabled");
+    }
+    if let Some(extra) = class {
+        if !extra.is_empty() {
+            rendered_class.push(' ');
+            rendered_class.push_str(&extra);
+        }
+    }
+    let error_id = id.as_ref().map(|id| format!("{id}-error"));
+    let description_id = id.as_ref().map(|id| format!("{id}-description"));
+    let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
+    let describedby = if has_error {
+        error_id.as_deref()
+    } else if has_description {
+        description_id.as_deref()
+    } else {
+        None
+    };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if has_error {
+            "time-picker-error".to_string()
+        } else if disabled.unwrap_or(false) {
+            "time-picker-disabled".to_string()
+        } else {
+            "time-picker-default".to_string()
+        }
+    });
     rsx! {
-        label { class: "field stitch-time-picker", "data-component-id": resolved_component_id, "data-component-type": "time-picker", "data-component-variant": "default",
-            span { class: "field-label", "{label}" }
-            input { class: "field-input", r#type: "time", value: "{value}", oninput: move |evt| onchange.call(evt.value()) }
+        label {
+            class: rendered_class,
+            r#for: id.as_deref(),
+            "data-component-id": resolved_component_id,
+            "data-component-type": "time-picker",
+            "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "default" },
+            span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
+            input {
+                class: "field-input",
+                r#type: "time",
+                id,
+                value: "{value}",
+                disabled: disabled.unwrap_or(false),
+                required: required.unwrap_or(false),
+                aria_invalid: has_error.to_string(),
+                aria_describedby: describedby,
+                oninput: move |evt| onchange.call(evt.value()),
+            }
+            if let Some(error) = error.filter(|text| !text.is_empty()) {
+                p { class: "field-error", id: error_id.as_deref(), "{error}" }
+            } else if let Some(description) = description.filter(|text| !text.is_empty()) {
+                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
+            }
         }
     }
 }
