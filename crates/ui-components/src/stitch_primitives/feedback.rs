@@ -43,10 +43,13 @@ pub fn NotificationCenter(
     open: bool,
     ontoggle: EventHandler<bool>,
     onclear: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let unread_count = unread_count.unwrap_or(0);
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "notification-center-default".to_string());
     rsx! {
-        section { class: "stitch-notification-center", "data-component-id": "notification-center-default", "data-component-type": "notification-center", "data-component-variant": "default",
+        section { class: "stitch-notification-center", "data-component-id": resolved_component_id, "data-component-type": "notification-center", "data-component-variant": "default",
             button { class: "notification-trigger", r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open),
                 {Icon("notifications", "material-symbols-outlined")}
                 span { "通知" }
@@ -69,11 +72,14 @@ pub fn EmptyPermission(
     description: Option<String>,
     action_label: Option<String>,
     onclick: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let title = title.unwrap_or_else(|| "暂无权限".to_string());
     let description = description.unwrap_or_else(|| "请联系管理员授权后继续。".to_string());
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "empty-permission-default".to_string());
     rsx! {
-        div { class: "stitch-empty-permission empty-state", "data-component-id": "empty-permission-default", "data-component-type": "empty-permission", "data-component-variant": "default",
+        div { class: "stitch-empty-permission empty-state", "data-component-id": resolved_component_id, "data-component-type": "empty-permission", "data-component-variant": "default",
             {Icon("lock", "material-symbols-outlined")}
             h3 { class: "m-0", "{title}" }
             p { class: "kpi-note", "{description}" }
@@ -89,6 +95,7 @@ pub fn ResultView(
     description: Option<String>,
     status: Option<String>,
     actions: Option<Element>,
+    component_id: Option<String>,
 ) -> Element {
     let status = status.unwrap_or_else(|| "success".to_string());
     let icon = match status.as_str() {
@@ -103,8 +110,9 @@ pub fn ResultView(
         "info" => "info",
         _ => "success",
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| "result-default".to_string());
     rsx! {
-        section { class: format!("stitch-result result-{tone}"), role: "status", "data-component-id": "result-default", "data-component-type": "result", "data-component-variant": tone,
+        section { class: format!("stitch-result result-{tone}"), role: "status", "data-component-id": resolved_component_id, "data-component-type": "result", "data-component-variant": tone,
             div { class: format!("result-icon result-icon-{tone}"), aria_hidden: "true", {Icon(icon, "material-symbols-outlined")} }
             div { class: "result-body",
                 h2 { class: "m-0 font-headline text-title-lg text-light-on-surface", "{title}" }
@@ -117,11 +125,16 @@ pub fn ResultView(
 
 /// Countdown 组件。
 #[component]
-pub fn Countdown(remaining_seconds: u64, label: Option<String>) -> Element {
+pub fn Countdown(
+    remaining_seconds: u64,
+    label: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let label = label.unwrap_or_else(|| "倒计时".to_string());
     let (days, hours, minutes, seconds) = countdown_parts(remaining_seconds);
+    let resolved_component_id = component_id.unwrap_or_else(|| "countdown-blocks".to_string());
     rsx! {
-        section { class: "stitch-countdown", aria_label: label, role: "timer", "data-component-id": "countdown-blocks", "data-component-type": "countdown", "data-component-variant": "default",
+        section { class: "stitch-countdown", aria_label: label, role: "timer", "data-component-id": resolved_component_id, "data-component-type": "countdown", "data-component-variant": "default",
             p { class: "kpi-note m-0", "{label}" }
             div { class: "countdown-grid",
                 span { class: "countdown-block", strong { "{days}" } small { "days" } }
@@ -149,10 +162,13 @@ pub fn PermissionMatrix(
     grants: Vec<String>,
     ontoggle: EventHandler<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "权限矩阵".to_string());
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "permission-matrix-default".to_string());
     rsx! {
-        section { class: "stitch-permission-matrix", aria_label, "data-component-id": "permission-matrix-default", "data-component-type": "permission-matrix", "data-component-variant": "default",
+        section { class: "stitch-permission-matrix", aria_label, "data-component-id": resolved_component_id, "data-component-type": "permission-matrix", "data-component-variant": "default",
             table { class: "permission-matrix-table",
                 thead { tr { th { "权限" } {roles.iter().map(|role| rsx! { th { "{role}" } })} } }
                 tbody {
@@ -175,14 +191,20 @@ pub fn PermissionMatrix(
 
 /// VerificationBadge 组件。
 #[component]
-pub fn VerificationBadge(label: String, status: Option<String>) -> Element {
+pub fn VerificationBadge(
+    label: String,
+    status: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let status = status.unwrap_or_else(|| "verified".to_string());
     let icon = match status.as_str() {
         "pending" => "pending",
         "rejected" | "error" => "cancel",
         _ => "verified",
     };
-    rsx! { span { class: format!("stitch-verification-badge verification-{status}"), "data-component-id": "verification-badge-default", "data-component-type": "verification-badge", "data-component-variant": status.as_str(), {Icon(icon, "material-symbols-outlined")} span { "{label}" } } }
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "verification-badge-default".to_string());
+    rsx! { span { class: format!("stitch-verification-badge verification-{status}"), "data-component-id": resolved_component_id, "data-component-type": "verification-badge", "data-component-variant": status.as_str(), {Icon(icon, "material-symbols-outlined")} span { "{label}" } } }
 }
 
 /// PricingCard 组件。
@@ -196,6 +218,7 @@ pub fn PricingCard(
     cta_label: Option<String>,
     featured: Option<bool>,
     onclick: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
 ) -> Element {
     let featured = featured.unwrap_or(false);
     let cta_label = cta_label.unwrap_or_else(|| "选择套餐".to_string());
@@ -205,8 +228,15 @@ pub fn PricingCard(
     } else {
         "stitch-pricing-card"
     };
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if featured {
+            "pricing-card-featured".to_string()
+        } else {
+            "pricing-card-default".to_string()
+        }
+    });
     rsx! {
-        article { class, "data-component-id": if featured { "pricing-card-featured" } else { "pricing-card-default" }, "data-component-type": "pricing-card", "data-component-variant": if featured { "featured" } else { "default" },
+        article { class, "data-component-id": resolved_component_id, "data-component-type": "pricing-card", "data-component-variant": if featured { "featured" } else { "default" },
             if featured { span { class: "badge", "推荐" } }
             h3 { class: "m-0 font-headline text-title-lg", "{title}" }
             if let Some(description) = description { p { class: "kpi-note", "{description}" } }
@@ -219,7 +249,12 @@ pub fn PricingCard(
 
 /// Affix 组件。
 #[component]
-pub fn Affix(children: Element, sticky: Option<bool>, offset: Option<String>) -> Element {
+pub fn Affix(
+    children: Element,
+    sticky: Option<bool>,
+    offset: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let sticky = sticky.unwrap_or(true);
     let offset = offset.unwrap_or_else(|| "0px".to_string());
     let class = if sticky {
@@ -232,22 +267,48 @@ pub fn Affix(children: Element, sticky: Option<bool>, offset: Option<String>) ->
     } else {
         String::new()
     };
-    rsx! { div { class, style, "data-component-id": if sticky { "affix-default" } else { "affix-dark" }, "data-component-type": "affix", "data-component-variant": if sticky { "sticky" } else { "static" }, {children} } }
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if sticky {
+            "affix-default".to_string()
+        } else {
+            "affix-dark".to_string()
+        }
+    });
+    rsx! { div { class, style, "data-component-id": resolved_component_id, "data-component-type": "affix", "data-component-variant": if sticky { "sticky" } else { "static" }, {children} } }
 }
 
 /// Watermark 组件。
 #[component]
-pub fn Watermark(children: Element, text: String, class: Option<String>) -> Element {
+pub fn Watermark(
+    children: Element,
+    text: String,
+    class: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let class = class.unwrap_or_default();
     let class = format!("stitch-watermark {class}");
-    rsx! { div { class, "data-component-id": "watermark-default", "data-component-type": "watermark", "data-component-variant": "default", div { class: "watermark-content", {children} } span { class: "watermark-text", aria_hidden: "true", "{text}" } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "watermark-default".to_string());
+    rsx! { div { class, "data-component-id": resolved_component_id, "data-component-type": "watermark", "data-component-variant": "default", div { class: "watermark-content", {children} } span { class: "watermark-text", aria_hidden: "true", "{text}" } } }
 }
 
 /// ImagePreview 组件。
 #[component]
-pub fn ImagePreview(src: String, alt: String, open: bool, ontoggle: EventHandler<bool>) -> Element {
+pub fn ImagePreview(
+    src: String,
+    alt: String,
+    open: bool,
+    ontoggle: EventHandler<bool>,
+    component_id: Option<String>,
+) -> Element {
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if open {
+            "image-preview-dark".to_string()
+        } else {
+            "image-preview-default".to_string()
+        }
+    });
     rsx! {
-        div { class: "stitch-image-preview", "data-component-id": if open { "image-preview-dark" } else { "image-preview-default" }, "data-component-type": "image-preview", "data-component-variant": if open { "open" } else { "default" },
+        div { class: "stitch-image-preview", "data-component-id": resolved_component_id, "data-component-type": "image-preview", "data-component-variant": if open { "open" } else { "default" },
             button { class: "image-preview-trigger", r#type: "button", aria_label: format!("预览 {alt}"), onclick: move |_| ontoggle.call(true), img { src: src.as_str(), alt: alt.as_str() } }
             if open { div { class: "image-preview-overlay", role: "dialog", aria_modal: "true", aria_label: alt.as_str(), onclick: move |_| ontoggle.call(false),
                 button { class: "btn-ghost image-preview-close", r#type: "button", aria_label: "关闭预览", onclick: move |_| ontoggle.call(false), "×" }
@@ -264,10 +325,13 @@ pub fn DeviceFrameSwitcher(
     active: String,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "设备框架".to_string());
+    let resolved_component_id =
+        component_id.unwrap_or_else(|| "device-frame-switcher-default".to_string());
     rsx! {
-        div { class: "stitch-device-frame-switcher", role: "group", aria_label, "data-component-id": "device-frame-switcher-default", "data-component-type": "device-frame-switcher", "data-component-variant": "default",
+        div { class: "stitch-device-frame-switcher", role: "group", aria_label, "data-component-id": resolved_component_id, "data-component-type": "device-frame-switcher", "data-component-variant": "default",
             {frames.iter().map(|frame| { let value = shared_str(frame); let selected = active == *frame; rsx! { button { class: if selected { "active" } else { "" }, r#type: "button", aria_pressed: selected.to_string(), onclick: move |_| onchange.call(value.to_string()), "{frame}" } } })}
         }
     }
@@ -275,16 +339,23 @@ pub fn DeviceFrameSwitcher(
 
 /// AudioPlayer 组件。
 #[component]
-pub fn AudioPlayer(src: String, label: Option<String>) -> Element {
+pub fn AudioPlayer(src: String, label: Option<String>, component_id: Option<String>) -> Element {
     let label = label.unwrap_or_else(|| "音频播放器".to_string());
-    rsx! { section { class: "stitch-audio-player", aria_label: label, "data-component-id": "audio-player-default", "data-component-type": "audio-player", "data-component-variant": "default", span { class: "field-label", "{label}" } audio { src, controls: true, preload: "metadata" } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "audio-player-default".to_string());
+    rsx! { section { class: "stitch-audio-player", aria_label: label, "data-component-id": resolved_component_id, "data-component-type": "audio-player", "data-component-variant": "default", span { class: "field-label", "{label}" } audio { src, controls: true, preload: "metadata" } } }
 }
 
 /// VideoPlayer 组件。
 #[component]
-pub fn VideoPlayer(src: String, title: Option<String>, poster: Option<String>) -> Element {
+pub fn VideoPlayer(
+    src: String,
+    title: Option<String>,
+    poster: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let title = title.unwrap_or_else(|| "视频播放器".to_string());
-    rsx! { section { class: "stitch-video-player", aria_label: title, "data-component-id": "video-player-default", "data-component-type": "video-player", "data-component-variant": "default", span { class: "field-label", "{title}" } video { src, poster, controls: true, preload: "metadata" } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "video-player-default".to_string());
+    rsx! { section { class: "stitch-video-player", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "video-player", "data-component-variant": "default", span { class: "field-label", "{title}" } video { src, poster, controls: true, preload: "metadata" } } }
 }
 
 /// QR 码。
@@ -292,7 +363,12 @@ pub fn VideoPlayer(src: String, title: Option<String>, poster: Option<String>) -
 /// `value` 为要编码的文本 / URL；`size` 为边长（clamp 64..512，默认 160）；
 /// `aria_label` 为可访问名称。SVG 由 `qrcode` 本地生成，不接收用户 raw HTML。
 #[component]
-pub fn QrCode(value: String, size: Option<u32>, aria_label: Option<String>) -> Element {
+pub fn QrCode(
+    value: String,
+    size: Option<u32>,
+    aria_label: Option<String>,
+    component_id: Option<String>,
+) -> Element {
     let size = size.unwrap_or(160).clamp(64, 512);
     let aria_label = aria_label.unwrap_or_else(|| format!("QR code for {value}"));
     let svg = qrcode::QrCode::new(value.as_bytes())
@@ -305,7 +381,8 @@ pub fn QrCode(value: String, size: Option<u32>, aria_label: Option<String>) -> E
         })
         .unwrap_or_default();
     let size_attr = size.to_string();
-    rsx! { div { class: "stitch-qr-code", aria_label, role: "img", width: size_attr.as_str(), height: size_attr, "data-component-id": "qr-code-default", "data-component-type": "qr-code", "data-component-variant": "default", if svg.is_empty() { span { class: "kpi-note", "无法生成 QR" } } else { div { class: "qr-code-svg", dangerous_inner_html: svg } } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "qr-code-default".to_string());
+    rsx! { div { class: "stitch-qr-code", aria_label, role: "img", width: size_attr.as_str(), height: size_attr, "data-component-id": resolved_component_id, "data-component-type": "qr-code", "data-component-variant": "default", if svg.is_empty() { span { class: "kpi-note", "无法生成 QR" } } else { div { class: "qr-code-svg", dangerous_inner_html: svg } } } }
 }
 
 /// PullToRefresh 组件。
@@ -314,8 +391,16 @@ pub fn PullToRefresh(
     children: Element,
     refreshing: bool,
     onrefresh: EventHandler<MouseEvent>,
+    component_id: Option<String>,
 ) -> Element {
-    rsx! { section { class: "stitch-pull-to-refresh", aria_busy: refreshing.to_string(), "data-component-id": if refreshing { "pull-to-refresh-loading" } else { "pull-to-refresh-default" }, "data-component-type": "pull-to-refresh", "data-component-variant": if refreshing { "loading" } else { "default" }, button { class: "pull-refresh-button", r#type: "button", disabled: refreshing, onclick: move |evt| onrefresh.call(evt), if refreshing { "刷新中…" } else { "下拉刷新 / 点击刷新" } } div { class: "pull-refresh-content", {children} } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if refreshing {
+            "pull-to-refresh-loading".to_string()
+        } else {
+            "pull-to-refresh-default".to_string()
+        }
+    });
+    rsx! { section { class: "stitch-pull-to-refresh", aria_busy: refreshing.to_string(), "data-component-id": resolved_component_id, "data-component-type": "pull-to-refresh", "data-component-variant": if refreshing { "loading" } else { "default" }, button { class: "pull-refresh-button", r#type: "button", disabled: refreshing, onclick: move |evt| onrefresh.call(evt), if refreshing { "刷新中…" } else { "下拉刷新 / 点击刷新" } } div { class: "pull-refresh-content", {children} } } }
 }
 
 /// SwipeAction 组件。
@@ -326,8 +411,16 @@ pub fn SwipeAction(
     open: bool,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    component_id: Option<String>,
 ) -> Element {
-    rsx! { div { class: if open { "stitch-swipe-action open" } else { "stitch-swipe-action" }, "data-component-id": if open { "swipe-action-dark" } else { "swipe-action-default" }, "data-component-type": "swipe-action", "data-component-variant": if open { "open" } else { "default" }, button { class: "swipe-action-content", r#type: "button", onclick: move |_| ontoggle.call(!open), "{content}" } if open { div { class: "swipe-action-actions", {actions.iter().map(|action| { let value = shared_str(action); rsx! { button { r#type: "button", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{action}" } } })} } } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if open {
+            "swipe-action-dark".to_string()
+        } else {
+            "swipe-action-default".to_string()
+        }
+    });
+    rsx! { div { class: if open { "stitch-swipe-action open" } else { "stitch-swipe-action" }, "data-component-id": resolved_component_id, "data-component-type": "swipe-action", "data-component-variant": if open { "open" } else { "default" }, button { class: "swipe-action-content", r#type: "button", onclick: move |_| ontoggle.call(!open), "{content}" } if open { div { class: "swipe-action-actions", {actions.iter().map(|action| { let value = shared_str(action); rsx! { button { r#type: "button", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{action}" } } })} } } } }
 }
 
 /// InfiniteScroll 组件。
@@ -338,9 +431,17 @@ pub fn InfiniteScroll(
     has_more: bool,
     onloadmore: EventHandler<MouseEvent>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "无限滚动".to_string());
-    rsx! { section { class: "stitch-infinite-scroll", aria_label, "data-component-id": if loading { "infinite-scroll-loading" } else { "infinite-scroll-default" }, "data-component-type": "infinite-scroll", "data-component-variant": if loading { "loading" } else { "default" }, div { class: "infinite-scroll-list", {items.iter().map(|item| rsx! { p { "{item}" } })} } if loading { p { class: "kpi-note", "加载中…" } } else if has_more { button { class: "btn-outline", r#type: "button", onclick: move |evt| onloadmore.call(evt), "加载更多" } } else { p { class: "kpi-note", "已到底部" } } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| {
+        if loading {
+            "infinite-scroll-loading".to_string()
+        } else {
+            "infinite-scroll-default".to_string()
+        }
+    });
+    rsx! { section { class: "stitch-infinite-scroll", aria_label, "data-component-id": resolved_component_id, "data-component-type": "infinite-scroll", "data-component-variant": if loading { "loading" } else { "default" }, div { class: "infinite-scroll-list", {items.iter().map(|item| rsx! { p { "{item}" } })} } if loading { p { class: "kpi-note", "加载中…" } } else if has_more { button { class: "btn-outline", r#type: "button", onclick: move |evt| onloadmore.call(evt), "加载更多" } } else { p { class: "kpi-note", "已到底部" } } } }
 }
 
 /// VirtualList 组件。
@@ -351,6 +452,7 @@ pub fn VirtualList(
     height: Option<u32>,
     scroll_top: Option<u32>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let item_height = item_height.unwrap_or(32).max(1);
     let height = height.unwrap_or(320).max(item_height);
@@ -362,7 +464,8 @@ pub fn VirtualList(
     let top_padding = start as u32 * item_height;
     let bottom_padding = len.saturating_sub(end) as u32 * item_height;
     let aria_label = aria_label.unwrap_or_else(|| "虚拟列表".to_string());
-    rsx! { div { class: "stitch-virtual-list", aria_label, "data-component-id": "virtual-list-default", "data-component-type": "virtual-list", "data-component-variant": "default", style: format!("height:{height}px;overflow:auto;"), div { style: format!("height:{top_padding}px;") } {items[start..end].iter().enumerate().map(|(offset, item)| { let index = start + offset; rsx! { div { class: "virtual-list-item", key: "{index}", style: format!("height:{item_height}px;"), "{item}" } } })} div { style: format!("height:{bottom_padding}px;") } } }
+    let resolved_component_id = component_id.unwrap_or_else(|| "virtual-list-default".to_string());
+    rsx! { div { class: "stitch-virtual-list", aria_label, "data-component-id": resolved_component_id, "data-component-type": "virtual-list", "data-component-variant": "default", style: format!("height:{height}px;overflow:auto;"), div { style: format!("height:{top_padding}px;") } {items[start..end].iter().enumerate().map(|(offset, item)| { let index = start + offset; rsx! { div { class: "virtual-list-item", key: "{index}", style: format!("height:{item_height}px;"), "{item}" } } })} div { style: format!("height:{bottom_padding}px;") } } }
 }
 
 /// 签名画布。
@@ -370,10 +473,15 @@ pub fn VirtualList(
 /// `label` 为可选标题；`onclear` 在清空时触发。
 /// 清空会 remount canvas；绘制状态由外部 renderer / 调用方管理。
 #[component]
-pub fn Signature(label: Option<String>, onclear: Option<EventHandler<MouseEvent>>) -> Element {
+pub fn Signature(
+    label: Option<String>,
+    onclear: Option<EventHandler<MouseEvent>>,
+    component_id: Option<String>,
+) -> Element {
     let label = label.unwrap_or_else(|| "签名".to_string());
     let mut clear_epoch = use_signal(|| 0_u32);
-    rsx! { section { class: "stitch-signature", aria_label: label.as_str(), "data-component-id": "signature-default", "data-component-type": "signature", "data-component-variant": "default",
+    let resolved_component_id = component_id.unwrap_or_else(|| "signature-default".to_string());
+    rsx! { section { class: "stitch-signature", aria_label: label.as_str(), "data-component-id": resolved_component_id, "data-component-type": "signature", "data-component-variant": "default",
         span { class: "field-label", "{label}" }
         for _ in 0..1 {
             canvas { key: "{clear_epoch()}", class: "signature-canvas", id: "stitch-signature", width: "320", height: "120" }
@@ -413,9 +521,11 @@ pub fn Cropper(
     alt: Option<String>,
     value: CropRect,
     onchange: EventHandler<CropRect>,
+    component_id: Option<String>,
 ) -> Element {
     let alt = alt.unwrap_or_else(|| "待裁剪图片".to_string());
-    rsx! { section { class: "stitch-cropper", aria_label: "图片裁剪", "data-component-id": "cropper-default", "data-component-type": "cropper", "data-component-variant": "default",
+    let resolved_component_id = component_id.unwrap_or_else(|| "cropper-default".to_string());
+    rsx! { section { class: "stitch-cropper", aria_label: "图片裁剪", "data-component-id": resolved_component_id, "data-component-type": "cropper", "data-component-variant": "default",
         div { class: "cropper-preview", img { src, alt } div { class: "cropper-selection", style: format!("left:{}%;top:{}%;width:{}%;height:{}%;", value.x, value.y, value.width, value.height) } }
         div { class: "cropper-controls",
             {["x", "y", "width", "height"].iter().map(|field| {
@@ -436,9 +546,11 @@ pub fn Transfer(
     onmove_left: EventHandler<String>,
     onmove_right: EventHandler<String>,
     aria_label: Option<String>,
+    component_id: Option<String>,
 ) -> Element {
     let aria_label = aria_label.unwrap_or_else(|| "穿梭框".to_string());
-    rsx! { section { class: "stitch-transfer", aria_label, "data-component-id": "transfer-default", "data-component-type": "transfer", "data-component-variant": "default",
+    let resolved_component_id = component_id.unwrap_or_else(|| "transfer-default".to_string());
+    rsx! { section { class: "stitch-transfer", aria_label, "data-component-id": resolved_component_id, "data-component-type": "transfer", "data-component-variant": "default",
         div { class: "transfer-pane", h4 { "可选" } if left.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {left.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到右侧"), onclick: move |_| onmove_right.call(value.to_string()), "→" } } } })} } } }
         div { class: "transfer-pane", h4 { "已选" } if right.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {right.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到左侧"), onclick: move |_| onmove_left.call(value.to_string()), "←" } } } })} } } }
     } }
