@@ -33,6 +33,19 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
             "应包含共享 Notice 语义类 {selector}"
         );
     }
+    // P1 基础/表单/登录域：共享产物需包含关键语义规则（从 BASE_CSS 复制迁入）。
+    for selector in [
+        ".card",
+        ".spinner",
+        ".field",
+        ".field-input",
+        ".login-shell",
+        ".badge-role-admin",
+        ".badge-in_progress",
+        ".empty",
+    ] {
+        assert!(css.contains(selector), "应包含共享语义类 {selector}");
+    }
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(

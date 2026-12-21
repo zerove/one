@@ -78,4 +78,49 @@
   .notice-info { background: var(--dark-secondary-container); border: 1px solid var(--dark-secondary); color: var(--dark-secondary); }
   .notice-message { font-weight: 600; }
   .notice-detail { color: var(--on-surface-variant); font-size: 13px; }
+
+  /* P1：基础展示/表单/登录域语义规则迁入共享样式（从 BASE_CSS 复制；BASE_CSS 保留过渡副本）。 */
+  .badge {
+    display: inline-flex; align-items: center; border-radius: var(--rounded-full);
+    padding: 4px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.05em; white-space: nowrap; border: 1px solid transparent;
+  }
+  .badge-healthy { background: var(--dark-tertiary-container); color: #4ade80; border-color: #1d6b4a; }
+  .badge-degraded { background: var(--warning); color: #fff; border-color: #7a5a1d; }
+  .badge-down { background: var(--dark-error-container); color: var(--dark-error); border-color: #7f2633; }
+  .badge-unknown { background: var(--surface-container); color: var(--on-surface-variant); border-color: var(--outline-variant); }
+  .badge-open { background: var(--dark-secondary-container); color: var(--dark-secondary); border-color: var(--dark-secondary); }
+  .badge-in-progress, .badge-in_progress { background: var(--warning); color: #fff; border-color: #7a5a1d; }
+  .badge-resolved { background: var(--dark-tertiary-container); color: #4ade80; border-color: #1d6b4a; }
+  .badge-closed { background: var(--surface-container); color: var(--on-surface-variant); border-color: var(--outline-variant); }
+  .badge-role-viewer { background: var(--surface-container); color: var(--on-surface-variant); border: 1px solid var(--outline-variant); }
+  .badge-role-operator { background: var(--dark-secondary-container); color: var(--dark-secondary); border: 1px solid var(--dark-secondary); }
+  .badge-role-admin { background: var(--warning); color: #fff; border: 1px solid #7a5a1d; }
+
+  .card { background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: var(--rounded-lg); padding: var(--gutter-lg); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gutter-sm); }
+  .card-head h2 { margin: 0; font-size: 18px; line-height: 1.3; font-family: var(--font-headline); }
+  .card-body { margin-top: 14px; color: var(--on-surface); font-size: 14px; line-height: 1.6; }
+
+  .spinner { display: inline-flex; align-items: center; gap: 10px; color: var(--on-surface-variant); font-size: 13px; padding: 12px 0; }
+  .spinner-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--outline-variant); border-top-color: var(--primary); animation: spin 0.9s linear infinite; }
+  .spinner-label { color: var(--on-surface-variant); }
+
+  .empty { color: var(--on-surface-variant); padding: 32px 0; text-align: center; }
+
+  .field { display: grid; gap: 6px; }
+  .field-label { color: var(--on-surface-variant); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .field-input { background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: var(--rounded-DEFAULT); color: var(--on-surface); padding: 10px 12px; font-size: 14px; font-family: inherit; min-width: 0; }
+  .field-input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+  .login-shell { max-width: 420px; margin: 0 auto; padding: 48px var(--page-margin) 64px; }
+  .login-card { background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: var(--rounded-lg); padding: 28px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
+  .login-title { margin: 0 0 6px; font-family: var(--font-headline); font-size: 24px; letter-spacing: -0.02em; }
+  .login-subtitle { margin: 0 0 22px; color: var(--on-surface-variant); font-size: 14px; line-height: 1.6; }
+  .login-form { display: grid; gap: 14px; }
+  .login-actions { display: flex; align-items: center; gap: var(--gutter-sm); margin-top: 6px; }
+  .login-error { color: var(--dark-error); font-size: 13px; }
 }
+
+/* P1：spinner 动画（从 BASE_CSS 复制；BASE_CSS 保留过渡副本）。 */
+@keyframes spin { to { transform: rotate(360deg); } }
