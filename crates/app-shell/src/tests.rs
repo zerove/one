@@ -342,9 +342,8 @@ fn shell_inactive_nav_has_no_active_class_exact_sequence() {
         ]
     );
     assert_eq!(class_count(&out, "active"), 0, "classes={:?}", out.classes);
-    // texts[0] is the rendered <style> body (Collector collapses its
-    // whitespace when collecting template text); pin the rest exactly.
-    let rendered_texts: Vec<&str> = out.texts[1..].iter().map(String::as_str).collect();
+    // 共享样式由 service-mesh::App 根部注入；Shell 不再内联 <style>。
+    let rendered_texts: Vec<&str> = out.texts.iter().map(String::as_str).collect();
     assert_eq!(rendered_texts, vec!["Body", "A", "Sub", "Tit"]);
 }
 
@@ -361,8 +360,8 @@ fn form_shell_direct_exact_classes_and_texts() {
         out.classes,
         vec!["login-shell", "login-card", "login-title", "login-subtitle"]
     );
-    // texts[0] is the <style> body; pin the remaining texts exactly.
-    let rendered_texts: Vec<&str> = out.texts[1..].iter().map(String::as_str).collect();
+    // 共享样式由 service-mesh::App 根部注入；FormShell 不再内联 <style>。
+    let rendered_texts: Vec<&str> = out.texts.iter().map(String::as_str).collect();
     assert_eq!(rendered_texts, vec!["kid", "S", "T"]);
 }
 
@@ -373,8 +372,8 @@ fn login_screen_exact_classes_and_texts() {
         out.classes,
         vec!["login-shell", "login-card", "login-title", "login-subtitle"]
     );
-    // texts[0] is the <style> body; pin the remaining texts exactly.
-    let rendered_texts: Vec<&str> = out.texts[1..].iter().map(String::as_str).collect();
+    // 共享样式由 service-mesh::App 根部注入；LoginScreen/FormShell 不再内联 <style>。
+    let rendered_texts: Vec<&str> = out.texts.iter().map(String::as_str).collect();
     assert_eq!(rendered_texts, vec!["表单区", "欢迎回来", "登录"]);
 }
 

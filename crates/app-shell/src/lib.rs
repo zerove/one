@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 pub use ui_components::RoleBadge;
 
+#[cfg(test)]
 const BASE_CSS: &str = r#"
 /* Stitch - one (Dioxus) - Design System - dark-primary (contract CSS classes preserved) */
 :root {
@@ -822,10 +823,10 @@ impl NoticeKind {
     }
 }
 
+/// 共享样式由 `service-mesh::App` 根部注入。
 #[component]
 pub fn Shell(title: String, subtitle: Element, nav: Element, children: Element) -> Element {
     rsx! {
-        style { {BASE_CSS} }
         main { class: "app-shell",
             header { class: "app-header",
                 div {
@@ -861,10 +862,10 @@ pub fn Empty(message: String) -> Element {
 mod tests;
 
 /// 无业务语义的表单布局包装：登录页等表单类页面复用它以获得统一的暗色外观。
+/// 共享样式由 `service-mesh::App` 根部注入。
 #[component]
 pub fn FormShell(title: String, subtitle: String, children: Element) -> Element {
     rsx! {
-        style { {BASE_CSS} }
         main { class: "login-shell",
             section { class: "login-card",
                 h1 { class: "login-title", "{title}" }
