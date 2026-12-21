@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_FIELD_ID: AtomicUsize = AtomicUsize::new(1);
 
-fn next_field_id(prefix: &str) -> String {
+pub(super) fn next_field_id(prefix: &str) -> String {
     format!(
         "{prefix}-auto-{}",
         NEXT_FIELD_ID.fetch_add(1, Ordering::Relaxed)

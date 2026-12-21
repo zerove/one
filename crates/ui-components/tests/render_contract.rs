@@ -457,3 +457,48 @@ fn slider_textarea_auto_generate_linked_id() {
         assert!(id.starts_with(prefix), "{name} id={id}");
     }
 }
+
+#[test]
+fn date_time_picker_auto_generate_linked_id() {
+    fn render_date() -> Element {
+        rsx! {
+            ui_components::DatePicker {
+                label: "D".to_string(),
+                value: String::new(),
+                onchange: |_| {}
+            }
+        }
+    }
+    fn render_time() -> Element {
+        rsx! {
+            ui_components::TimePicker {
+                label: "T".to_string(),
+                value: String::new(),
+                onchange: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    for (name, app, prefix) in [
+        (
+            "date-picker",
+            render_date as fn() -> Element,
+            "date-picker-auto-",
+        ),
+        (
+            "time-picker",
+            render_time as fn() -> Element,
+            "time-picker-auto-",
+        ),
+    ] {
+        let attrs = rendered_attributes(app);
+        let id = attr_value(&attrs, "id").unwrap_or("");
+        assert!(!id.is_empty(), "{name} 应生成 id 属性");
+        assert!(id.starts_with(prefix), "{name} id={id}");
+    }
+}

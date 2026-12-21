@@ -1,6 +1,6 @@
 //! Stitch 原语 — 日期/时间与高级复合输入域（自 `form` 拆出，状态由调用方持有）。
 
-use super::form::NumberInput;
+use super::form::{next_field_id, NumberInput};
 use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
@@ -35,13 +35,14 @@ pub fn DatePicker(
             rendered_class.push_str(&extra);
         }
     }
-    let error_id = id.as_ref().map(|id| format!("{id}-error"));
-    let description_id = id.as_ref().map(|id| format!("{id}-description"));
+    let field_id = id.unwrap_or_else(|| next_field_id("date-picker"));
+    let error_id = format!("{field_id}-error");
+    let description_id = format!("{field_id}-description");
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let describedby = if has_error {
-        error_id.as_deref()
+        Some(error_id.as_str())
     } else if has_description {
-        description_id.as_deref()
+        Some(description_id.as_str())
     } else {
         None
     };
@@ -57,7 +58,6 @@ pub fn DatePicker(
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
             "data-component-id": resolved_component_id,
             "data-component-type": "date-picker",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "default" },
@@ -65,7 +65,7 @@ pub fn DatePicker(
             input {
                 class: "field-input",
                 r#type: "date",
-                id,
+                id: field_id,
                 value: "{value}",
                 min,
                 max,
@@ -76,9 +76,9 @@ pub fn DatePicker(
                 onchange: move |evt| onchange.call(evt.value()),
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.as_deref(), "{error}" }
+                p { class: "field-error", id: error_id.as_str(), "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_str(), "{description}" }
             }
         }
     }
@@ -236,13 +236,14 @@ pub fn TimePicker(
             rendered_class.push_str(&extra);
         }
     }
-    let error_id = id.as_ref().map(|id| format!("{id}-error"));
-    let description_id = id.as_ref().map(|id| format!("{id}-description"));
+    let field_id = id.unwrap_or_else(|| next_field_id("time-picker"));
+    let error_id = format!("{field_id}-error");
+    let description_id = format!("{field_id}-description");
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let describedby = if has_error {
-        error_id.as_deref()
+        Some(error_id.as_str())
     } else if has_description {
-        description_id.as_deref()
+        Some(description_id.as_str())
     } else {
         None
     };
@@ -258,7 +259,6 @@ pub fn TimePicker(
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
             "data-component-id": resolved_component_id,
             "data-component-type": "time-picker",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "default" },
@@ -266,7 +266,7 @@ pub fn TimePicker(
             input {
                 class: "field-input",
                 r#type: "time",
-                id,
+                id: field_id,
                 value: "{value}",
                 disabled: disabled.unwrap_or(false),
                 required: required.unwrap_or(false),
@@ -275,9 +275,9 @@ pub fn TimePicker(
                 oninput: move |evt| onchange.call(evt.value()),
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.as_deref(), "{error}" }
+                p { class: "field-error", id: error_id.as_str(), "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_str(), "{description}" }
             }
         }
     }
