@@ -2,6 +2,8 @@
 
 一套用于快速开发全栈跨平台不同类型应用的高性能、低资源占用、极致使用体验的基础框架，其中 `crates/service-mesh`（crate `service-mesh`，位于 `crates/` 产品层）是三端共享的产品业务层，不可删除。架构口径以 [`docs/architecture.md`](docs/architecture.md) 为唯一事实来源。
 
+> 架构说明：本仓库采用 **Rust 分层后端（Axum + SQLite）+ Dioxus 多端客户端（Web/Desktop/Mobile）**。前后端通过 `shared-types` 契约与 REST API（`api-client`）通信；不是 Dioxus Fullstack / `#[server]` 同构模式。
+
 ## 架构
 
 ```text
@@ -150,10 +152,12 @@ one sync <instances>                   # 工作区同步计数（POST /api/works
 ## 用 `one new` 创建项目
 
 ```bash
-one new <crate-name> [--platform desktop,mobile,web] [--db sqlite|postgres|none] [--client-only] [--template fullstack]
+one new <crate-name> [--platform desktop,mobile,web] [--db sqlite|postgres|none] [--client-only] [--template <name>]
 ```
 
-默认模式为 `fullstack` 模板 + `sqlite`：非 `--client-only` 且 `--db sqlite` 时生成真实 Axum + SQLite 后端（`server` feature 包含 dioxus server、axum、tokio、rusqlite；fullstack 主体含 NotesPanel 与双入口）。`--db postgres` 目前仅提示、尚未自动生成服务端；`--db none` 或 `--client-only` 生成纯前端。模板可选 `fullstack|basic|desktop|mobile|web|commerce|ai-knowledge|saas-console|iot-monitor`。生成物包含 `[package.metadata.one]` 配置块。
+`one new` 会生成独立项目脚手架（与本仓库的分层架构不同，可按需选择模板）。默认 `--template fullstack` + `--db sqlite`：非 `--client-only` 且 `--db sqlite` 时生成带 Axum + SQLite 后端的模板；`--db postgres` 目前仅提示、尚未自动生成服务端；`--db none` 或 `--client-only` 生成纯前端。模板可选 `fullstack|basic|desktop|mobile|web|commerce|ai-knowledge|saas-console|iot-monitor`。生成物包含 `[package.metadata.one]` 配置块。
+
+> 注：这里的 `fullstack` 是 CLI 模板名称（“前端 + 后端”脚手架），不等同于本仓库采用的 Dioxus Fullstack/`#[server]` 同构架构。
 
 ## 运行时 API 配置
 

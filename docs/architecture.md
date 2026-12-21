@@ -1,5 +1,7 @@
 # Architecture
 
+> 本仓库采用 **Rust 分层后端（Axum + SQLite）+ Dioxus 多端客户端（Web/Desktop/Mobile）**。前后端通过 `shared-types` 契约与 REST API 通信（`api-client`）；不使用 Dioxus Fullstack/`#[server]` 同构调用链。
+
 ```text
 apps/web-client -> crates/service-mesh (+ platform)
 apps/desktop-app -> crates/service-mesh (+ platform)
