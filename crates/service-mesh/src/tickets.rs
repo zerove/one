@@ -46,7 +46,7 @@ pub fn TicketsPage() -> Element {
         let state = state_signal;
         let mode = mode_signal;
         async move {
-            refresh_tickets(client, state, mode).await;
+            refresh_tickets(client, state, mode, 0).await;
         }
     });
 
@@ -56,18 +56,21 @@ pub fn TicketsPage() -> Element {
     let on_previous = move |_| {
         let current = state_signal.read().offset;
         if current >= PAGE_SIZE {
+            let next_offset = current.saturating_sub(PAGE_SIZE);
             let client = client_previous.clone();
             spawn(async move {
-                refresh_tickets(client, state_signal, mode_signal).await;
+                refresh_tickets(client, state_signal, mode_signal, next_offset).await;
             });
         }
     };
     let on_next = move |_| {
-        let next = state_signal.read().offset + PAGE_SIZE;
-        if u64::from(next) < state_signal.read().total {
+        let current = state_signal.read();
+        let next_offset = current.offset + PAGE_SIZE;
+        if u64::from(next_offset) < current.total {
+            drop(current);
             let client = client_next.clone();
             spawn(async move {
-                refresh_tickets(client, state_signal, mode_signal).await;
+                refresh_tickets(client, state_signal, mode_signal, next_offset).await;
             });
         }
     };
@@ -136,8 +139,8 @@ async fn refresh_tickets(
     client: HttpApiClient,
     mut state: Signal<ListState<ServiceTicket>>,
     mut mode: Signal<Mode>,
+    offset: u32,
 ) {
-    let offset = state.read().offset;
     let next = load_tickets(&client, PAGE_SIZE, offset).await;
 
     #[cfg(feature = "demo")]
