@@ -124,3 +124,48 @@
 
 /* P1：spinner 动画（从 BASE_CSS 复制；BASE_CSS 保留过渡副本）。 */
 @keyframes spin { to { transform: rotate(360deg); } }
+
+@layer components {
+  /* P1：布局/导航/列表/分页/表格域语义规则迁入共享样式（从 BASE_CSS 复制；BASE_CSS 保留过渡副本）。 */
+  .app-shell { max-width: 1100px; margin: 0 auto; padding: 32px var(--page-margin) 64px; }
+  .app-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gutter-lg); margin-bottom: 22px; }
+  .app-brand h1 { margin: 0 0 6px; font-family: var(--font-headline); font-size: 30px; letter-spacing: -0.02em; }
+  .app-subtitle { margin: 0; color: var(--on-surface-variant); font-size: 14px; }
+  .app-nav { display: flex; gap: var(--gutter-sm); align-items: flex-end; }
+  .nav-link {
+    border: none; background: transparent; color: var(--on-surface-variant);
+    padding: 8px 0 12px; font-size: 14px; cursor: pointer;
+    border-bottom: 2px solid transparent; text-decoration: none; border-radius: var(--rounded-sm);
+  }
+  .nav-link:hover { color: var(--on-surface); }
+  .nav-link.active { color: var(--on-surface); border-color: var(--primary); }
+  .platform-label { color: var(--on-surface-variant); font-size: 13px; margin-top: 14px; }
+  .service-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--gutter-md); }
+  .service-card {
+    background: var(--surface-container); border: 1px solid var(--outline-variant);
+    border-radius: var(--rounded-lg); padding: var(--gutter-lg); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  }
+  .description { color: var(--on-surface-variant); font-size: 14px; line-height: 1.6; min-height: 44px; }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin: 18px 0 0; }
+  .meta div { display: flex; flex-direction: column; gap: 3px; }
+  .meta dt { color: var(--on-surface-variant); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .meta dd { margin: 0; font-size: 14px; }
+  .pager { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 28px; color: var(--on-surface-variant); font-size: 13px; }
+  .stitch-pagination { flex-wrap: wrap; justify-content: space-between; }
+  .pagination-controls { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--gutter-xs); }
+  .pagination-summary { color: var(--on-surface-variant); }
+  .pagination-ellipsis { padding: 0 var(--gutter-xs); color: var(--on-surface-variant); }
+  .pager button {
+    border: 1px solid var(--outline-variant); background: var(--surface-container); color: var(--on-surface);
+    border-radius: var(--rounded-DEFAULT); padding: 8px 14px; font-size: 13px; cursor: pointer;
+  }
+  .pager button:hover:not(:disabled) { background: var(--surface-container-high); }
+  .pager button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .mono { font-family: var(--font-code); font-size: 12px !important; color: var(--on-surface-variant); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; }
+  th, td { text-align: left; padding: 10px 8px; vertical-align: top; }
+  th { color: var(--on-surface-variant); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid var(--outline-variant); }
+  td { border-bottom: 1px solid var(--outline-variant); font-size: 14px; }
+  td.payload { max-width: 320px; word-break: break-word; }
+}

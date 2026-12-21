@@ -46,6 +46,18 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
     ] {
         assert!(css.contains(selector), "应包含共享语义类 {selector}");
     }
+    // P1 布局/导航/列表/分页/表格域：共享产物需包含关键语义规则（从 BASE_CSS 复制迁入）。
+    for selector in [
+        ".app-shell",
+        ".app-header",
+        ".app-nav",
+        ".nav-link.active",
+        ".service-list",
+        ".pager",
+        ".table-wrap",
+    ] {
+        assert!(css.contains(selector), "应包含共享语义类 {selector}");
+    }
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(
