@@ -401,15 +401,16 @@ pub fn Checkbox(
             "checkbox-standard".to_string()
         }
     });
+    let field_id = id.unwrap_or_else(|| next_field_id("checkbox"));
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
+            r#for: field_id.clone(),
             "data-component-id": resolved_component_id,
             "data-component-type": "checkbox",
             "data-component-variant": component_variant,
             "data-has-description": has_description.to_string(),
-            input { r#type: "checkbox", id, checked, disabled: disabled.unwrap_or(false), required: required.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
+            input { r#type: "checkbox", id: field_id, checked, disabled: disabled.unwrap_or(false), required: required.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "checkbox-text",
                 span { class: "checkbox-label", "{label}" }
                 if let Some(description) = description.filter(|text| !text.is_empty()) { span { class: "field-description kpi-note", "{description}" } }
@@ -440,15 +441,16 @@ pub fn Radio(
     }
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let resolved_component_id = component_id.unwrap_or_else(|| "radio-standard".to_string());
+    let field_id = id.unwrap_or_else(|| next_field_id("radio"));
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
+            r#for: field_id.clone(),
             "data-component-id": resolved_component_id,
             "data-component-type": "radio",
             "data-component-variant": "standard",
             "data-has-description": has_description.to_string(),
-            input { r#type: "radio", id, checked, name, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
+            input { r#type: "radio", id: field_id, checked, name, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "radio-text",
                 span { class: "radio-label", "{label}" }
                 if let Some(description) = description.filter(|text| !text.is_empty()) { span { class: "field-description kpi-note", "{description}" } }
@@ -486,9 +488,10 @@ pub fn Toggle(
             "toggle-standard".to_string()
         }
     });
+    let field_id = id.unwrap_or_else(|| next_field_id("toggle"));
     rsx! {
-        label { class: rendered_class, r#for: id.as_deref(), "data-component-id": resolved_component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
-            input { r#type: "checkbox", id, checked, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
+        label { class: rendered_class, r#for: field_id.clone(), "data-component-id": resolved_component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
+            input { r#type: "checkbox", id: field_id, checked, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "toggle-text", span { class: "toggle-label", "{label}" } if let Some(description) = description { span { class: "toggle-description kpi-note", "{description}" } } }
         }
     }

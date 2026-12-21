@@ -375,3 +375,48 @@ fn select_error_renders_alert_role_and_invalid_state() {
         "Select error 应设置 aria-invalid=true"
     );
 }
+
+#[test]
+fn checkbox_radio_toggle_auto_generate_linked_id() {
+    fn render_checkbox() -> Element {
+        rsx! { ui_components::Checkbox { label: "C".to_string(), checked: false, onchange: |_| {} } }
+    }
+    fn render_radio() -> Element {
+        rsx! {
+            ui_components::Radio {
+                label: "R".to_string(),
+                checked: false,
+                name: "g".to_string(),
+                onchange: |_| {}
+            }
+        }
+    }
+    fn render_toggle() -> Element {
+        rsx! { ui_components::Toggle { label: "T".to_string(), checked: false, onchange: |_| {} } }
+    }
+    fn attr_value(attrs: &[(String, String)], name: &str) -> Option<String> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    }
+    for (name, app, prefix) in [
+        (
+            "checkbox",
+            render_checkbox as fn() -> Element,
+            "checkbox-auto-",
+        ),
+        ("radio", render_radio as fn() -> Element, "radio-auto-"),
+        ("toggle", render_toggle as fn() -> Element, "toggle-auto-"),
+    ] {
+        let attrs = rendered_attributes(app);
+        let for_id = attr_value(&attrs, "for");
+        let id = attr_value(&attrs, "id");
+        assert!(for_id.is_some(), "{name} 应生成 for 属性");
+        assert!(id.is_some(), "{name} 应生成 id 属性");
+        let for_id = for_id.unwrap();
+        let id = id.unwrap();
+        assert!(for_id.starts_with(prefix), "{name} for={for_id}");
+        assert_eq!(for_id, id, "{name} label for 与 input id 应一致");
+    }
+}
