@@ -539,23 +539,27 @@ pub fn Slider(
             "slider-continuous".to_string()
         }
     });
-    let error_id = id.as_ref().map(|id| format!("{id}-error"));
-    let description_id = id.as_ref().map(|id| format!("{id}-description"));
-    let list_id = id.as_ref().map(|id| format!("{id}-ticks"));
+    let field_id = id.unwrap_or_else(|| next_field_id("slider"));
+    let error_id = format!("{field_id}-error");
+    let description_id = format!("{field_id}-description");
+    let list_id = format!("{field_id}-ticks");
     let ticks = ticks.unwrap_or_default();
     let has_ticks = !ticks.is_empty();
-    let list = if has_ticks { list_id.as_deref() } else { None };
+    let list = if has_ticks {
+        Some(list_id.as_str())
+    } else {
+        None
+    };
     let describedby = if has_error {
-        error_id.as_deref()
+        Some(error_id.as_str())
     } else if description.as_ref().is_some_and(|text| !text.is_empty()) {
-        description_id.as_deref()
+        Some(description_id.as_str())
     } else {
         None
     };
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
             "data-component-id": resolved_component_id,
             "data-component-type": "slider",
             "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else if has_ticks { "discrete" } else { "continuous" },
@@ -566,7 +570,7 @@ pub fn Slider(
             input {
                 class: "slider-input",
                 r#type: "range",
-                id,
+                id: field_id,
                 value: "{value}",
                 min: min.unwrap_or_else(|| "0".into()),
                 max: max.unwrap_or_else(|| "100".into()),
@@ -579,14 +583,12 @@ pub fn Slider(
                 oninput: move |evt| oninput.call(evt.value()),
             }
             if has_ticks {
-                if let Some(list_id) = list_id.as_deref() {
-                    datalist { id: list_id, {ticks.iter().map(|tick| rsx! { option { value: "{tick}" } })} }
-                }
+                datalist { id: list_id.as_str(), {ticks.iter().map(|tick| rsx! { option { value: "{tick}" } })} }
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.as_deref(), "{error}" }
+                p { class: "field-error", id: error_id.as_str(), "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_str(), "{description}" }
             }
         }
     }
@@ -641,27 +643,22 @@ pub fn Textarea(
             rendered_class.push_str(&extra);
         }
     }
-    let error_id = id.as_ref().map(|id| format!("{id}-error"));
-    let description_id = id.as_ref().map(|id| format!("{id}-description"));
-    let counter_id = id.as_ref().map(|id| format!("{id}-counter"));
+    let field_id = id.unwrap_or_else(|| next_field_id("textarea"));
+    let error_id = format!("{field_id}-error");
+    let description_id = format!("{field_id}-description");
+    let counter_id = format!("{field_id}-counter");
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let show_counter = show_counter.unwrap_or(false);
     let char_count = value.chars().count();
     let counter_max = max_length.unwrap_or(200);
-    let mut describedby_parts = Vec::new();
+    let mut describedby_parts: Vec<&str> = Vec::new();
     if has_error {
-        if let Some(error_id) = error_id.as_deref() {
-            describedby_parts.push(error_id);
-        }
+        describedby_parts.push(error_id.as_str());
     } else if has_description {
-        if let Some(description_id) = description_id.as_deref() {
-            describedby_parts.push(description_id);
-        }
+        describedby_parts.push(description_id.as_str());
     }
     if show_counter {
-        if let Some(counter_id) = counter_id.as_deref() {
-            describedby_parts.push(counter_id);
-        }
+        describedby_parts.push(counter_id.as_str());
     }
     let describedby = if describedby_parts.is_empty() {
         None
@@ -671,17 +668,16 @@ pub fn Textarea(
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
             "data-component-id": resolved_component_id,
             "data-component-type": "textarea",
             "data-component-variant": rendered_variant,
             div { class: "textarea-header",
                 span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
-                if show_counter { span { class: "textarea-counter field-description", id: counter_id.as_deref(), "{char_count} / {counter_max}" } }
+                if show_counter { span { class: "textarea-counter field-description", id: counter_id.as_str(), "{char_count} / {counter_max}" } }
             }
             textarea {
                 class: "field-input",
-                id,
+                id: field_id,
                 value: "{value}",
                 placeholder: "{placeholder}",
                 rows: rows.unwrap_or(4),
@@ -694,9 +690,9 @@ pub fn Textarea(
                 oninput: move |evt| oninput.call(evt.value()),
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.as_deref(), role: "status", "{error}" }
+                p { class: "field-error", id: error_id.as_str(), role: "status", "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_str(), "{description}" }
             }
         }
     }

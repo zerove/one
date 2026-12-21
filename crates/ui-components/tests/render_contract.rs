@@ -415,3 +415,45 @@ fn checkbox_radio_toggle_auto_generate_linked_id() {
         assert!(id.starts_with(prefix), "{name} id={id}");
     }
 }
+
+#[test]
+fn slider_textarea_auto_generate_linked_id() {
+    fn render_slider() -> Element {
+        rsx! {
+            ui_components::Slider {
+                label: "S".to_string(),
+                value: "1".to_string(),
+                oninput: |_| {}
+            }
+        }
+    }
+    fn render_textarea() -> Element {
+        rsx! {
+            ui_components::Textarea {
+                label: "T".to_string(),
+                value: String::new(),
+                placeholder: "p".to_string(),
+                oninput: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    for (name, app, prefix) in [
+        ("slider", render_slider as fn() -> Element, "slider-auto-"),
+        (
+            "textarea",
+            render_textarea as fn() -> Element,
+            "textarea-auto-",
+        ),
+    ] {
+        let attrs = rendered_attributes(app);
+        let id = attr_value(&attrs, "id").unwrap_or("");
+        assert!(!id.is_empty(), "{name} 应生成 id 属性");
+        assert!(id.starts_with(prefix), "{name} id={id}");
+    }
+}
