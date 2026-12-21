@@ -217,11 +217,11 @@ fn base_css_defines_shell_and_notice_classes() {
 
 #[test]
 fn base_css_defines_notice_warning_rule() {
-    // 回归：NoticeKind::Warning 输出 notice-warning，若 BASE_CSS 无对应规则，
+    // 回归：NoticeKind::Warning 输出 notice-warning，若共享样式无对应规则，
     // 调用方只能靠 .notice 基类兜底，警告与普通的视觉区分丢失。
     assert!(
         css_contains(ui_components::ONE_CSS, ".notice-warning"),
-        "BASE_CSS 缺少 .notice-warning 规则，与 NoticeKind::Warning.as_str() 不一致"
+        "共享样式缺少 .notice-warning 规则，与 NoticeKind::Warning.as_str() 不一致"
     );
 }
 
@@ -234,13 +234,13 @@ fn base_css_defines_ticket_in_progress_badge() {
     let class = format!("badge-{}", TicketStatus::InProgress.as_str());
     assert!(
         css_contains(ui_components::ONE_CSS, &format!(".{class}")),
-        "BASE_CSS 缺少 .{class} 规则，与 TicketStatusBadge 输出不一致"
+        "共享样式缺少 .{class} 规则，与 TicketStatusBadge 输出不一致"
     );
 }
 
 #[test]
 fn form_shell_css_classes_exist() {
-    // FormShell 依赖的 class 必须在 BASE_CSS 中定义，避免样式漏加。
+    // FormShell 依赖的 class 必须在共享样式中定义，避免样式漏加。
     for class in [
         ".card",
         ".spinner",
@@ -385,7 +385,7 @@ fn login_screen_exact_classes_and_texts() {
 
 // ---- Badge classes: every variant produced by ui-components badges ----
 // These pin the contract between shared-types `as_str()` output and
-// BASE_CSS rules consumed at runtime, including the round19
+// 共享样式规则需覆盖 round19 的 in_progress/连字符两种拼写
 // `in_progress` (underscore) vs `badge-in-progress` regression.
 
 #[test]
@@ -406,7 +406,7 @@ fn base_css_defines_all_ticket_status_badge_classes_exact() {
                 || css_contains(ui_components::ONE_CSS, &format!(".{class} {{"))
                 || css_contains(ui_components::ONE_CSS, &format!(".{class}, ."))
                 || css_contains(ui_components::ONE_CSS, &format!(".{class} {{")),
-            "BASE_CSS 缺少 .{class} 规则（status={status:?}）"
+            "共享样式缺少 .{class} 规则（status={status:?}）"
         );
     }
     // Round19 regression pinpoint: the underscore form is what
@@ -437,7 +437,7 @@ fn base_css_defines_all_service_status_badge_classes_exact() {
         let class = format!("badge-{text}");
         assert!(
             css_contains(ui_components::ONE_CSS, &format!(".{class} {{")),
-            "BASE_CSS 缺少 .{class} 规则（status={status:?}）"
+            "共享样式缺少 .{class} 规则（status={status:?}）"
         );
     }
 }
@@ -454,7 +454,7 @@ fn base_css_defines_all_role_badge_classes_exact() {
         let class = format!("badge-role-{text}");
         assert!(
             css_contains(ui_components::ONE_CSS, &format!(".{class} {{")),
-            "BASE_CSS 缺少 .{class} 规则（role={role:?}）"
+            "共享样式缺少 .{class} 规则（role={role:?}）"
         );
     }
 }
@@ -475,7 +475,7 @@ fn render_ticket_badge_in_progress() -> Element {
 fn ticket_status_badge_in_progress_renders_underscore_class_exact() {
     // End-to-end version of the round19 regression: the component
     // must emit `badge badge-in_progress` (underscore), and
-    // BASE_CSS must style that exact class (checked above too).
+    // 共享样式必须覆盖该精确类名（上方已检查）。
     let out = rendered(render_ticket_badge_in_progress);
     assert_eq!(out.classes, vec!["badge badge-in_progress"]);
     assert_eq!(out.texts, vec!["in_progress"]);
@@ -519,20 +519,15 @@ fn notice_classes_have_matching_css_rules_exact() {
     assert!(css_contains(ui_components::ONE_CSS, ".notice-info {"));
     assert!(css_contains(ui_components::ONE_CSS, ".notice-message {"));
     // Warning must carry a warning border, not just exist.
-    let warning_rule = BASE_CSS
-        .split(".notice-warning {")
-        .nth(1)
-        .and_then(|rest| rest.split('}').next())
-        .expect(".notice-warning rule must close");
+    let source = shared_style_source();
+    let warning_rule =
+        css_rule_body(source, ".notice-warning {").expect(".notice-warning rule must close");
     assert!(
         warning_rule.contains("var(--warning)"),
         "notice-warning 规则应使用 warning 边框, got: {warning_rule}"
     );
-    let error_rule = BASE_CSS
-        .split(".notice-error {")
-        .nth(1)
-        .and_then(|rest| rest.split('}').next())
-        .expect(".notice-error rule must close");
+    let error_rule =
+        css_rule_body(source, ".notice-error {").expect(".notice-error rule must close");
     assert!(
         error_rule.contains("var(--dark-error)"),
         "notice-error 规则应使用 error 边框, got: {error_rule}"
@@ -888,18 +883,21 @@ fn css_contains(css: &str, needle: &str) -> bool {
     false
 }
 
-fn css_rule_body(selector: &str) -> Option<String> {
-    BASE_CSS
-        .split(selector)
+fn css_rule_body(css: &str, selector: &str) -> Option<String> {
+    css.split(selector)
         .nth(1)
         .and_then(|rest| rest.split('}').next())
         .map(|body| body.to_string())
 }
 
+fn shared_style_source() -> &'static str {
+    include_str!("../../ui-components/styles/one.css")
+}
+
 #[test]
 fn notice_base_and_detail_css_rule_bodies_are_exact() {
     // Branch: .notice base body + .notice-detail body content.
-    let base = css_rule_body(".notice {");
+    let base = css_rule_body(shared_style_source(), ".notice {");
     assert!(base.is_some());
     if let Some(body) = base {
         assert!(
@@ -908,7 +906,7 @@ fn notice_base_and_detail_css_rule_bodies_are_exact() {
         );
         assert!(body.contains("line-height: 1.6"), "body={body}");
     }
-    let detail = css_rule_body(".notice-detail {");
+    let detail = css_rule_body(shared_style_source(), ".notice-detail {");
     assert!(detail.is_some());
     if let Some(body) = detail {
         assert!(
@@ -930,7 +928,7 @@ fn empty_and_login_css_rule_bodies_are_exact() {
         (".login-error {", "font-size: 13px"),
     ];
     for (selector, needle) in cases {
-        let body = css_rule_body(selector);
+        let body = css_rule_body(shared_style_source(), selector);
         assert!(body.is_some(), "missing rule {selector}");
         if let Some(found) = body {
             assert!(
@@ -944,13 +942,16 @@ fn empty_and_login_css_rule_bodies_are_exact() {
 #[test]
 fn pager_css_rule_bodies_are_exact() {
     // Branch: pager disabled/hover states (user-visible gating).
-    let disabled = css_rule_body(".pager button:disabled {");
+    let disabled = css_rule_body(shared_style_source(), ".pager button:disabled {");
     assert!(disabled.is_some());
     if let Some(body) = disabled {
         assert!(body.contains("opacity: 0.4"), "body={body}");
         assert!(body.contains("cursor: not-allowed"), "body={body}");
     }
-    let hover = css_rule_body(".pager button:hover:not(:disabled) {");
+    let hover = css_rule_body(
+        shared_style_source(),
+        ".pager button:hover:not(:disabled) {",
+    );
     assert!(hover.is_some());
     if let Some(body) = hover {
         assert!(

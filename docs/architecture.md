@@ -31,7 +31,7 @@ crates/cli (one-cli, bin) -> api-client + shared-types（脚手架本地命令 +
 - `shared-types`: contract only. No UI or runtime dependencies.
 - `api-client`: pure Rust HTTP client. Used by `app-state` and Service Mesh pages. Bearer `token`, `is_unauthorized`, auth + user endpoints.
 - `app-state`: pagination state machine + auth session. Owns `LoadState`, page math, `ListState<T>`, `Session`/`SessionState`, `LoginClient`, `sign_in`, and returns plain values.
-- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain. Provides `Shell`/`Notice`/`Empty`, `FormShell`, `LoginScreen` layout markup. (`AppNav` and `Pager` are local to `crates/service-mesh/src/lib.rs`, not app-shell; there is no `Table` component in app-shell.) Actual Cargo.toml `dioxus` + `ui-components` + `shared-types`; `RoleBadge` is `ui-components` (re-exported by app-shell), `app-shell::Notice` is separate. 共享样式由 `service-mesh::App` 根部注入 `ui_components::ONE_CSS`；`app-shell` 不再注入样式，`BASE_CSS` 仅作为测试期过渡常量保留（待清理）。
+- `app-shell`: Dioxus-only generic layout. It does not know the Service Mesh domain. Provides `Shell`/`Notice`/`Empty`, `FormShell`, `LoginScreen` layout markup. (`AppNav` and `Pager` are local to `crates/service-mesh/src/lib.rs`, not app-shell; there is no `Table` component in app-shell.) Actual Cargo.toml `dioxus` + `ui-components` + `shared-types`; `RoleBadge` is `ui-components` (re-exported by app-shell), `app-shell::Notice` is separate. 共享样式由 `service-mesh::App` 根部注入 `ui_components::ONE_CSS`；`app-shell` 不再注入样式。
 - `platform`: platform capability abstraction used by apps via `PlatformHandle`. Actual `serde_json` + `thiserror` + `shared-types` + wasm. `get_item`/`set_item`/`remove_item` + session helpers (`SESSION_STORAGE_KEY`, `remember_session`/`recall_session`/`forget_session`). `open_url` accepts only http/https, Web opens with `noopener,noreferrer`, Native writes state atomically (`0600` file / `0700` dir on Unix) and exposes failures via `NativePlatform::last_persist_error()`; Mobile has no dedicated sandbox path (falls back to memory) and `open_url` returns `Unsupported`.
 - `crates/service-mesh` (crate `service-mesh`): the shared product business layer for all three apps (`web-client`/`desktop-app`/`mobile-app` each depend on it). It holds the `Route` enum and `App` component (`crates/service-mesh/src/lib.rs`) plus the page modules (`services`/`tickets`/`auth`/`playground`, etc.). It is not a removable/example-only slice: removing it would remove the product UI of all three apps. It lives under `crates/` as the product layer alongside the 11 base crates (base crates are the ones with no product business; `service-mesh` only composes base interfaces).
 - `server`: binary entrypoint. Reads env (`DATABASE_PATH`/`BIND_ADDR`/`AUTH_ENABLED`/`TRUSTED_PROXIES`/`SEED_ADMIN_USERNAME`/`SEED_ADMIN_PASSWORD`), purges expired tokens at startup, seeds admin (PBKDF2 outside the engine lock / on blocking pool), starts `api-server`. Serves with `into_make_service_with_connect_info::<SocketAddr>()` so login rate limiting can key on the peer IP; forwarded headers are trusted only from `TRUSTED_PROXIES`.
@@ -42,7 +42,7 @@ crates/cli (one-cli, bin) -> api-client + shared-types（脚手架本地命令 +
 - 共享样式输入：`crates/ui-components/styles/one.css`（Tailwind 指令 + daisyUI 主题变量 + 后续 `@layer` 规则）。
 - 共享编译产物：`crates/ui-components/assets/one.css`（入库，minified）。由 `apps/web-client` 的 Tailwind 工具链生成：`cd apps/web-client && npm run build:css`；新鲜度校验：`npm run check:css`。
 - 三端加载：`ui-components` 导出 `ONE_CSS`（`include_str!` 入库产物），`service-mesh::App` 根部渲染一次 `<style>`，Web/Desktop/Mobile 共用同一份 CSS。`apps/web-client/index.html` 不再链接 `public/app.css`。
-- 过渡期：`app-shell::BASE_CSS` 仅作为 `#[cfg(test)]` 常量保留（历史规则文本断言）；**不得在 `BASE_CSS` 新增规则**，也不得恢复注入。新增/迁移样式写入共享 Tailwind 输入并重新生成产物。
+- 样式规则以 `crates/ui-components/styles/one.css`（输入）+ `assets/one.css`（编译产物）为单一来源；`app-shell` 不再保留 `BASE_CSS`。新增/迁移样式写入共享 Tailwind 输入并重新生成产物。
 - Tailwind 配置/依赖暂时宿主在 `apps/web-client`（`tailwind.config.js`、`package.json`）；`content` 扫描 `crates/**/*.rs` 与 `apps/**/*.rs`，组件 class 必须使用完整静态字面量。
 
 ## How to add a page
@@ -50,7 +50,7 @@ crates/cli (one-cli, bin) -> api-client + shared-types（脚手架本地命令 +
 1. Add a route variant and route component in `crates/service-mesh/src/lib.rs`.
 2. Put the page in `services.rs`, `tickets.rs` or a new module.
 3. Return a `Shell` with `AppNav` and use `ListState` + `load_*` for data.
-4. Add styles in `crates/ui-components/styles/one.css` (shared Tailwind input) if needed, then regenerate `crates/ui-components/assets/one.css`; do not add new rules to `app-shell::BASE_CSS` (test-only legacy).
+4. Add styles in `crates/ui-components/styles/one.css` (shared Tailwind input) if needed, then regenerate `crates/ui-components/assets/one.css`.
 
 Example: the services page lives in `crates/service-mesh/src/services.rs` (registered in `crates/service-mesh/src/lib.rs`).
 
