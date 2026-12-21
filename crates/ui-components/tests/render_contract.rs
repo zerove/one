@@ -504,6 +504,28 @@ fn date_time_picker_auto_generate_linked_id() {
 }
 
 #[test]
+fn file_upload_auto_generates_id() {
+    fn render_upload() -> Element {
+        rsx! {
+            ui_components::FileUpload {
+                label: "F".to_string(),
+                onchange: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    let attrs = rendered_attributes(render_upload);
+    let id = attr_value(&attrs, "id").unwrap_or("");
+    assert!(!id.is_empty(), "file-upload 应生成 id 属性");
+    assert!(id.starts_with("file-upload-auto-"), "file-upload id={id}");
+}
+
+#[test]
 fn credit_card_input_auto_generates_id() {
     fn render_credit_card() -> Element {
         rsx! {

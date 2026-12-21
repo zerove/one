@@ -475,13 +475,14 @@ pub fn FileUpload(
             rendered_class.push_str(&extra);
         }
     }
-    let error_id = id.as_ref().map(|id| format!("{id}-error"));
-    let description_id = id.as_ref().map(|id| format!("{id}-description"));
+    let field_id = id.unwrap_or_else(|| next_field_id("file-upload"));
+    let error_id = format!("{field_id}-error");
+    let description_id = format!("{field_id}-description");
     let has_description = description.as_ref().is_some_and(|text| !text.is_empty());
     let describedby = if has_error {
-        error_id.as_deref()
+        Some(error_id.as_str())
     } else if has_description {
-        description_id.as_deref()
+        Some(description_id.as_str())
     } else {
         None
     };
@@ -509,7 +510,6 @@ pub fn FileUpload(
     rsx! {
         label {
             class: rendered_class,
-            r#for: id.as_deref(),
             "data-component-id": resolved_component_id,
             "data-component-type": "file-upload",
             "data-component-variant": component_variant,
@@ -517,7 +517,7 @@ pub fn FileUpload(
             input {
                 class: if is_dropzone { "file-upload-input" } else { "field-input" },
                 r#type: "file",
-                id,
+                id: field_id,
                 accept: accept.unwrap_or_default(),
                 multiple: multiple.unwrap_or(false),
                 disabled: disabled.unwrap_or(false),
@@ -534,9 +534,9 @@ pub fn FileUpload(
                 }
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
-                p { class: "field-error", id: error_id.as_deref(), "{error}" }
+                p { class: "field-error", id: error_id.as_str(), "{error}" }
             } else if let Some(description) = description.filter(|text| !text.is_empty()) {
-                p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" }
+                p { class: "field-description kpi-note", id: description_id.as_str(), "{description}" }
             }
         }
     }
