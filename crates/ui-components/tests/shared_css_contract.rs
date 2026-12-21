@@ -12,6 +12,27 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
         css.contains(".btn-danger"),
         "应包含共享 Button danger 语义类"
     );
+    // P1 按钮域：共享产物需包含核心 btn-* 语义规则（从 BASE_CSS 复制迁入）。
+    for selector in [".btn-primary", ".btn-outline", ".btn-ghost", ".btn-icon"] {
+        assert!(
+            css.contains(selector),
+            "应包含共享 Button 语义类 {selector}"
+        );
+    }
+    // P1 notice 域：共享产物需包含 notice 语义规则（从 BASE_CSS 复制迁入）。
+    for selector in [
+        ".notice",
+        ".notice-error",
+        ".notice-warning",
+        ".notice-info",
+        ".notice-message",
+        ".notice-detail",
+    ] {
+        assert!(
+            css.contains(selector),
+            "应包含共享 Notice 语义类 {selector}"
+        );
+    }
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(
