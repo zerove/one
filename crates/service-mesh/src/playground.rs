@@ -127,8 +127,8 @@ pub fn Playground() -> Element {
     let command_items = vec![
         "one doctor --web --wasm".to_string(),
         "查看 31 类核心 + extended 覆盖报告".to_string(),
-        "生成全栈工程".to_string(),
-        "运行 #[server] 体检".to_string(),
+        "生成工程脚手架".to_string(),
+        "运行 API 体检".to_string(),
     ];
     let code_sample = r#"#[component]
 pub fn Button() -> Element {

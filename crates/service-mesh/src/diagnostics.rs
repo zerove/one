@@ -16,7 +16,7 @@ pub fn BuildDiagnostics() -> Element {
                 div {
                     span { class: "mono", "one doctor --web --wasm" }
                     h1 { "Web 端构建与 SSR 诊断" }
-                    p { "在线评估 WebAssembly 产物分包体积、首屏水合耗时与 #[server] 边缘节点响应。" }
+                    p { "在线评估 WebAssembly 产物分包体积、首屏水合耗时与 REST API 响应。" }
                 }
                 div { class: "web-portal-nav-actions",
                     span { class: "badge", "wasm32-unknown-unknown" }
@@ -27,7 +27,7 @@ pub fn BuildDiagnostics() -> Element {
                         onclick: move |_| {
                             result.set("通过（sample）".to_string());
                             run_state.set("体检完成：4/4 检查通过".to_string());
-                            last_action.set("最近动作：#[server] 运行体检 · 耗时 1.2s（sample）".to_string());
+                            last_action.set("最近动作：REST API 运行体检 · 耗时 1.2s（sample）".to_string());
                         },
                         "运行全端体检"
                     }
@@ -46,7 +46,7 @@ pub fn BuildDiagnostics() -> Element {
                     span { class: "kpi-note", "Streaming HTML" }
                 }
                 article { class: "card kpi",
-                    span { class: "field-label", "#[server] RPC P99" }
+                    span { class: "field-label", "REST API P99" }
                     span { class: "kpi-value", "8.6 ms" }
                     span { class: "kpi-note", "Axum + SQLite WAL" }
                 }
@@ -73,7 +73,7 @@ pub fn BuildDiagnostics() -> Element {
                 }
                 article { class: "card",
                     div { class: "kpi-head",
-                        h2 { "#[server] 端点健康度" }
+                        h2 { "REST 端点健康度" }
                         span { class: "badge", "sample" }
                     }
                     table { class: "table",
@@ -93,7 +93,7 @@ pub fn BuildDiagnostics() -> Element {
                     ul { class: "menu-sm",
                         li { class: "menu-item", "启用 release + wasm-opt -Oz" }
                         li { class: "menu-item", "按路由拆分重组件与文档页" }
-                        li { class: "menu-item", "对 #[server] 端点做超时与幂等保护" }
+                        li { class: "menu-item", "对 REST 端点做超时与幂等保护" }
                     }
                 }
                 article { class: "card",

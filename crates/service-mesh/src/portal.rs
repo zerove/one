@@ -90,11 +90,11 @@ pub fn WebPortal() -> Element {
     };
 
     let command_items = vec![
-        "生成全栈工程".to_string(),
+        "生成工程脚手架".to_string(),
         "查看 31 类核心 + extended 覆盖报告".to_string(),
-        "全栈模板".to_string(),
+        "模板库".to_string(),
         "构建诊断".to_string(),
-        "运行 #[server] 体检".to_string(),
+        "运行 API 体检".to_string(),
         "打开工作台".to_string(),
     ];
     let sandbox_code = "let mut count = use_signal(|| 0);\n\nrsx! {\n  button { onclick: move |_| count += 1,\n    \"点击 +1\"\n  }\n  p { \"当前: {count}\" }\n}"
@@ -106,7 +106,7 @@ pub fn WebPortal() -> Element {
                 div { class: "web-portal-nav", aria_label: "门户工具栏",
                     div { class: "web-portal-meta",
                         span { class: "badge", "one Web 门户" }
-                        span { class: "mono", "Dioxus 0.7 · 全端全栈" }
+                        span { class: "mono", "Dioxus 0.7 · 多端客户端 + REST 后端" }
                     }
                     div { class: "web-portal-nav-actions",
                         button { id: "cmdk-trigger-btn", class: "btn-outline", r#type: "button", aria_label: "打开全局命令面板 (Cmd+K)", onclick: move |_| palette_open.set(true), "快速检索 ⌘K" }

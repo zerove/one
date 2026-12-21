@@ -12,11 +12,11 @@ pub fn Workbench() -> Element {
     let module = use_signal(|| Module::Ui);
     let mut desktop_view = use_signal(|| true);
     let mut show_server_code = use_signal(|| false);
-    let cli_command = "one new my-app --template fullstack --ui daisyui";
+    let cli_command = "one new my-app --platform web,desktop,mobile --db sqlite";
 
     let module_title = match module() {
         Module::Ui => "one-ui · 跨端统一组件原语",
-        Module::Server => "one-server · #[server] 零样板 RPC",
+        Module::Server => "one-server · Axum REST API",
         Module::Sync => "one-sync · 跨端实时状态同步",
         Module::Router => "one-router · 全端统一路由与深链",
     };
@@ -24,7 +24,7 @@ pub fn Workbench() -> Element {
         Module::Ui => {
             "基于 DaisyUI 语义类名与 Tailwind Token，一套 rsx! 声明自动适配桌面端与移动端。"
         }
-        Module::Server => "前后端同构函数调用，自动生成类型安全的 HTTP/JSON 与流式响应通道。",
+        Module::Server => "通过 api-client 调用 Axum REST API，类型契约由 shared-types 统一约束。",
         Module::Sync => "基于 Dioxus Signal 与 WebSocket 增量补丁，桌面与移动端毫秒级状态一致。",
         Module::Router => "一套枚举路由表同时驱动 Web History、桌面端多窗口与移动端原生栈导航。",
     };
@@ -69,7 +69,7 @@ pub fn Workbench() -> Element {
                 div { class: "wb-actions",
                     span { class: "badge", "dx serve · 14ms" }
                     button { class: "btn-outline", r#type: "button", onclick: move |_| { navigator.push(crate::Route::Docs {}); }, "查看文档" }
-                    button { class: "btn-primary", r#type: "button", onclick: move |_| { navigator.push(crate::Route::Scaffold {}); }, "生成全栈工程" }
+                    button { class: "btn-primary", r#type: "button", onclick: move |_| { navigator.push(crate::Route::Scaffold {}); }, "生成工程脚手架" }
                 }
             }
 
@@ -110,13 +110,13 @@ pub fn Workbench() -> Element {
                     article { class: "card wb-preview",
                         div { class: "wb-preview-head",
                             span { class: "badge", "Signal 已连接" }
-                            span { class: "mono", "#[server] /api/workspace/sync" }
+                            span { class: "mono", "POST /api/workspace/sync" }
                             span { class: "mono", if desktop_view() { "1280px · Desktop" } else { "390px · Mobile" } }
                         }
                         div { class: "wb-preview-body",
                             div {
                                 h2 { "全栈实时信号计数演练" }
-                                p { "点击右侧按钮触发 use_signal 更新，并通过 #[server] 同步至 SQLite。" }
+                                p { "点击右侧按钮触发 use_signal 更新，并通过 REST API 同步至后端存储。" }
                             }
                             div { class: "signal-box",
                                 div {
@@ -148,7 +148,7 @@ pub fn Workbench() -> Element {
                         article { class: "card tpl",
                             h3 { "AI 本地知识库套件" }
                             p { class: "kpi-note", "Desktop + Mobile + Vector" }
-                            p { "集成流式 #[server] SSE 响应、Markdown 渲染与端侧检索。" }
+                            p { "集成流式 REST/SSE 响应、Markdown 渲染与端侧检索（示例）。" }
                             button {
                                 class: "btn-outline",
                                 r#type: "button",
@@ -164,14 +164,14 @@ pub fn Workbench() -> Element {
                     span { class: "badge", "src/main.rs" }
                     div { class: "seg small",
                         button { class: if !show_server_code() { "active" } else { "" }, r#type: "button", onclick: move |_| show_server_code.set(false), "rsx! 组件" }
-                        button { class: if show_server_code() { "active" } else { "" }, r#type: "button", onclick: move |_| show_server_code.set(true), "#[server] 接口" }
+                        button { class: if show_server_code() { "active" } else { "" }, r#type: "button", onclick: move |_| show_server_code.set(true), "REST 接口" }
                     }
                     if show_server_code() {
                         pre { class: "code-block",
-                            code { "#[server(SyncCount, \"/api/workspace\")]" }
                             code { "POST /api/workspace/sync" }
                             code { "client.sync_count(instances).await -> Result<u32, ApiError>" }
-                            code { "CoreEngine::sync_count -> SQLite generic_resources" }
+                            code { "api-server -> CoreEngine::sync_count -> SQLite" }
+                            code { "契约类型：shared-types::WorkspaceSyncResult" }
                         }
                     } else {
                         pre { class: "code-block",

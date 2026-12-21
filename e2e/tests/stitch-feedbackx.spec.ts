@@ -263,9 +263,9 @@ test('ContextMenu right-click opens menu and item emits onchoose', async ({ page
   await expect(menuRoot.getByRole('menuitem')).toHaveCount(0);
   await trigger.click({ button: 'right' });
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  await expect(menuRoot.getByRole('menuitem', { name: '生成全栈工程' })).toBeVisible();
-  await menuRoot.getByRole('menuitem', { name: '生成全栈工程' }).click();
-  await expect(page.locator('.scaffold-side .terminal')).toContainText('ContextMenu onchoose: 生成全栈工程');
+  await expect(menuRoot.getByRole('menuitem', { name: '生成工程脚手架' })).toBeVisible();
+  await menuRoot.getByRole('menuitem', { name: '生成工程脚手架' }).click();
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('ContextMenu onchoose: 生成工程脚手架');
 });
 
 test('Table standard branch contract (gap closed by round12 instance)', async ({ page }) => {
