@@ -16,7 +16,7 @@ test('Stitch diagnostics page renders', async ({ page }) => {
   await page.goto('/diagnostics', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '构建产物与全栈性能诊断' }).first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('WASM Gzip 体积')).toBeVisible();
-  await expect(page.getByText('#[server] 端点健康度')).toBeVisible();
+  await expect(page.getByText('REST 端点健康度')).toBeVisible();
 });
 
 test('Stitch workbench page renders', async ({ page }) => {
