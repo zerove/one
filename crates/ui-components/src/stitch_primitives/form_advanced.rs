@@ -388,7 +388,8 @@ pub fn ColorPicker(
     component_id: Option<String>,
 ) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "color-picker-default".to_string());
-    rsx! { label { class: "field stitch-color-picker", "data-component-id": resolved_component_id, "data-component-type": "color-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "color-picker-input", r#type: "color", value: "{value}", oninput: move |evt| onchange.call(evt.value()) } } }
+    let field_id = next_field_id("color-picker");
+    rsx! { label { class: "field stitch-color-picker", "data-component-id": resolved_component_id, "data-component-type": "color-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "color-picker-input", id: field_id, r#type: "color", value: "{value}", oninput: move |evt| onchange.call(evt.value()) } } }
 }
 
 /// RichTextEditor 组件。
