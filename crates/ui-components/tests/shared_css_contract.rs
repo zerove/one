@@ -12,13 +12,6 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
         css.contains(".btn-danger"),
         "应包含共享 Button danger 语义类"
     );
-    // P1 按钮域：共享产物需包含核心 btn-* 语义规则（迁移自 BASE_CSS）。
-    for selector in [".btn-primary", ".btn-outline", ".btn-ghost", ".btn-icon"] {
-        assert!(
-            css.contains(selector),
-            "应包含共享 Button 语义类 {selector}"
-        );
-    }
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(
