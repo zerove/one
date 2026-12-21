@@ -405,7 +405,6 @@ pub fn Checkbox(
     rsx! {
         label {
             class: rendered_class,
-            r#for: field_id.clone(),
             "data-component-id": resolved_component_id,
             "data-component-type": "checkbox",
             "data-component-variant": component_variant,
@@ -445,7 +444,6 @@ pub fn Radio(
     rsx! {
         label {
             class: rendered_class,
-            r#for: field_id.clone(),
             "data-component-id": resolved_component_id,
             "data-component-type": "radio",
             "data-component-variant": "standard",
@@ -490,7 +488,7 @@ pub fn Toggle(
     });
     let field_id = id.unwrap_or_else(|| next_field_id("toggle"));
     rsx! {
-        label { class: rendered_class, r#for: field_id.clone(), "data-component-id": resolved_component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
+        label { class: rendered_class, "data-component-id": resolved_component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
             input { r#type: "checkbox", id: field_id, checked, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
             span { class: "toggle-text", span { class: "toggle-label", "{label}" } if let Some(description) = description { span { class: "toggle-description kpi-note", "{description}" } } }
         }
