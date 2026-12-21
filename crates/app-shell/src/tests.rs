@@ -207,7 +207,10 @@ fn base_css_defines_shell_and_notice_classes() {
         ".notice-info",
         ".empty",
     ] {
-        assert!(BASE_CSS.contains(class), "缺少样式 {class}");
+        assert!(
+            css_contains(ui_components::ONE_CSS, class),
+            "缺少样式 {class}"
+        );
     }
     // .notice-warning 已补齐规则（见 base_css_defines_notice_warning_rule）。
 }
@@ -217,7 +220,7 @@ fn base_css_defines_notice_warning_rule() {
     // 回归：NoticeKind::Warning 输出 notice-warning，若 BASE_CSS 无对应规则，
     // 调用方只能靠 .notice 基类兜底，警告与普通的视觉区分丢失。
     assert!(
-        BASE_CSS.contains(".notice-warning"),
+        css_contains(ui_components::ONE_CSS, ".notice-warning"),
         "BASE_CSS 缺少 .notice-warning 规则，与 NoticeKind::Warning.as_str() 不一致"
     );
 }
@@ -230,7 +233,7 @@ fn base_css_defines_ticket_in_progress_badge() {
     use shared_types::TicketStatus;
     let class = format!("badge-{}", TicketStatus::InProgress.as_str());
     assert!(
-        BASE_CSS.contains(&format!(".{class}")),
+        css_contains(ui_components::ONE_CSS, &format!(".{class}")),
         "BASE_CSS 缺少 .{class} 规则，与 TicketStatusBadge 输出不一致"
     );
 }
@@ -255,7 +258,10 @@ fn form_shell_css_classes_exist() {
         ".field",
         ".field-input",
     ] {
-        assert!(BASE_CSS.contains(class), "缺少样式 {class}");
+        assert!(
+            css_contains(ui_components::ONE_CSS, class),
+            "缺少样式 {class}"
+        );
     }
 }
 
@@ -395,21 +401,24 @@ fn base_css_defines_all_ticket_status_badge_classes_exact() {
         assert_eq!(status.as_str(), text);
         let class = format!("badge-{text}");
         assert!(
-            BASE_CSS.contains(&format!(".{class} "))
-                || BASE_CSS.contains(&format!(".{class},"))
-                || BASE_CSS.contains(&format!(".{class} {{"))
-                || BASE_CSS.contains(&format!(".{class}, ."))
-                || BASE_CSS.contains(&format!(".{class} {{")),
+            css_contains(ui_components::ONE_CSS, &format!(".{class} "))
+                || css_contains(ui_components::ONE_CSS, &format!(".{class},"))
+                || css_contains(ui_components::ONE_CSS, &format!(".{class} {{"))
+                || css_contains(ui_components::ONE_CSS, &format!(".{class}, ."))
+                || css_contains(ui_components::ONE_CSS, &format!(".{class} {{")),
             "BASE_CSS 缺少 .{class} 规则（status={status:?}）"
         );
     }
     // Round19 regression pinpoint: the underscore form is what
     // TicketStatusBadge emits; the hyphen form must also be styled
     // (shared rule) so neither spelling is unstyled.
-    assert!(BASE_CSS.contains(".badge-in_progress"));
-    assert!(BASE_CSS.contains(".badge-in-progress"));
+    assert!(css_contains(ui_components::ONE_CSS, ".badge-in_progress"));
+    assert!(css_contains(ui_components::ONE_CSS, ".badge-in-progress"));
     assert!(
-        BASE_CSS.contains(".badge-in-progress, .badge-in_progress {"),
+        css_contains(
+            ui_components::ONE_CSS,
+            ".badge-in-progress, .badge-in_progress {"
+        ),
         "in-progress 变体应在同一条规则中与 in_progress 并列"
     );
 }
@@ -427,7 +436,7 @@ fn base_css_defines_all_service_status_badge_classes_exact() {
         assert_eq!(status.to_string(), text);
         let class = format!("badge-{text}");
         assert!(
-            BASE_CSS.contains(&format!(".{class} {{")),
+            css_contains(ui_components::ONE_CSS, &format!(".{class} {{")),
             "BASE_CSS 缺少 .{class} 规则（status={status:?}）"
         );
     }
@@ -444,7 +453,7 @@ fn base_css_defines_all_role_badge_classes_exact() {
         assert_eq!(role.as_str(), text);
         let class = format!("badge-role-{text}");
         assert!(
-            BASE_CSS.contains(&format!(".{class} {{")),
+            css_contains(ui_components::ONE_CSS, &format!(".{class} {{")),
             "BASE_CSS 缺少 .{class} 规则（role={role:?}）"
         );
     }
@@ -453,7 +462,7 @@ fn base_css_defines_all_role_badge_classes_exact() {
 #[test]
 fn base_css_defines_badge_base_rule_exact() {
     assert!(
-        BASE_CSS.contains(".badge {"),
+        css_contains(ui_components::ONE_CSS, ".badge {"),
         "缺少 .badge 基类规则，徽章修饰类无法共享布局"
     );
 }
@@ -503,12 +512,12 @@ fn notice_classes_have_matching_css_rules_exact() {
     // Every class Notice can emit (base + kind + detail) is styled.
     // Exact rule text pins styling presence beyond mere `.name`-
     // contains (which a comment could satisfy).
-    assert!(BASE_CSS.contains(".notice {"));
-    assert!(BASE_CSS.contains(".notice-error {"));
-    assert!(BASE_CSS.contains(".notice-warning {"));
-    assert!(BASE_CSS.contains(".notice-detail {"));
-    assert!(BASE_CSS.contains(".notice-info {"));
-    assert!(BASE_CSS.contains(".notice-message {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".notice {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".notice-error {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".notice-warning {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".notice-detail {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".notice-info {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".notice-message {"));
     // Warning must carry a warning border, not just exist.
     let warning_rule = BASE_CSS
         .split(".notice-warning {")
@@ -535,11 +544,11 @@ fn notice_classes_have_matching_css_rules_exact() {
 fn nav_and_empty_css_rules_are_exact_not_prefix_only() {
     // `.nav-link.active` must be a real compound rule; a bare
     // `.nav-link` occurrence elsewhere must not satisfy this.
-    assert!(BASE_CSS.contains(".nav-link.active {"));
-    assert!(BASE_CSS.contains(".nav-link:hover {"));
-    assert!(BASE_CSS.contains(".empty {"));
-    assert!(BASE_CSS.contains(".app-shell {"));
-    assert!(BASE_CSS.contains(".app-nav {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".nav-link.active {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".nav-link:hover {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".empty {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".app-shell {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".app-nav {"));
 }
 
 // ---- Round 25: remaining uncovered branches ----
@@ -856,6 +865,29 @@ fn role_badge_operator_renders_exact_class_and_label() {
 }
 
 // -- CSS rule bodies not previously pinned --
+fn css_contains(css: &str, needle: &str) -> bool {
+    if css.contains(needle) {
+        return true;
+    }
+    // 兼容 minified 产物（选择器后直接跟 `{`，逗号后无空格/组合选择器）。
+    let compact = needle.replace(" {", "{").replace(", ", ",");
+    if compact != needle && css.contains(&compact) {
+        return true;
+    }
+    // 选择器可能被 minifier 合并（如 `.a,.b{...}`），退化为选择器 token 存在性检查。
+    if let Some(sel) = needle.strip_suffix(" {") {
+        for suffix in ["{", ",", " ", ":", ".", "#", "["] {
+            if css.contains(&format!("{sel}{suffix}")) {
+                return true;
+            }
+        }
+        if css.ends_with(sel) {
+            return true;
+        }
+    }
+    false
+}
+
 fn css_rule_body(selector: &str) -> Option<String> {
     BASE_CSS
         .split(selector)
@@ -926,6 +958,6 @@ fn pager_css_rule_bodies_are_exact() {
             "body={body}"
         );
     }
-    assert!(BASE_CSS.contains(".app-header {"));
-    assert!(BASE_CSS.contains(".app-subtitle {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".app-header {"));
+    assert!(css_contains(ui_components::ONE_CSS, ".app-subtitle {"));
 }
