@@ -253,10 +253,11 @@ pub fn Drawer(
     component_id: Option<String>,
 ) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "drawer".to_string());
+    let panel_id = next_field_id("drawer-panel");
     rsx! {
         div { class: "stitch-drawer", "data-component-id": resolved_component_id, "data-component-type": "drawer", "data-component-variant": "standard", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
-            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
-            if open { aside { class: "stitch-drawer-panel", role: "dialog", aria_label: title, {children} } }
+            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open { Some(panel_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{title}" }
+            if open { aside { class: "stitch-drawer-panel", id: panel_id.as_str(), role: "dialog", aria_modal: "true", aria_label: title, {children} } }
         }
     }
 }
