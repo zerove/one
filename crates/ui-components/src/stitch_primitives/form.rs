@@ -715,6 +715,7 @@ pub fn NumberInput(
     let decremented = apply_bounds(value.saturating_sub(step), min, max);
     let incremented = apply_bounds(value.saturating_add(step), min, max);
     let resolved_component_id = component_id.unwrap_or_else(|| "number-input-default".to_string());
+    let field_id = next_field_id("number-input");
     rsx! {
         div {
             class: "stitch-number-input inline-flex items-center border border-light-outline-variant bg-light-surface-container-lowest rounded-md overflow-hidden",
@@ -726,6 +727,7 @@ pub fn NumberInput(
             }
             input {
                 r#type: "number",
+                id: field_id,
                 aria_label: label,
                 value: value.to_string(),
                 min,
@@ -867,7 +869,7 @@ pub fn OtpInput(
         .collect::<Vec<_>>();
     let resolved_component_id = component_id.unwrap_or_else(|| "otp-input-default".to_string());
     rsx! {
-        div { class: "stitch-otp-input", "data-component-id": resolved_component_id, "data-component-type": "otp-input", "data-component-variant": "default",
+        div { class: "stitch-otp-input", role: "group", aria_label: "验证码输入", "data-component-id": resolved_component_id, "data-component-type": "otp-input", "data-component-variant": "default",
             {slots.iter().enumerate().map(|(index, slot_value)| {
                 let current = shared_str(&value);
                 let slot_value = shared_str(slot_value);

@@ -550,6 +550,50 @@ fn rich_text_and_prompt_input_auto_generate_id() {
 }
 
 #[test]
+fn number_input_auto_generates_id() {
+    fn render_number() -> Element {
+        rsx! {
+            ui_components::NumberInput {
+                label: "数量".to_string(),
+                value: 1,
+                onchange: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    let attrs = rendered_attributes(render_number);
+    let id = attr_value(&attrs, "id").unwrap_or("");
+    assert!(!id.is_empty(), "number-input 应生成 id 属性");
+    assert!(id.starts_with("number-input-auto-"), "number-input id={id}");
+}
+
+#[test]
+fn otp_input_has_group_role() {
+    fn render_otp() -> Element {
+        rsx! {
+            ui_components::OtpInput {
+                value: "12".to_string(),
+                onchange: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    let attrs = rendered_attributes(render_otp);
+    let role = attr_value(&attrs, "role").unwrap_or("");
+    assert_eq!(role, "group", "otp-input 应声明 group role");
+}
+
+#[test]
 fn cron_picker_auto_generates_linked_id() {
     fn render_cron() -> Element {
         rsx! {
