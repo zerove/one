@@ -865,13 +865,13 @@ pub fn SegmentedControl(
     let resolved_component_id =
         component_id.unwrap_or_else(|| "segmented-control-default".to_string());
     rsx! {
-        div { class: "stitch-segmented-control", role: "radiogroup", aria_label, "data-component-id": resolved_component_id, "data-component-type": "segmented-control", "data-component-variant": "default",
+        div { class: "stitch-segmented-control", role: "radiogroup", aria_label, aria_orientation: "horizontal", "data-component-id": resolved_component_id, "data-component-type": "segmented-control", "data-component-variant": "default",
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 let selected = active == *item;
                 let class = if selected { "selected" } else { "" };
                 rsx! {
-                    button { class, r#type: "button", role: "radio", aria_checked: selected.to_string(), onclick: move |_| onchange.call(value.to_string()), "{item}" }
+                    button { class, r#type: "button", role: "radio", aria_checked: selected.to_string(), tabindex: if selected { "0" } else { "-1" }, onclick: move |_| onchange.call(value.to_string()), "{item}" }
                 }
             })}
         }
