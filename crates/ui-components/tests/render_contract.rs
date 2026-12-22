@@ -594,6 +594,70 @@ fn otp_input_has_group_role() {
 }
 
 #[test]
+fn searchbar_combobox_taginput_auto_generate_id() {
+    fn render_searchbar() -> Element {
+        rsx! {
+            ui_components::SearchBar {
+                value: String::new(),
+                placeholder: "搜索".to_string(),
+                oninput: |_| {}
+            }
+        }
+    }
+    fn render_combobox() -> Element {
+        rsx! {
+            ui_components::Combobox {
+                value: String::new(),
+                options: vec!["A".to_string()],
+                open: false,
+                onchange: |_| {},
+                ontoggle: |_| {},
+                oninput: |_| {}
+            }
+        }
+    }
+    fn render_taginput() -> Element {
+        rsx! {
+            ui_components::TagInput {
+                tags: vec![],
+                value: String::new(),
+                oninput: |_| {},
+                onadd: |_| {},
+                onremove: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    for (name, app, prefix) in [
+        (
+            "search-bar",
+            render_searchbar as fn() -> Element,
+            "search-bar-auto-",
+        ),
+        (
+            "combobox",
+            render_combobox as fn() -> Element,
+            "combobox-auto-",
+        ),
+        (
+            "tag-input",
+            render_taginput as fn() -> Element,
+            "tag-input-auto-",
+        ),
+    ] {
+        let attrs = rendered_attributes(app);
+        let id = attr_value(&attrs, "id").unwrap_or("");
+        assert!(!id.is_empty(), "{name} 应生成 id 属性");
+        assert!(id.starts_with(prefix), "{name} id={id}");
+    }
+}
+
+#[test]
 fn cron_picker_auto_generates_linked_id() {
     fn render_cron() -> Element {
         rsx! {

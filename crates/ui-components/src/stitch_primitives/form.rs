@@ -805,17 +805,21 @@ pub fn Combobox(
             "combobox-dark".to_string()
         }
     });
+    let field_id = next_field_id("combobox");
+    let listbox_id = format!("{field_id}-listbox");
     rsx! {
         div { class: "stitch-combobox", "data-component-id": resolved_component_id, "data-component-type": "combobox", "data-component-variant": if value.is_empty() { "default" } else { "filled" },
             input {
                 r#type: "text",
                 class: "field-input",
+                id: field_id,
                 role: "combobox",
                 value: "{value}",
                 placeholder,
                 aria_expanded: open.to_string(),
                 aria_haspopup: "listbox",
                 aria_autocomplete: "list",
+                aria_controls: if open { Some(listbox_id.as_str()) } else { None },
                 oninput: move |evt| { oninput.call(evt.value()); ontoggle.call(true); },
                 onfocus: move |_| ontoggle.call(true),
             }
@@ -823,7 +827,7 @@ pub fn Combobox(
                 {Icon(if open { "expand_less" } else { "expand_more" }, "material-symbols-outlined")}
             }
             if open {
-                ul { class: "stitch-dropdown-menu", role: "listbox",
+                ul { class: "stitch-dropdown-menu", id: listbox_id.as_str(), role: "listbox",
                     if visible_options.is_empty() {
                         li { class: "kpi-note", "无匹配选项" }
                     } else {
@@ -997,6 +1001,7 @@ pub fn TagInput(
     let keydown_value = shared_str(&value);
     let click_value = keydown_value.clone();
     let resolved_component_id = component_id.unwrap_or_else(|| "tag-input-default".to_string());
+    let field_id = next_field_id("tag-input");
     rsx! {
         div { class: "stitch-tag-input", "data-component-id": resolved_component_id, "data-component-type": "tag-input", "data-component-variant": "default",
             div { class: "tag-list",
@@ -1008,6 +1013,7 @@ pub fn TagInput(
             div { class: "tag-input-row",
                 input {
                     class: "field-input",
+                    id: field_id,
                     value: "{value}",
                     placeholder,
                     aria_label: "添加标签",
@@ -1066,6 +1072,7 @@ pub fn SearchBar(
             "search-bar-filled".to_string()
         }
     });
+    let field_id = next_field_id("search-bar");
     rsx! {
         div {
             class: "stitch-search-bar w-80 max-w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary focus-within:ring-2 focus-within:ring-light-primary",
@@ -1076,6 +1083,7 @@ pub fn SearchBar(
             {Icon("search", "material-symbols-outlined text-light-on-surface-variant text-lg")}
             input {
                 r#type: "search",
+                id: field_id,
                 aria_label: "搜索",
                 placeholder,
                 value: "{value}",
