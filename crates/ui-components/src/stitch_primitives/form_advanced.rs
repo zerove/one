@@ -355,7 +355,7 @@ pub fn CronPicker(
     ];
     let resolved_component_id = component_id.unwrap_or_else(|| "cron-picker-default".to_string());
     let field_id = next_field_id("cron-picker");
-    rsx! { section { class: "stitch-cron-picker", "data-component-id": resolved_component_id, "data-component-type": "cron-picker", "data-component-variant": "default", label { class: "field-label", r#for: field_id.as_str(), "{label_text}" } input { class: "field-input mono", id: field_id, value: "{value}", placeholder: "* * * * *", oninput: move |evt| onchange.call(evt.value()) } div { class: "cron-presets", {presets.iter().map(|preset| { let value = shared_str(preset); rsx! { button { class: if value.as_ref() == *preset { "active" } else { "" }, r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{preset}" } } })} } } }
+    rsx! { section { class: "stitch-cron-picker", "data-component-id": resolved_component_id, "data-component-type": "cron-picker", "data-component-variant": "default", label { class: "field-label", r#for: field_id.as_str(), "{label_text.as_str()}" } input { class: "field-input mono", id: field_id, value: "{value}", aria_label: label_text.as_str(), placeholder: "* * * * *", oninput: move |evt| onchange.call(evt.value()) } div { class: "cron-presets", {presets.iter().map(|preset| { let value = shared_str(preset); rsx! { button { class: if value.as_ref() == *preset { "active" } else { "" }, r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{preset}" } } })} } } }
 }
 
 /// EnvEditor 组件。
