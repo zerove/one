@@ -300,6 +300,7 @@ pub fn Modal(
         format!("stitch-modal stitch-modal-{size}")
     };
     let title_id = next_field_id("modal-title");
+    let dialog_id = next_field_id("modal-dialog");
     rsx! {
         div {
             class: "stitch-modal-wrap",
@@ -307,9 +308,9 @@ pub fn Modal(
             "data-component-type": "modal",
             "data-component-variant": size,
             onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
-            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
+            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open { Some(dialog_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{title}" }
             if open {
-                div { class: dialog_class, role: "dialog", aria_modal: if non_modal { "false" } else { "true" }, aria_label: title.as_str(), aria_labelledby: title_id.as_str(), style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
+                div { class: dialog_class, id: dialog_id.as_str(), role: "dialog", aria_modal: if non_modal { "false" } else { "true" }, aria_label: title.as_str(), aria_labelledby: title_id.as_str(), style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
                     div { class: "modal-head", style: "display:flex;align-items:center;justify-content:space-between;gap:8px;",
                         h3 { class: "m-0", id: title_id.as_str(), "{title}" }
                         button { class: "btn-ghost", r#type: "button", aria_label: "关闭弹窗", onclick: move |_| ontoggle.call(false), "{close_label}" }
