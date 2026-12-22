@@ -559,9 +559,11 @@ pub fn CascadeSelect(
         .unwrap_or(&[]);
     let resolved_component_id =
         component_id.unwrap_or_else(|| "cascade-select-default".to_string());
+    let primary_id = next_field_id("cascade-select-primary");
+    let secondary_id = next_field_id("cascade-select-secondary");
     rsx! { section { class: "stitch-cascade-select", "data-component-id": resolved_component_id, "data-component-type": "cascade-select", "data-component-variant": "default",
-        label { class: "field", span { class: "field-label", "一级" } select { class: "field-input", value: "{value_primary}", onchange: move |evt| { onchange_primary.call(evt.value()); onchange_secondary.call(String::new()); }, {options.iter().map(|(name, _)| rsx! { option { value: name, "{name}" } })} } }
-        label { class: "field", span { class: "field-label", "二级" } select { class: "field-input", value: "{value_secondary}", onchange: move |evt| onchange_secondary.call(evt.value()), option { value: "", "请选择" } {secondary_options.iter().map(|name| rsx! { option { value: name, "{name}" } })} } }
+        label { class: "field", span { class: "field-label", "一级" } select { class: "field-input", id: primary_id, value: "{value_primary}", onchange: move |evt| { onchange_primary.call(evt.value()); onchange_secondary.call(String::new()); }, {options.iter().map(|(name, _)| rsx! { option { value: name, "{name}" } })} } }
+        label { class: "field", span { class: "field-label", "二级" } select { class: "field-input", id: secondary_id, value: "{value_secondary}", onchange: move |evt| onchange_secondary.call(evt.value()), option { value: "", "请选择" } {secondary_options.iter().map(|name| rsx! { option { value: name, "{name}" } })} } }
     } }
 }
 
@@ -577,7 +579,8 @@ pub fn AddressPicker(
     let label = label.unwrap_or_else(|| "地址".to_string());
     let resolved_component_id =
         component_id.unwrap_or_else(|| "address-picker-default".to_string());
-    rsx! { section { class: "stitch-address-picker", "data-component-id": resolved_component_id, "data-component-type": "address-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "field-input", value: "{value}", placeholder: "详细地址", oninput: move |evt| onchange.call(evt.value()) } if !regions.is_empty() { div { class: "address-picker-regions", {regions.iter().map(|region| { let value = shared_str(region); rsx! { button { r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{region}" } } })} } } } }
+    let field_id = next_field_id("address-picker");
+    rsx! { section { class: "stitch-address-picker", "data-component-id": resolved_component_id, "data-component-type": "address-picker", "data-component-variant": "default", label { class: "field-label", r#for: field_id.as_str(), "{label}" } input { class: "field-input", id: field_id, value: "{value}", placeholder: "详细地址", oninput: move |evt| onchange.call(evt.value()) } if !regions.is_empty() { div { class: "address-picker-regions", {regions.iter().map(|region| { let value = shared_str(region); rsx! { button { r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{region}" } } })} } } } }
 }
 
 /// Mention 组件。
