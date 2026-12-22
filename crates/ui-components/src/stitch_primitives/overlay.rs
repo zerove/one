@@ -121,7 +121,7 @@ pub fn Accordion(
                 {Icon("expand_more", "material-symbols-outlined stitch-accordion-icon")}
             }
             if open {
-                div { class: "stitch-accordion-body", id: body_id.as_str(),
+                div { class: "stitch-accordion-body", id: body_id.as_str(), role: "region", aria_labelledby: trigger_id.as_str(),
                     if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", "{description}" } }
                     {children}
                 }
