@@ -328,10 +328,18 @@ pub fn Modal(
 #[component]
 pub fn Tooltip(label: String, tip: String, component_id: Option<String>) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "tooltip".to_string());
+    let tip_id = next_field_id("tooltip-tip");
     rsx! {
-        span { class: "stitch-tooltip", title: "{tip}", "data-component-id": resolved_component_id, "data-component-type": "tooltip", "data-component-variant": "default",
+        span {
+            class: "stitch-tooltip",
+            title: "{tip}",
+            tabindex: "0",
+            aria_describedby: tip_id.as_str(),
+            "data-component-id": resolved_component_id,
+            "data-component-type": "tooltip",
+            "data-component-variant": "default",
             "{label}"
-            span { class: "stitch-tooltip-tip", "{tip}" }
+            span { class: "stitch-tooltip-tip", id: tip_id.as_str(), role: "tooltip", "{tip}" }
         }
     }
 }
@@ -546,18 +554,22 @@ pub fn ContextMenu(
     component_id: Option<String>,
 ) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "context-menu".to_string());
+    let trigger_id = next_field_id("context-menu-trigger");
+    let menu_id = format!("{trigger_id}-menu");
     rsx! {
         div { class: "stitch-context-menu", "data-component-id": resolved_component_id, "data-component-type": "context-menu", "data-component-variant": if open { "open" } else { "default" },
             button {
                 r#type: "button",
+                id: trigger_id,
                 aria_expanded: open.to_string(),
                 aria_haspopup: "menu",
+                aria_controls: if open { Some(menu_id.as_str()) } else { None },
                 onclick: move |_| ontoggle.call(!open),
                 oncontextmenu: move |evt| { evt.prevent_default(); ontoggle.call(true); },
                 "{label}"
             }
             if open {
-                ul { class: "stitch-dropdown-menu", role: "menu",
+                ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu",
                     {items.iter().map(|item| {
                         let value = shared_str(item);
                         rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
