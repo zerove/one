@@ -309,7 +309,7 @@ pub fn Modal(
             onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
             button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{title}" }
             if open {
-                div { class: dialog_class, role: "dialog", aria_modal: if non_modal { "false" } else { "true" }, aria_labelledby: title_id.as_str(), style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
+                div { class: dialog_class, role: "dialog", aria_modal: if non_modal { "false" } else { "true" }, aria_label: title.as_str(), aria_labelledby: title_id.as_str(), style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
                     div { class: "modal-head", style: "display:flex;align-items:center;justify-content:space-between;gap:8px;",
                         h3 { class: "m-0", id: title_id.as_str(), "{title}" }
                         button { class: "btn-ghost", r#type: "button", aria_label: "关闭弹窗", onclick: move |_| ontoggle.call(false), "{close_label}" }
@@ -510,6 +510,7 @@ pub fn ConfirmDialog(
             class: "stitch-confirm-dialog bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md shadow-sm max-w-md w-full",
             role: "alertdialog",
             aria_modal: "true",
+            aria_label: title.as_str(),
             aria_labelledby: title_id.as_str(),
             "data-component-id": resolved_component_id,
             "data-component-type": "confirm-dialog",
