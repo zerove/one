@@ -438,10 +438,11 @@ pub fn Popover(
             "popover-default".to_string()
         }
     });
+    let panel_id = next_field_id("popover-panel");
     rsx! {
         div { class: "stitch-popover", "data-component-id": resolved_component_id, "data-component-type": "popover", "data-component-variant": if open { "open" } else { "default" },
-            button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open), "{label}" }
-            if open { div { class: "stitch-popover-panel", role: "dialog", aria_label: label.as_str(), {children} } }
+            button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open { Some(panel_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
+            if open { div { class: "stitch-popover-panel", id: panel_id.as_str(), role: "dialog", aria_label: label.as_str(), {children} } }
         }
     }
 }
@@ -460,10 +461,11 @@ pub fn ActionSheet(
         return rsx! {};
     }
     let resolved_component_id = component_id.unwrap_or_else(|| "action-sheet-default".to_string());
+    let title_id = next_field_id("action-sheet-title");
     rsx! {
         div { class: "stitch-action-sheet", "data-component-id": resolved_component_id, "data-component-type": "action-sheet", "data-component-variant": "default",
-            div { class: "stitch-action-sheet-panel", role: "dialog", aria_modal: "true", aria_label: title,
-                header { class: "action-sheet-title", "{title}" }
+            div { class: "stitch-action-sheet-panel", role: "dialog", aria_modal: "true", aria_label: title.as_str(), aria_labelledby: title_id.as_str(),
+                header { class: "action-sheet-title", id: title_id.as_str(), "{title}" }
                 {items.iter().map(|item| {
                     let value = shared_str(item);
                     rsx! { button { class: "action-sheet-item", r#type: "button", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } }
