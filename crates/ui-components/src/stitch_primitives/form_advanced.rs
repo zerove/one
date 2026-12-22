@@ -314,7 +314,7 @@ pub fn CreditCardInput(
     let resolved_component_id =
         component_id.unwrap_or_else(|| "credit-card-input-default".to_string());
     let field_id = next_field_id("credit-card-input");
-    rsx! { label { class: "field stitch-credit-card-input", "data-component-id": resolved_component_id, "data-component-type": "credit-card-input", "data-component-variant": brand.to_lowercase(), span { class: "field-label", "{label}" } div { class: "credit-card-input-wrap", input { class: "field-input", id: field_id, r#type: "text", value: "{value}", placeholder: "4242 4242 4242 4242", inputmode: "numeric", autocomplete: "cc-number", oninput: move |evt| onchange.call(evt.value()) } span { class: "badge", "{brand}" } } } }
+    rsx! { label { class: "field stitch-credit-card-input", r#for: field_id.as_str(), "data-component-id": resolved_component_id, "data-component-type": "credit-card-input", "data-component-variant": brand.to_lowercase(), span { class: "field-label", "{label}" } div { class: "credit-card-input-wrap", input { class: "field-input", id: field_id.as_str(), r#type: "text", value: "{value}", placeholder: "4242 4242 4242 4242", inputmode: "numeric", autocomplete: "cc-number", oninput: move |evt| onchange.call(evt.value()) } span { class: "badge", "{brand}" } } } }
 }
 
 pub(crate) fn credit_card_brand(value: &str) -> &'static str {
@@ -390,7 +390,7 @@ pub fn ColorPicker(
 ) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "color-picker-default".to_string());
     let field_id = next_field_id("color-picker");
-    rsx! { label { class: "field stitch-color-picker", "data-component-id": resolved_component_id, "data-component-type": "color-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "color-picker-input", id: field_id, r#type: "color", value: "{value}", oninput: move |evt| onchange.call(evt.value()) } } }
+    rsx! { label { class: "field stitch-color-picker", r#for: field_id.as_str(), "data-component-id": resolved_component_id, "data-component-type": "color-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "color-picker-input", id: field_id.as_str(), r#type: "color", value: "{value}", oninput: move |evt| onchange.call(evt.value()) } } }
 }
 
 /// RichTextEditor 组件。
