@@ -413,7 +413,7 @@ pub fn RichTextEditor(
         button { r#type: "button", aria_label: "加粗", onclick: move |_| { let next = if value_for_bold.is_empty() { "**粗体**".to_string() } else { format!("{value_for_bold}**粗体**") }; onchange.call(next); }, "B" }
         button { r#type: "button", aria_label: "斜体", onclick: move |_| { let next = if value_for_italic.is_empty() { "_斜体_".to_string() } else { format!("{value_for_italic}_斜体_") }; onchange.call(next); }, "I" }
         button { r#type: "button", aria_label: "列表", onclick: move |_| { let next = if value_for_list.is_empty() { "\n- 列表项".to_string() } else { format!("{value_for_list}\n- 列表项") }; onchange.call(next); }, "List" }
-    } textarea { class: "field-input rich-text-area", id: field_id, value: "{value}", placeholder, oninput: move |evt| onchange.call(evt.value()) } } }
+    } textarea { class: "field-input rich-text-area", id: field_id, value: "{value}", placeholder, aria_label: "富文本内容", oninput: move |evt| onchange.call(evt.value()) } } }
 }
 
 /// PromptInput 组件。
