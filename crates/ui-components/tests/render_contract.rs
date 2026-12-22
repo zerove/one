@@ -550,6 +550,28 @@ fn rich_text_and_prompt_input_auto_generate_id() {
 }
 
 #[test]
+fn cron_picker_auto_generates_linked_id() {
+    fn render_cron() -> Element {
+        rsx! {
+            ui_components::CronPicker {
+                value: "0 9 * * *".to_string(),
+                onchange: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    let attrs = rendered_attributes(render_cron);
+    let id = attr_value(&attrs, "id").unwrap_or("");
+    assert!(!id.is_empty(), "cron-picker 应生成 id 属性");
+    assert!(id.starts_with("cron-picker-auto-"), "cron-picker id={id}");
+}
+
+#[test]
 fn file_upload_auto_generates_id() {
     fn render_upload() -> Element {
         rsx! {
