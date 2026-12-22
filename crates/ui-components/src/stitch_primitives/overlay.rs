@@ -1,5 +1,6 @@
 //! Stitch 原语 — 浮层与结构件域（自 stitch_primitives 拆分，状态由调用方持有）。
 
+use super::form::next_field_id;
 use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
@@ -14,18 +15,22 @@ pub fn Dropdown(
     component_id: Option<String>,
 ) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "dropdown".to_string());
+    let trigger_id = next_field_id("dropdown-trigger");
+    let menu_id = format!("{trigger_id}-menu");
     rsx! {
         div { class: "stitch-dropdown", "data-component-id": resolved_component_id, "data-component-type": "dropdown", "data-component-variant": "standard",
             button {
                 class: "stitch-dropdown-trigger",
+                id: trigger_id,
                 r#type: "button",
                 aria_expanded: open.to_string(),
                 aria_haspopup: "menu",
+                aria_controls: if open { Some(menu_id.as_str()) } else { None },
                 onclick: move |_| ontoggle.call(!open),
                 "{label}"
             }
             if open {
-                ul { class: "stitch-dropdown-menu", role: "menu",
+                ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu",
                     {items.iter().map(|item| rsx! { li { role: "menuitem", "{item}" } })}
                 }
             }
@@ -44,11 +49,13 @@ pub fn DropdownMenu(
     component_id: Option<String>,
 ) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "dropdown-menu".to_string());
+    let trigger_id = next_field_id("dropdown-menu-trigger");
+    let menu_id = format!("{trigger_id}-menu");
     rsx! {
         div { class: "stitch-dropdown stitch-dropdown-menu-root", "data-component-id": resolved_component_id, "data-component-type": "dropdown-menu", "data-component-variant": "standard",
-            button { class: "btn-outline", r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", onclick: move |_| ontoggle.call(!open), "{label}" }
+            button { class: "btn-outline", id: trigger_id, r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", aria_controls: if open { Some(menu_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
             if open {
-                ul { class: "stitch-dropdown-menu dropdown-content menu", role: "menu",
+                ul { class: "stitch-dropdown-menu dropdown-content menu", id: menu_id.as_str(), role: "menu",
                     {items.iter().map(|item| {
                         let value = shared_str(item);
                         rsx! {
