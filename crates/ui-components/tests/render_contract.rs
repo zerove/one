@@ -504,6 +504,52 @@ fn date_time_picker_auto_generate_linked_id() {
 }
 
 #[test]
+fn rich_text_and_prompt_input_auto_generate_id() {
+    fn render_rich_text() -> Element {
+        rsx! {
+            ui_components::RichTextEditor {
+                value: String::new(),
+                onchange: |_| {}
+            }
+        }
+    }
+    fn render_prompt() -> Element {
+        rsx! {
+            ui_components::PromptInput {
+                value: String::new(),
+                placeholder: "p".to_string(),
+                pending: false,
+                oninput: |_| {},
+                onsubmit: |_| {}
+            }
+        }
+    }
+    fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    for (name, app, prefix) in [
+        (
+            "rich-text-editor",
+            render_rich_text as fn() -> Element,
+            "rich-text-editor-auto-",
+        ),
+        (
+            "prompt-input",
+            render_prompt as fn() -> Element,
+            "prompt-input-auto-",
+        ),
+    ] {
+        let attrs = rendered_attributes(app);
+        let id = attr_value(&attrs, "id").unwrap_or("");
+        assert!(!id.is_empty(), "{name} 应生成 id 属性");
+        assert!(id.starts_with(prefix), "{name} id={id}");
+    }
+}
+
+#[test]
 fn file_upload_auto_generates_id() {
     fn render_upload() -> Element {
         rsx! {

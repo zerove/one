@@ -407,11 +407,12 @@ pub fn RichTextEditor(
     let value_for_list = shared;
     let resolved_component_id =
         component_id.unwrap_or_else(|| "rich-text-editor-default".to_string());
+    let field_id = next_field_id("rich-text-editor");
     rsx! { section { class: "stitch-rich-text-editor", "data-component-id": resolved_component_id, "data-component-type": "rich-text-editor", "data-component-variant": "default", div { class: "rich-text-toolbar", role: "toolbar", aria_label: "格式化",
         button { r#type: "button", aria_label: "加粗", onclick: move |_| { let next = if value_for_bold.is_empty() { "**粗体**".to_string() } else { format!("{value_for_bold}**粗体**") }; onchange.call(next); }, "B" }
         button { r#type: "button", aria_label: "斜体", onclick: move |_| { let next = if value_for_italic.is_empty() { "_斜体_".to_string() } else { format!("{value_for_italic}_斜体_") }; onchange.call(next); }, "I" }
         button { r#type: "button", aria_label: "列表", onclick: move |_| { let next = if value_for_list.is_empty() { "\n- 列表项".to_string() } else { format!("{value_for_list}\n- 列表项") }; onchange.call(next); }, "List" }
-    } textarea { class: "field-input rich-text-area", value: "{value}", placeholder, oninput: move |evt| onchange.call(evt.value()) } } }
+    } textarea { class: "field-input rich-text-area", id: field_id, value: "{value}", placeholder, oninput: move |evt| onchange.call(evt.value()) } } }
 }
 
 /// PromptInput 组件。
@@ -428,10 +429,11 @@ pub fn PromptInput(
     let can_submit = !value.trim().is_empty() && !pending;
     let submit_value = shared_str(&value);
     let resolved_component_id = component_id.unwrap_or_else(|| "prompt-input-default".to_string());
+    let field_id = next_field_id("prompt-input");
     rsx! {
         form { class: "stitch-prompt-input", aria_label: "提示输入", "data-component-id": resolved_component_id, "data-component-type": "prompt-input", "data-component-variant": "default",
             onsubmit: move |evt| { evt.prevent_default(); if can_submit { onsubmit.call(submit_value.to_string()); } },
-            textarea { class: "field-input", value: "{value}", placeholder, disabled: pending, aria_label: "提示", oninput: move |evt| oninput.call(evt.value()) }
+            textarea { class: "field-input", id: field_id, value: "{value}", placeholder, disabled: pending, aria_label: "提示", oninput: move |evt| oninput.call(evt.value()) }
             button { class: "btn-primary", r#type: "submit", disabled: !can_submit, aria_busy: pending.to_string(), if pending { "运行中…" } else { "发送" } }
         }
     }
