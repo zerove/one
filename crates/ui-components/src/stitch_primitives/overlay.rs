@@ -30,7 +30,7 @@ pub fn Dropdown(
                 "{label}"
             }
             if open {
-                ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu",
+                ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
                     {items.iter().map(|item| rsx! { li { role: "menuitem", "{item}" } })}
                 }
             }
@@ -55,7 +55,7 @@ pub fn DropdownMenu(
         div { class: "stitch-dropdown stitch-dropdown-menu-root", "data-component-id": resolved_component_id, "data-component-type": "dropdown-menu", "data-component-variant": "standard",
             button { class: "btn-outline", id: trigger_id, r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", aria_controls: if open { Some(menu_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
             if open {
-                ul { class: "stitch-dropdown-menu dropdown-content menu", id: menu_id.as_str(), role: "menu",
+                ul { class: "stitch-dropdown-menu dropdown-content menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
                     {items.iter().map(|item| {
                         let value = shared_str(item);
                         rsx! {
@@ -215,7 +215,7 @@ pub fn Tabs(
     if has_panels {
         rsx! {
             div { class: rendered_class, id, "data-component-id": resolved_component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant,
-                div { class: "stitch-tablist", role: "tablist", aria_label: accessible_label, {tab_buttons} }
+                div { class: "stitch-tablist", role: "tablist", aria_orientation: "horizontal", aria_label: accessible_label, {tab_buttons} }
                 div { class: "stitch-tab-panel", role: "tabpanel", id: active_panel_id, aria_labelledby: active_button_id, tabindex: "0",
                     p { class: "field-description kpi-note", "{active_panel}" }
                 }
@@ -223,7 +223,7 @@ pub fn Tabs(
         }
     } else {
         rsx! {
-            div { class: rendered_class, id, role: "tablist", aria_label: accessible_label, "data-component-id": resolved_component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant, {tab_buttons} }
+            div { class: rendered_class, id, role: "tablist", aria_orientation: "horizontal", aria_label: accessible_label, "data-component-id": resolved_component_id, "data-component-type": "tabs", "data-component-variant": rendered_variant, {tab_buttons} }
         }
     }
 }
@@ -573,7 +573,7 @@ pub fn ContextMenu(
                 "{label}"
             }
             if open {
-                ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu",
+                ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
                     {items.iter().map(|item| {
                         let value = shared_str(item);
                         rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }

@@ -726,3 +726,40 @@ fn credit_card_input_auto_generates_id() {
         "credit-card-input id={id}"
     );
 }
+
+#[test]
+fn overlay_controls_expose_aria_orientation() {
+    fn render_tabs() -> Element {
+        rsx! {
+            ui_components::Tabs {
+                items: vec!["A".to_string(), "B".to_string()],
+                active: "A".to_string(),
+                onchange: |_| {},
+            }
+        }
+    }
+    fn render_dropdown_menu() -> Element {
+        rsx! {
+            ui_components::DropdownMenu {
+                label: "操作".to_string(),
+                items: vec!["编辑".to_string()],
+                open: true,
+                ontoggle: |_| {},
+                onchoose: |_| {},
+            }
+        }
+    }
+    fn has_attr(attrs: &[(String, String)], name: &str, value: &str) -> bool {
+        attrs.iter().any(|(k, v)| k == name && v == value)
+    }
+    let tabs = rendered_attributes(render_tabs);
+    assert!(
+        has_attr(&tabs, "aria-orientation", "horizontal"),
+        "Tabs tablist 缺少 aria-orientation=horizontal"
+    );
+    let menu = rendered_attributes(render_dropdown_menu);
+    assert!(
+        has_attr(&menu, "aria-orientation", "vertical"),
+        "DropdownMenu menu 缺少 aria-orientation=vertical"
+    );
+}
