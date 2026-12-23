@@ -66,8 +66,7 @@ pub fn Pagination(
                         let n = *n;
                         let class = if n == page { "active" } else { "" };
                         let current = n == page;
-                        let page_label = format!("第 {n} 页");
-                        rsx! { button { class, r#type: "button", aria_current: if current { Some("page") } else { None }, aria_label: page_label, onclick: move |_| onchange.call(n), "{n}" } }
+                        rsx! { button { class, r#type: "button", aria_current: if current { "page" } else { "" }, onclick: move |_| onchange.call(n), "{n}" } }
                     }
                     None => rsx! { span { class: "pagination-ellipsis", aria_hidden: "true", "…" } },
                 })}
