@@ -1104,7 +1104,7 @@ pub fn SearchBar(
 #[component]
 pub fn Avatar(label: String, initials: Option<String>) -> Element {
     let text = initials.unwrap_or_else(|| label.chars().take(2).collect());
-    rsx! { span { class: "stitch-avatar", aria_label: label, "{text}" } }
+    rsx! { span { class: "stitch-avatar", role: "img", aria_label: label, "{text}" } }
 }
 
 /// AvatarGroup 组件。
