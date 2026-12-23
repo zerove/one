@@ -234,9 +234,12 @@ pub fn Breadcrumb(items: Vec<String>) -> Element {
     let len = items.len();
     rsx! {
         nav { class: "stitch-breadcrumb", aria_label: "breadcrumb",
-            {items.iter().enumerate().map(|(i, item)| rsx! {
-                span {
-                    if i + 1 < len { "{item} / " } else { "{item}" }
+            {items.iter().enumerate().map(|(i, item)| {
+                let is_current = i + 1 == len;
+                rsx! {
+                    span { aria_current: if is_current { Some("page") } else { None },
+                        if i + 1 < len { "{item} / " } else { "{item}" }
+                    }
                 }
             })}
         }
