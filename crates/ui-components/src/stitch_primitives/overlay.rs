@@ -421,7 +421,7 @@ pub fn Alert(
 #[component]
 pub fn Loading(label: String, component_id: Option<String>) -> Element {
     let resolved_component_id = component_id.unwrap_or_else(|| "loading".to_string());
-    rsx! { span { class: "stitch-loading", role: "status", "data-component-id": resolved_component_id, "data-component-type": "loading", "data-component-variant": "default", "{label}" } }
+    rsx! { span { class: "stitch-loading", role: "status", aria_live: "polite", aria_busy: "true", "data-component-id": resolved_component_id, "data-component-type": "loading", "data-component-variant": "default", "{label}" } }
 }
 
 /// Skeleton 组件。

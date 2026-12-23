@@ -199,7 +199,7 @@ pub fn EmptyState(
 #[component]
 pub fn Spinner(label: String) -> Element {
     rsx! {
-        div { class: "spinner", role: "status",
+        div { class: "spinner", role: "status", aria_live: "polite", aria_busy: "true",
             span { class: "spinner-dot", "aria-hidden": "true" }
             span { class: "spinner-label", "{label}" }
         }
