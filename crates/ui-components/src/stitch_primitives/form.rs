@@ -1040,11 +1040,11 @@ pub fn Rating(
     let aria_label = aria_label.unwrap_or_else(|| "评分".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "rating-default".to_string());
     rsx! {
-        div { class: "stitch-rating", role: "radiogroup", aria_label, "data-component-id": resolved_component_id, "data-component-type": "rating", "data-component-variant": "default",
+        div { class: "stitch-rating", role: "radiogroup", aria_label, aria_orientation: "horizontal", "data-component-id": resolved_component_id, "data-component-type": "rating", "data-component-variant": "default",
             {(1..=max).map(|n| {
                 let selected = n <= value;
                 let checked = n == value;
-                rsx! { button { class: if selected { "rating-star selected" } else { "rating-star" }, r#type: "button", role: "radio", aria_checked: checked.to_string(), aria_label: format!("{n} / {max}"), onclick: move |_| onchange.call(n), if checked { "★" } else if selected { "★" } else { "☆" } } }
+                rsx! { button { class: if selected { "rating-star selected" } else { "rating-star" }, r#type: "button", role: "radio", aria_checked: checked.to_string(), tabindex: if checked { "0" } else { "-1" }, aria_label: format!("{n} / {max}"), onclick: move |_| onchange.call(n), if checked { "★" } else if selected { "★" } else { "☆" } } }
             })}
         }
     }
