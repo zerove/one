@@ -18,7 +18,16 @@ pub fn Dropdown(
     let trigger_id = next_field_id("dropdown-trigger");
     let menu_id = format!("{trigger_id}-menu");
     rsx! {
-        div { class: "stitch-dropdown", "data-component-id": resolved_component_id, "data-component-type": "dropdown", "data-component-variant": "standard",
+        div {
+            class: "stitch-dropdown",
+            "data-component-id": resolved_component_id,
+            "data-component-type": "dropdown",
+            "data-component-variant": "standard",
+            onkeydown: move |evt| {
+                if evt.key() == dioxus::html::Key::Escape {
+                    ontoggle.call(false);
+                }
+            },
             button {
                 class: "stitch-dropdown-trigger",
                 id: trigger_id,
@@ -52,7 +61,16 @@ pub fn DropdownMenu(
     let trigger_id = next_field_id("dropdown-menu-trigger");
     let menu_id = format!("{trigger_id}-menu");
     rsx! {
-        div { class: "stitch-dropdown stitch-dropdown-menu-root", "data-component-id": resolved_component_id, "data-component-type": "dropdown-menu", "data-component-variant": "standard",
+        div {
+            class: "stitch-dropdown stitch-dropdown-menu-root",
+            "data-component-id": resolved_component_id,
+            "data-component-type": "dropdown-menu",
+            "data-component-variant": "standard",
+            onkeydown: move |evt| {
+                if evt.key() == dioxus::html::Key::Escape {
+                    ontoggle.call(false);
+                }
+            },
             button { class: "btn-outline", id: trigger_id, r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", aria_controls: if open { Some(menu_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
             if open {
                 ul { class: "stitch-dropdown-menu dropdown-content menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
@@ -452,7 +470,16 @@ pub fn Popover(
     });
     let panel_id = next_field_id("popover-panel");
     rsx! {
-        div { class: "stitch-popover", "data-component-id": resolved_component_id, "data-component-type": "popover", "data-component-variant": if open { "open" } else { "default" },
+        div {
+            class: "stitch-popover",
+            "data-component-id": resolved_component_id,
+            "data-component-type": "popover",
+            "data-component-variant": if open { "open" } else { "default" },
+            onkeydown: move |evt| {
+                if evt.key() == dioxus::html::Key::Escape {
+                    ontoggle.call(false);
+                }
+            },
             button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open { Some(panel_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
             if open { div { class: "stitch-popover-panel", id: panel_id.as_str(), role: "dialog", aria_label: label.as_str(), {children} } }
         }
@@ -476,7 +503,18 @@ pub fn ActionSheet(
     let title_id = next_field_id("action-sheet-title");
     rsx! {
         div { class: "stitch-action-sheet", "data-component-id": resolved_component_id, "data-component-type": "action-sheet", "data-component-variant": "default",
-            div { class: "stitch-action-sheet-panel", role: "dialog", aria_modal: "true", aria_label: title.as_str(), aria_labelledby: title_id.as_str(),
+            div {
+                class: "stitch-action-sheet-panel",
+                role: "dialog",
+                aria_modal: "true",
+                aria_label: title.as_str(),
+                aria_labelledby: title_id.as_str(),
+                tabindex: "-1",
+                onkeydown: move |evt| {
+                    if evt.key() == dioxus::html::Key::Escape {
+                        ontoggle.call(false);
+                    }
+                },
                 header { class: "action-sheet-title", id: title_id.as_str(), "{title}" }
                 {items.iter().map(|item| {
                     let value = shared_str(item);
@@ -561,7 +599,16 @@ pub fn ContextMenu(
     let trigger_id = next_field_id("context-menu-trigger");
     let menu_id = format!("{trigger_id}-menu");
     rsx! {
-        div { class: "stitch-context-menu", "data-component-id": resolved_component_id, "data-component-type": "context-menu", "data-component-variant": if open { "open" } else { "default" },
+        div {
+            class: "stitch-context-menu",
+            "data-component-id": resolved_component_id,
+            "data-component-type": "context-menu",
+            "data-component-variant": if open { "open" } else { "default" },
+            onkeydown: move |evt| {
+                if evt.key() == dioxus::html::Key::Escape {
+                    ontoggle.call(false);
+                }
+            },
             button {
                 r#type: "button",
                 id: trigger_id,
