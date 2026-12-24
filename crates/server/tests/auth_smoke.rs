@@ -28,6 +28,7 @@ fn config_for(db: &std::path::Path) -> ServerConfig {
             enabled: true,
             trusted_proxies: Vec::new(),
         },
+        read_pool_size: 2,
     }
 }
 

@@ -19,6 +19,8 @@ pub struct ServerConfig {
     /// `(username, password)`；两个 env 同时设置且非空时才 seed。
     pub seed_admin: Option<(String, String)>,
     pub auth: AuthConfig,
+    /// 只读 SQLite 连接池大小（仅影响读接口并发）。默认 4，范围 1..=16。
+    pub read_pool_size: usize,
 }
 
 impl ServerConfig {
@@ -38,6 +40,7 @@ impl ServerConfig {
             bind_addr: trimmed_env_or_default("BIND_ADDR", "127.0.0.1:3000"),
             seed_admin,
             auth: AuthConfig::default(),
+            read_pool_size: read_pool_size_from_env(),
         }
     }
 }
@@ -94,8 +97,8 @@ pub async fn prepare_server(
             "AUTH_ENABLED=0: authentication disabled - all requests allowed, including user management endpoints without auth; local development only"
         );
     }
-    let mut read_engines = Vec::new();
-    for _ in 0..4 {
+    let mut read_engines = Vec::with_capacity(config.read_pool_size);
+    for _ in 0..config.read_pool_size {
         read_engines.push(CoreEngine::new(&config.database_path)?);
     }
     let app = create_router(AppState::with_auth(engine, auth).with_read_engines(read_engines));
@@ -118,6 +121,25 @@ fn trimmed_env_or_default(key: &str, default: &str) -> String {
     std::env::var(key)
         .map(|value| value.trim().to_string())
         .unwrap_or_else(|_| default.to_string())
+}
+
+fn read_pool_size_from_env() -> usize {
+    const DEFAULT: usize = 4;
+    const MAX: usize = 16;
+    match std::env::var("READ_POOL_SIZE") {
+        Ok(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                return DEFAULT;
+            }
+            match trimmed.parse::<usize>() {
+                Ok(0) => DEFAULT,
+                Ok(n) => n.min(MAX),
+                Err(_) => DEFAULT,
+            }
+        }
+        Err(_) => DEFAULT,
+    }
 }
 
 #[cfg(test)]

@@ -134,3 +134,8 @@ sqlite3 /tmp/opencode/one-perf/services.db "EXPLAIN QUERY PLAN SELECT id,name,ca
 - `storage-db` 列表查询：当 `count == 0` 或 `offset >= total` 时跳过列表 SQL（减少 1 次查询与语句准备）。语义不变（仍返回准确 `total/limit/offset`）。
 - 验证：`justrust test -p storage-db -p core-engine -p api-server` 通过，`bash scripts/test.sh` 通过。
 - 仍未完成：安静机器同口径 A/B 压测；100x 目标未证明。
+
+## 10. 追加小优化（2026-12-25）
+
+- `server`：新增 `READ_POOL_SIZE`（默认 4，范围 1..=16，非法值回退默认）用于控制只读 SQLite 连接池大小；默认行为不变。
+- 验证：`justrust check/test -p server` 通过，`bash scripts/test.sh` 通过。
