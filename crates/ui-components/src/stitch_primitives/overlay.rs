@@ -132,7 +132,7 @@ pub fn Accordion(
                 id: trigger_id,
                 class: "stitch-accordion-trigger",
                 aria_expanded: open.to_string(),
-                aria_controls: body_id.as_str(),
+                aria_controls: if open { Some(body_id.as_str()) } else { None },
                 disabled: disabled.unwrap_or(false),
                 onclick: move |_| { if !disabled.unwrap_or(false) { ontoggle.call(!open); } },
                 span { "{title}" }
