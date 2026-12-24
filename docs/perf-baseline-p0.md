@@ -128,3 +128,9 @@ sqlite3 /tmp/opencode/one-perf/services.db "EXPLAIN QUERY PLAN SELECT id,name,ca
 - **P2 鉴权缓存（已落地）**：`api-server` 对 bearer token 认证结果做有界内存缓存（带 `expires_at` 校验）；命中时跳过 DB 认证查询。`logout`/删除用户时主动失效缓存。目的：消除“每个受保护请求一次 auth DB 查询 + 全局锁排队”。
 - **P1 读写分离最小版（已落地）**：`AppState` 支持独立读连接池（server 启动注入 4 个只读连接，WAL）；读接口（services/tickets/resources 列表与详情、readiness、`list_users`）走读池；鉴权热路径改用只读认证（不在读路径删除过期 token）。写接口仍走写锁。目的：让读并发不再被单写锁/单连接完全串行。
 - **未完成（下一步）**：并发压测复测（同 P0 方法/更高保真）；写路径与登录路径排队优化；列表 count/分页策略；前端 wasm/首屏交付优化；全量 `scripts/test.sh` 与 CI/ADG。
+
+## 9. 追加小优化（2026-12-24）
+
+- `storage-db` 列表查询：当 `count == 0` 或 `offset >= total` 时跳过列表 SQL（减少 1 次查询与语句准备）。语义不变（仍返回准确 `total/limit/offset`）。
+- 验证：`justrust test -p storage-db -p core-engine -p api-server` 通过，`bash scripts/test.sh` 通过。
+- 仍未完成：安静机器同口径 A/B 压测；100x 目标未证明。

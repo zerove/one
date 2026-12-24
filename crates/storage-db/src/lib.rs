@@ -279,6 +279,15 @@ impl Database {
             rusqlite::params_from_iter(count_values.iter()),
             |row| row.get(0),
         )?;
+        let total_u64 = count_to_u64(total)?;
+        if total_u64 == 0 || u64::from(offset) >= total_u64 {
+            return Ok(Page {
+                items: Vec::new(),
+                total: total_u64,
+                limit,
+                offset,
+            });
+        }
 
         let (list_sql, mut list_values) = service_list_query(category);
         list_values.push(Value::Integer(i64::from(limit)));
@@ -297,7 +306,7 @@ impl Database {
 
         Ok(Page {
             items,
-            total: count_to_u64(total)?,
+            total: total_u64,
             limit,
             offset,
         })
@@ -353,6 +362,15 @@ impl Database {
             rusqlite::params_from_iter(count_values.iter()),
             |row| row.get(0),
         )?;
+        let total_u64 = count_to_u64(total)?;
+        if total_u64 == 0 || u64::from(offset) >= total_u64 {
+            return Ok(Page {
+                items: Vec::new(),
+                total: total_u64,
+                limit,
+                offset,
+            });
+        }
 
         let (list_sql, mut list_values) = ticket_list_query(service_id, status);
         list_values.push(Value::Integer(i64::from(limit)));
@@ -371,7 +389,7 @@ impl Database {
 
         Ok(Page {
             items,
-            total: count_to_u64(total)?,
+            total: total_u64,
             limit,
             offset,
         })
@@ -425,6 +443,15 @@ impl Database {
             rusqlite::params_from_iter(count_values.iter()),
             |row| row.get(0),
         )?;
+        let total_u64 = count_to_u64(total)?;
+        if total_u64 == 0 || u64::from(offset) >= total_u64 {
+            return Ok(Page {
+                items: Vec::new(),
+                total: total_u64,
+                limit,
+                offset,
+            });
+        }
 
         let (list_sql, mut list_values) = resource_list_query(kind);
         list_values.push(Value::Integer(i64::from(limit)));
@@ -443,7 +470,7 @@ impl Database {
 
         Ok(Page {
             items,
-            total: count_to_u64(total)?,
+            total: total_u64,
             limit,
             offset,
         })
