@@ -94,7 +94,11 @@ pub async fn prepare_server(
             "AUTH_ENABLED=0: authentication disabled - all requests allowed, including user management endpoints without auth; local development only"
         );
     }
-    let app = create_router(AppState::with_auth(engine, auth));
+    let mut read_engines = Vec::new();
+    for _ in 0..4 {
+        read_engines.push(CoreEngine::new(&config.database_path)?);
+    }
+    let app = create_router(AppState::with_auth(engine, auth).with_read_engines(read_engines));
     let listener = TcpListener::bind(&config.bind_addr).await?;
 
     tracing::info!(

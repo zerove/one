@@ -1,0 +1,130 @@
+# P0 性能基线（实测草案，不改业务代码）
+
+> 日期：2026-12-24（本地采集）  
+> 目的：为“100x 提速”建立可复现基线与瓶颈证据。**本阶段不修改业务代码。**  
+> 环境限制：本机负载较高；无 `wrk/oha/vegeta`，使用 `hyperfine` + Python `urllib` 简易并发脚本；结果为低保真基线，用于定位数量级，不作为最终性能承诺。
+
+## 1. 产物/规模基线（静态证据）
+
+- Workspace 代码规模：`crates/*/src/**/*.rs` 合计约 30,165 行（`wc -l`）。
+- Web release 产物目录：`target/dx/web-client/release/web/public` 约 338M（**历史 hash 资产累积**，非单次下载量）。
+- 当前 wasm 资产（单文件）：约 3.0MB（`web-client_bg-*.wasm`，`ls -lh target/dx/web-client/release/web/public/wasm/`）。
+- 已有二进制：`target/release/server` 6.3M（2025-12-17 构建），`target/debug/server` 83M。
+
+## 2. 运行时基线（本地，release server）
+
+启动方式（临时 DB、关闭鉴权，仅测 CRUD/健康路径）：
+
+```bash
+AUTH_ENABLED=0 DATABASE_PATH=/tmp/opencode/one-perf/services.db \
+  BIND_ADDR=127.0.0.1:31999 RUST_LOG=warn ./target/release/server
+```
+
+数据：50 个 services，200 个 tickets（通过 HTTP POST 写入）。
+
+### 2.1 单请求延迟（Python urllib，同进程循环，warmup 50，n=200）
+
+| 端点 | p50 (ms) | p95 (ms) | p99 (ms) | mean (ms) |
+|---|---:|---:|---:|---:|
+| `GET /health` | 1.87 | 3.87 | 5.68 | 2.13 |
+| `GET /api/services?limit=20&offset=0` | 2.42 | 4.27 | 5.42 | 2.67 |
+| `GET /api/tickets?limit=20&offset=0` | 2.49 | 4.83 | 6.95 | 2.82 |
+| `GET /api/resources?limit=20&offset=0` | 2.62 | 4.69 | 6.46 | 2.93 |
+
+说明：包含本机 loopback + HTTP 解析 + JSON 序列化 + SQLite 查询；不含 TLS/外网。
+
+### 2.2 并发基线（Python 线程 + urllib，total=400，低保真）
+
+| 端点 | 并发 | RPS | p50 (ms) | p95 (ms) | p99 (ms) |
+|---|---:|---:|---:|---:|---:|
+| `/health` | 1 | 458 | 1.83 | 3.68 | 8.05 |
+| `/health` | 8 | 650 | 11.70 | 19.73 | 24.40 |
+| `/health` | 32 | 658 | 41.64 | 71.21 | 94.08 |
+| `/api/services?limit=20&offset=0` | 1 | 407 | 2.24 | 3.74 | 4.93 |
+| `/api/services?limit=20&offset=0` | 8 | 664 | 11.43 | 18.34 | 24.01 |
+| `/api/services?limit=20&offset=0` | 32 | 629 | 42.53 | 77.36 | 95.13 |
+
+观察：并发升高时 RPS 基本不再增长（~630-660），尾延迟急剧上升。该结果受 Python 负载器/本机负载影响，**不能单独归因为服务端**；但与代码结构一致（见下）。
+
+### 2.3 hyperfine（含 curl 进程启动开销，仅参考）
+
+- health：mean 29.4ms ± 21.2ms（100 runs，含进程启动）
+- list services：mean 30.1ms ± 20.1ms（100 runs，含进程启动）
+
+## 3. 代码级瓶颈证据（第一性原理）
+
+1. **全局串行 DB 执行面（核心瓶颈）**
+   - `crates/api-server/src/handlers.rs:276-295`：`run_blocking` 对 `Arc<Mutex<CoreEngine>>` 加锁，所有 DB 操作串行。
+   - `crates/api-server/src/lib.rs:115-170`：`AppState` 持单 `engine` + 单 `login_limiter`/`metrics`；无读写分离/连接池。
+   - `crates/core-engine/src/lib.rs`：`CoreEngine` 包单 `Database`；读接口也经 `&mut`/全局锁路径进入。
+   - `crates/storage-db/src/lib.rs:236-252`：单 `rusqlite::Connection`，WAL+NORMAL 已开启，但单连接使 WAL 多读并发无法发挥。
+
+2. **鉴权放大**
+   - `crates/api-server/src/auth.rs`：受保护请求先 `run_blocking(... authenticate ...)` 查 token，再进入业务 handler 的 `run_blocking`；两次都排同一把全局锁。
+
+3. **查询形态**
+   - 列表接口普遍 COUNT + SELECT（`storage-db` list_*）；分页越深 offset 成本越高。
+   - `EXPLAIN QUERY PLAN`（本次临时 DB）显示主要索引命中：
+     - services count/list：`idx_service_items_category` / `idx_service_items_name`
+     - tickets count/list：`sqlite_autoindex_service_tickets_1` / `idx_service_tickets_created`
+
+4. **前端首屏路径**
+   - `apps/web-client/src/main.rs`：Dioxus CSR `launch(Root)`。
+   - `crates/service-mesh/src/services.rs`：页面 mount 后 `use_future` 拉取数据（JS/WASM 就绪后才发请求）。
+   - wasm 约 3.0MB；对管理后台简单页面偏重（“可用前等待”放大）。
+
+5. **构建/迭代成本（非运行时）**
+   - `Cargo.toml` 为 core-engine/sha2 等在 dev/test 设较高 opt-level（保证 PBKDF2 测试可跑，正确性优先）。
+   - `justrust` habit 显示 `ui-components`/`service-mesh` 高频全量重编译。
+
+## 4. 100x 判定（诚实口径）
+
+- **单请求延迟 100x（2.5ms -> 0.025ms）**：不现实（HTTP/JSON/DB/调度成本下限）。
+- **并发读吞吐/尾延迟 100x（排队消除后）**：有可能在读多负载达成数量级提升；前提是去全局锁 + 读池化 + auth 缓存。
+- **首屏感知 100x**：在慢网/中低端设备上可通过“壳先到（HTML/缓存）+ 数据后补”实现感知数量级改善；需用 FCP/LCP 指标定义。
+
+## 5. 优化路线（按优先级）
+
+### P0（必须先补齐）
+- 用 `oha`/`wrk` 在安静机器上复测（1/8/32/128 并发，鉴权开/关，混合读写）。
+- 记录 CPU/内存、sqlite busy、锁等待、请求排队时间。
+- 前端测 Lighthouse 冷/热缓存（FCP/LCP/TTI/wasm 下载编译）。
+
+### P1（后端最大杠杆）
+- 读写分离：写串行（单写连接/短事务），读并发（WAL 读池）。
+- 去掉 handlers/auth 的全局 `Mutex<CoreEngine>`；按操作类型取连接。
+- 验证：并发读 RPS、p99、正确性回归（`scripts/test.sh`/CI）。
+
+### P2（协议/路径）
+- token 校验缓存（TTL + 登出失效）。
+- 列表 `limit+1` 可选替代 count（需契约评估）；深分页 keyset。
+- 响应压缩、缓存头、条件请求（不破坏 API 契约）。
+
+### P3（前端）
+- 清理发布产物历史 hash；确保 CDN 压缩与长缓存。
+- 路由/组件懒加载，降低首包；评估预渲染/SSR 壳。
+- 验证：wasm 体积、FCP/LCP、弱网首屏。
+
+## 6. 复现命令（本次）
+
+```bash
+# 启动（临时 DB）
+AUTH_ENABLED=0 DATABASE_PATH=/tmp/opencode/one-perf/services.db \
+  BIND_ADDR=127.0.0.1:31999 RUST_LOG=warn ./target/release/server
+
+# 查询计划
+sqlite3 /tmp/opencode/one-perf/services.db "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM service_items;"
+sqlite3 /tmp/opencode/one-perf/services.db "EXPLAIN QUERY PLAN SELECT id,name,category,platforms,status,latency_ms,description FROM service_items ORDER BY name COLLATE NOCASE, id LIMIT 20 OFFSET 0;"
+```
+
+## 7. 结论
+
+当前系统单请求本地延迟已是毫秒级，但**并发能力被架构性串行化**（单连接 + 全局互斥 + 每请求鉴权查库）。若目标是“业务系统在真实并发下快 100 倍”，优先做 P1/P2（去串行、去重复鉴权 DB 查、读池化），并用 P0 基准严格验收；前端 100x 需按“首屏感知指标”定义并通过交付模型优化实现。
+
+## 8. 已落地的最小优化切片（后续待复测）
+
+> 2026-12-24，本地代码已实现但未作为最终完成声明（需全量门禁+CI/ADG）。
+
+- **P2 鉴权缓存（已落地）**：`api-server` 对 bearer token 认证结果做有界内存缓存（带 `expires_at` 校验）；命中时跳过 DB 认证查询。`logout`/删除用户时主动失效缓存。目的：消除“每个受保护请求一次 auth DB 查询 + 全局锁排队”。
+- **P1 读写分离最小版（已落地）**：`AppState` 支持独立读连接池（server 启动注入 4 个只读连接，WAL）；读接口（services/tickets/resources 列表与详情、readiness、`list_users`）走读池；鉴权热路径改用只读认证（不在读路径删除过期 token）。写接口仍走写锁。目的：让读并发不再被单写锁/单连接完全串行。
+- **未完成（下一步）**：并发压测复测（同 P0 方法/更高保真）；写路径与登录路径排队优化；列表 count/分页策略；前端 wasm/首屏交付优化；全量 `scripts/test.sh` 与 CI/ADG。

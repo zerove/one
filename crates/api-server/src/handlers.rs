@@ -65,7 +65,7 @@ pub(crate) async fn readiness(
 ) -> Result<Json<HealthResponse>, ApiError> {
     // get_services(limit=1) 是一次真实只读查询：表缺失/IO/锁异常在此暴露，
     // 比 SELECT 1 更贴近实际读路径，且零新增 core-engine 接口。
-    if let Err(error) = run_blocking(state, |engine| {
+    if let Err(error) = run_blocking_read(state, |engine| {
         engine.get_services(None, Some(1), Some(0)).map(|_| ())
     })
     .await
@@ -108,7 +108,7 @@ pub(crate) async fn list_services(
     query: Result<Query<ServiceParams>, QueryRejection>,
 ) -> Result<Json<Page<ServiceItem>>, ApiError> {
     let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking(state, move |engine| {
+    let page = run_blocking_read(state, move |engine| {
         engine.get_services(params.category.as_deref(), params.limit, params.offset)
     })
     .await?;
@@ -147,7 +147,7 @@ pub(crate) async fn get_service(
     State(state): State<AppState>,
     Path(service_id): Path<String>,
 ) -> Result<Json<ServiceItem>, ApiError> {
-    let item = run_blocking(state, move |engine| engine.get_service(&service_id)).await?;
+    let item = run_blocking_read(state, move |engine| engine.get_service(&service_id)).await?;
     Ok(Json(item))
 }
 
@@ -164,7 +164,7 @@ pub(crate) async fn get_ticket(
     State(state): State<AppState>,
     Path(ticket_id): Path<String>,
 ) -> Result<Json<ServiceTicket>, ApiError> {
-    let ticket = run_blocking(state, move |engine| engine.get_ticket(&ticket_id)).await?;
+    let ticket = run_blocking_read(state, move |engine| engine.get_ticket(&ticket_id)).await?;
     Ok(Json(ticket))
 }
 
@@ -174,7 +174,7 @@ pub(crate) async fn list_tickets(
 ) -> Result<Json<Page<ServiceTicket>>, ApiError> {
     let Query(params) = query.map_err(query_rejection)?;
     let status = parse_ticket_status(params.status.as_deref())?;
-    let page = run_blocking(state, move |engine| {
+    let page = run_blocking_read(state, move |engine| {
         engine.list_tickets(
             params.service_id.as_deref(),
             status,
@@ -204,7 +204,7 @@ pub(crate) async fn list_resources(
     query: Result<Query<ResourceParams>, QueryRejection>,
 ) -> Result<Json<Page<GenericResource>>, ApiError> {
     let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking(state, move |engine| {
+    let page = run_blocking_read(state, move |engine| {
         engine.list_resources(params.kind.as_deref(), params.limit, params.offset)
     })
     .await?;
@@ -238,7 +238,8 @@ pub(crate) async fn get_resource(
     State(state): State<AppState>,
     Path(resource_id): Path<String>,
 ) -> Result<Json<GenericResource>, ApiError> {
-    let resource = run_blocking(state, move |engine| engine.get_resource(&resource_id)).await?;
+    let resource =
+        run_blocking_read(state, move |engine| engine.get_resource(&resource_id)).await?;
     Ok(Json(resource))
 }
 
@@ -284,6 +285,25 @@ where
             .lock()
             .map_err(|_| ApiError::Task("engine mutex poisoned".into()))?;
         operation(&mut engine).map_err(ApiError::from)
+    })
+    .await
+    .map_err(|error| ApiError::Task(error.to_string()))?
+}
+
+pub(crate) async fn run_blocking_read<T, F>(state: AppState, operation: F) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    F: FnOnce(&CoreEngine) -> Result<T, EngineError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let idx = state
+            .read_rr
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let engine = &state.read_engines[idx % state.read_engines.len()];
+        let engine = engine
+            .lock()
+            .map_err(|_| ApiError::Task("engine mutex poisoned".into()))?;
+        operation(&engine).map_err(ApiError::from)
     })
     .await
     .map_err(|error| ApiError::Task(error.to_string()))?

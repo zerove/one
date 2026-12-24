@@ -265,6 +265,11 @@ impl CoreEngine {
     /// 校验 token：不存在或已过期返回 `Unauthorized`，过期时顺手删除。
     /// 时间戳为统一 UTC ISO8601 字符串，按字典序比较即可判断过期。
     pub fn authenticate(&self, token: &str) -> Result<User, EngineError> {
+        self.authenticate_with_expiry(token).map(|(user, _)| user)
+    }
+
+    /// 与 [`Self::authenticate`] 相同，但额外返回 token 的 `expires_at`（供上层做只读缓存）。
+    pub fn authenticate_with_expiry(&self, token: &str) -> Result<(User, String), EngineError> {
         let invalid = || EngineError::Unauthorized("invalid or expired token".into());
         let (user, expires_at) = match self.db.get_token_user(token)? {
             Some(pair) => pair,
@@ -275,7 +280,23 @@ impl CoreEngine {
             self.db.delete_token_shared(token)?;
             return Err(invalid());
         }
-        Ok(user)
+        Ok((user, expires_at))
+    }
+
+    /// 只读认证：不删除过期 token（避免读路径写库）。过期清理由登录/启动 purge 等路径负责。
+    pub fn authenticate_with_expiry_readonly(
+        &self,
+        token: &str,
+    ) -> Result<(User, String), EngineError> {
+        let invalid = || EngineError::Unauthorized("invalid or expired token".into());
+        let (user, expires_at) = match self.db.get_token_user(token)? {
+            Some(pair) => pair,
+            None => return Err(invalid()),
+        };
+        if expires_at <= now_iso8601() {
+            return Err(invalid());
+        }
+        Ok((user, expires_at))
     }
 
     /// 预检新建用户：校验用户名/密码并检查重复用户名，返回规范化后的用户名。

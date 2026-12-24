@@ -1,4 +1,4 @@
-use crate::handlers::{json_rejection, query_rejection, run_blocking};
+use crate::handlers::{json_rejection, query_rejection, run_blocking, run_blocking_read};
 use crate::{ApiError, AppState};
 use axum::{
     extract::{
@@ -23,6 +23,34 @@ use std::net::{IpAddr, SocketAddr};
 /// 中间件已认证的请求只携带一次认证结果，避免 me/logout 重复查 token。
 #[derive(Clone)]
 pub(crate) struct AuthenticatedToken(pub(crate) String);
+
+fn now_iso8601() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let duration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = duration.as_secs();
+    let millis = duration.subsec_millis();
+    // 与 core-engine/storage 使用的 `YYYY-MM-DDTHH:MM:SS.mmmZ` 格式对齐（字典序可比较）。
+    // 用当前毫秒值；仅用于缓存过期快速判断，DB 仍是最终事实源。
+    let days = secs / 86_400;
+    let time_of_day = secs % 86_400;
+    let hours = time_of_day / 3600;
+    let minutes = (time_of_day % 3600) / 60;
+    let seconds = time_of_day % 60;
+    // civil_from_days (algorithm from Howard Hinnant, public domain)
+    let z = days as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{year:04}-{m:02}-{d:02}T{hours:02}:{minutes:02}:{seconds:02}.{millis:03}Z")
+}
 
 pub(crate) async fn auth_middleware(
     State(state): State<AppState>,
@@ -57,14 +85,22 @@ pub(crate) async fn auth_middleware(
         None => return ApiError::unauthorized("missing or invalid bearer token").into_response(),
     };
 
-    let user = {
+    let now = now_iso8601();
+    let user = if let Some(cached) = state.auth_cache.get(&token, &now) {
+        cached
+    } else {
         let auth_token = token.clone();
-        match run_blocking(state.clone(), move |engine| {
-            engine.authenticate(&auth_token)
+        match run_blocking_read(state.clone(), move |engine| {
+            engine.authenticate_with_expiry_readonly(&auth_token)
         })
         .await
         {
-            Ok(user) => user,
+            Ok((user, expires_at)) => {
+                state
+                    .auth_cache
+                    .insert(token.clone(), user.clone(), expires_at);
+                user
+            }
             Err(_) => return ApiError::unauthorized("invalid or expired token").into_response(),
         }
     };
@@ -231,6 +267,7 @@ pub(crate) async fn logout(
         None => bearer_token_header(&headers),
     };
     if let Some(token) = token {
+        state.auth_cache.remove(&token);
         run_blocking(state, move |engine| engine.logout(&token)).await?;
     }
     Ok(StatusCode::NO_CONTENT)
@@ -248,8 +285,10 @@ pub(crate) async fn me(
     // auth 关闭时中间件放行：保留对显式 token 的解析（有效则返回用户）。
     if !state.auth.enabled {
         if let Some(token) = bearer_token_header(&headers) {
-            if let Ok(user) =
-                run_blocking(state.clone(), move |engine| engine.authenticate(&token)).await
+            if let Ok((user, _)) = run_blocking_read(state.clone(), move |engine| {
+                engine.authenticate_with_expiry_readonly(&token)
+            })
+            .await
             {
                 return Ok(Json(user));
             }
@@ -274,7 +313,7 @@ pub(crate) async fn list_users(
     query: Result<Query<UserParams>, QueryRejection>,
 ) -> Result<Json<Page<User>>, ApiError> {
     let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking(state, move |engine| {
+    let page = run_blocking_read(state, move |engine| {
         engine.list_users(params.limit, params.offset)
     })
     .await?;
@@ -307,7 +346,9 @@ pub(crate) async fn delete_user(
     State(state): State<AppState>,
     Path(user_id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    run_blocking(state, move |engine| engine.delete_user(&user_id)).await?;
+    let uid = user_id.clone();
+    run_blocking(state.clone(), move |engine| engine.delete_user(&user_id)).await?;
+    state.auth_cache.remove_user(&uid);
     Ok(StatusCode::NO_CONTENT)
 }
 

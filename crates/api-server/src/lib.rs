@@ -50,10 +50,11 @@ pub(crate) use axum::{
 };
 #[cfg(test)]
 pub(crate) use serde::Serialize;
+pub(crate) use shared_types::User;
 #[cfg(test)]
 pub(crate) use shared_types::{
     CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
-    UpdateTicketStatusRequest, UpsertResourceRequest, User,
+    UpdateTicketStatusRequest, UpsertResourceRequest,
 };
 #[cfg(test)]
 pub(crate) use std::net::SocketAddr;
@@ -99,12 +100,55 @@ pub(crate) fn parse_trusted_proxies(raw: &str) -> Vec<IpAddr> {
         .collect()
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct CachedAuth {
+    pub(crate) user: User,
+    pub(crate) expires_at: String,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct AuthTokenCache {
+    entries: Mutex<HashMap<String, CachedAuth>>,
+}
+
+impl AuthTokenCache {
+    pub(crate) fn get(&self, token: &str, now: &str) -> Option<User> {
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let cached = entries.get(token)?;
+        if cached.expires_at.as_str() <= now {
+            return None;
+        }
+        Some(cached.user.clone())
+    }
+
+    pub(crate) fn insert(&self, token: String, user: User, expires_at: String) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if entries.len() >= 4096 {
+            entries.clear();
+        }
+        entries.insert(token, CachedAuth { user, expires_at });
+    }
+
+    pub(crate) fn remove(&self, token: &str) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries.remove(token);
+    }
+
+    pub(crate) fn remove_user(&self, user_id: &str) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries.retain(|_, cached| cached.user.id != user_id);
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) engine: Arc<Mutex<CoreEngine>>,
+    pub(crate) read_engines: Arc<Vec<Arc<Mutex<CoreEngine>>>>,
+    pub(crate) read_rr: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) auth: AuthConfig,
     pub(crate) login_limiter: Arc<LoginRateLimiter>,
     pub(crate) metrics: MetricsRegistry,
+    pub(crate) auth_cache: Arc<AuthTokenCache>,
 }
 
 impl AppState {
@@ -145,12 +189,29 @@ impl AppState {
         login_limiter: Arc<LoginRateLimiter>,
         metrics: MetricsRegistry,
     ) -> Self {
+        let engine = Arc::new(Mutex::new(engine));
         Self {
-            engine: Arc::new(Mutex::new(engine)),
+            read_engines: Arc::new(vec![Arc::clone(&engine)]),
+            read_rr: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            engine,
             auth,
             login_limiter,
             metrics,
+            auth_cache: Arc::new(AuthTokenCache::default()),
         }
+    }
+
+    /// 注入独立只读引擎连接池（同一数据库的多个连接）。未注入时读写共用同一把锁。
+    pub fn with_read_engines(mut self, read_engines: Vec<CoreEngine>) -> Self {
+        if !read_engines.is_empty() {
+            self.read_engines = Arc::new(
+                read_engines
+                    .into_iter()
+                    .map(|engine| Arc::new(Mutex::new(engine)))
+                    .collect(),
+            );
+        }
+        self
     }
 }
 
