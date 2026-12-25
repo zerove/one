@@ -161,3 +161,9 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 ```
 
 记录字段：commit、二进制路径/构建时间、机器负载、DB 规格、`rps/p50/p95/p99`。未满足该口径前不宣称 100x。
+
+## 12. 前端产物体积基线（P3，2026-12-25 本地快照）
+
+- `target/wasm32-unknown-unknown/wasm-release/web-client.wasm`: 5.9M（文件时间 2025-12-24，本地现存产物，非本次重建）
+- `target/wasm32-unknown-unknown/wasm-dev/web-client.wasm`: 80M（参考）
+- 说明：该数字用于定位首屏体感瓶颈量级；正式基线应由 CI/同机 `dx build --release --platform web` 产物复核。
