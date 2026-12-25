@@ -118,8 +118,10 @@ pub(crate) async fn list_services(
         .services_list_cache
         .get(&cache_key, std::time::Duration::from_secs(3))
     {
+        state.metrics.record_cache_hit();
         return Ok(Json(page));
     }
+    state.metrics.record_cache_miss();
     let key = cache_key.clone();
     let page = run_blocking_read(state.clone(), move |engine| {
         engine.get_services(params.category.as_deref(), params.limit, params.offset)
@@ -173,7 +175,8 @@ pub(crate) async fn create_ticket(
     payload: Result<Json<CreateTicketRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ServiceTicket>), ApiError> {
     let Json(request) = payload.map_err(json_rejection)?;
-    let ticket = run_blocking(state, move |engine| engine.create_ticket(&request)).await?;
+    let ticket = run_blocking(state.clone(), move |engine| engine.create_ticket(&request)).await?;
+    state.tickets_list_cache.clear();
     Ok((StatusCode::CREATED, Json(ticket)))
 }
 
@@ -191,7 +194,21 @@ pub(crate) async fn list_tickets(
 ) -> Result<Json<Page<ServiceTicket>>, ApiError> {
     let Query(params) = query.map_err(query_rejection)?;
     let status = parse_ticket_status(params.status.as_deref())?;
-    let page = run_blocking_read(state, move |engine| {
+    let cache_key = format!(
+        "svc={}|status={}|limit={}|offset={}",
+        params.service_id.as_deref().unwrap_or(""),
+        params.status.as_deref().unwrap_or(""),
+        params.limit.unwrap_or(0),
+        params.offset.unwrap_or(0)
+    );
+    if let Some(page) = state
+        .tickets_list_cache
+        .get(&cache_key, std::time::Duration::from_secs(3))
+    {
+        return Ok(Json(page));
+    }
+    let key = cache_key.clone();
+    let page = run_blocking_read(state.clone(), move |engine| {
         engine.list_tickets(
             params.service_id.as_deref(),
             status,
@@ -200,6 +217,7 @@ pub(crate) async fn list_tickets(
         )
     })
     .await?;
+    state.tickets_list_cache.insert(key, page.clone());
     Ok(Json(page))
 }
 
@@ -209,10 +227,11 @@ pub(crate) async fn update_ticket(
     payload: Result<Json<UpdateTicketStatusRequest>, JsonRejection>,
 ) -> Result<Json<ServiceTicket>, ApiError> {
     let Json(request) = payload.map_err(json_rejection)?;
-    let ticket = run_blocking(state, move |engine| {
+    let ticket = run_blocking(state.clone(), move |engine| {
         engine.update_ticket_status(&ticket_id, request.status)
     })
     .await?;
+    state.tickets_list_cache.clear();
     Ok(Json(ticket))
 }
 
@@ -221,10 +240,24 @@ pub(crate) async fn list_resources(
     query: Result<Query<ResourceParams>, QueryRejection>,
 ) -> Result<Json<Page<GenericResource>>, ApiError> {
     let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking_read(state, move |engine| {
+    let cache_key = format!(
+        "kind={}|limit={}|offset={}",
+        params.kind.as_deref().unwrap_or(""),
+        params.limit.unwrap_or(0),
+        params.offset.unwrap_or(0)
+    );
+    if let Some(page) = state
+        .resources_list_cache
+        .get(&cache_key, std::time::Duration::from_secs(3))
+    {
+        return Ok(Json(page));
+    }
+    let key = cache_key.clone();
+    let page = run_blocking_read(state.clone(), move |engine| {
         engine.list_resources(params.kind.as_deref(), params.limit, params.offset)
     })
     .await?;
+    state.resources_list_cache.insert(key, page.clone());
     Ok(Json(page))
 }
 
@@ -234,10 +267,11 @@ pub(crate) async fn upsert_resource(
 ) -> Result<(StatusCode, HeaderMap, Json<GenericResource>), ApiError> {
     let Json(request) = payload.map_err(json_rejection)?;
     let request_to_store = request.clone();
-    let resource = run_blocking(state, move |engine| {
+    let resource = run_blocking(state.clone(), move |engine| {
         engine.upsert_resource(&request_to_store)
     })
     .await?;
+    state.resources_list_cache.clear();
 
     let mut headers = HeaderMap::new();
     let location = format!(
@@ -264,7 +298,11 @@ pub(crate) async fn delete_resource(
     State(state): State<AppState>,
     Path(resource_id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    run_blocking(state, move |engine| engine.delete_resource(&resource_id)).await?;
+    run_blocking(state.clone(), move |engine| {
+        engine.delete_resource(&resource_id)
+    })
+    .await?;
+    state.resources_list_cache.clear();
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -59,11 +59,21 @@ struct Inner {
 pub struct MetricsRegistry {
     inner: Arc<Inner>,
     total: Arc<AtomicU64>,
+    services_cache_hits: Arc<AtomicU64>,
+    services_cache_misses: Arc<AtomicU64>,
 }
 
 impl MetricsRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn record_cache_hit(&self) {
+        self.services_cache_hits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_cache_miss(&self) {
+        self.services_cache_misses.fetch_add(1, Ordering::Relaxed);
     }
 
     pub(crate) fn record(&self, route: &str, status: u16, elapsed_ms: f64) {
@@ -137,6 +147,18 @@ impl MetricsRegistry {
                 ));
             }
         }
+        out.push_str("# HELP one_services_cache_hits_total Services list cache hits.\n");
+        out.push_str("# TYPE one_services_cache_hits_total counter\n");
+        out.push_str(&format!(
+            "one_services_cache_hits_total {}\n",
+            self.services_cache_hits.load(Ordering::Relaxed)
+        ));
+        out.push_str("# HELP one_services_cache_misses_total Services list cache misses.\n");
+        out.push_str("# TYPE one_services_cache_misses_total counter\n");
+        out.push_str(&format!(
+            "one_services_cache_misses_total {}\n",
+            self.services_cache_misses.load(Ordering::Relaxed)
+        ));
         out.push_str("# HELP http_server_requests_total Alias total (all routes).\n");
         out.push_str(&format!(
             "http_server_requests_total {}\n",
