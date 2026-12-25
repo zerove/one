@@ -57,9 +57,16 @@ pub fn DropdownMenu(
     onchoose: EventHandler<String>,
     component_id: Option<String>,
 ) -> Element {
+    let mut active_index = use_signal(|| 0_usize);
     let resolved_component_id = component_id.unwrap_or_else(|| "dropdown-menu".to_string());
     let trigger_id = next_field_id("dropdown-menu-trigger");
     let menu_id = format!("{trigger_id}-menu");
+    let item_count = items.len();
+    let current_active = if item_count == 0 {
+        0
+    } else {
+        active_index().min(item_count - 1)
+    };
     rsx! {
         div {
             class: "stitch-dropdown stitch-dropdown-menu-root",
@@ -67,18 +74,49 @@ pub fn DropdownMenu(
             "data-component-type": "dropdown-menu",
             "data-component-variant": "standard",
             onkeydown: move |evt| {
-                if evt.key() == dioxus::html::Key::Escape {
-                    ontoggle.call(false);
+                match evt.key() {
+                    dioxus::html::Key::Escape => {
+                        evt.prevent_default();
+                        ontoggle.call(false);
+                    }
+                    dioxus::html::Key::ArrowDown if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index.set((current_active + 1) % item_count);
+                    }
+                    dioxus::html::Key::ArrowUp if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index
+                            .set((current_active + item_count - 1) % item_count);
+                    }
+                    dioxus::html::Key::Home if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index.set(0);
+                    }
+                    dioxus::html::Key::End if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index.set(item_count - 1);
+                    }
+                    _ => {}
                 }
             },
             button { class: "btn-outline", id: trigger_id, r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", aria_controls: if open { Some(menu_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
             if open {
                 ul { class: "stitch-dropdown-menu dropdown-content menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
-                    {items.iter().map(|item| {
+                    {items.iter().enumerate().map(|(index, item)| {
                         let value = shared_str(item);
+                        let selected = index == current_active;
                         rsx! {
                             li {
-                                button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" }
+                                button {
+                                    r#type: "button",
+                                    role: "menuitem",
+                                    tabindex: if selected { "0" } else { "-1" },
+                                    onclick: move |_| {
+                                        onchoose.call(value.to_string());
+                                        ontoggle.call(false);
+                                    },
+                                    "{item}"
+                                }
                             }
                         }
                     })}
@@ -595,9 +633,16 @@ pub fn ContextMenu(
     onchoose: EventHandler<String>,
     component_id: Option<String>,
 ) -> Element {
+    let mut active_index = use_signal(|| 0_usize);
     let resolved_component_id = component_id.unwrap_or_else(|| "context-menu".to_string());
     let trigger_id = next_field_id("context-menu-trigger");
     let menu_id = format!("{trigger_id}-menu");
+    let item_count = items.len();
+    let current_active = if item_count == 0 {
+        0
+    } else {
+        active_index().min(item_count - 1)
+    };
     rsx! {
         div {
             class: "stitch-context-menu",
@@ -605,8 +650,29 @@ pub fn ContextMenu(
             "data-component-type": "context-menu",
             "data-component-variant": if open { "open" } else { "default" },
             onkeydown: move |evt| {
-                if evt.key() == dioxus::html::Key::Escape {
-                    ontoggle.call(false);
+                match evt.key() {
+                    dioxus::html::Key::Escape => {
+                        evt.prevent_default();
+                        ontoggle.call(false);
+                    }
+                    dioxus::html::Key::ArrowDown if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index.set((current_active + 1) % item_count);
+                    }
+                    dioxus::html::Key::ArrowUp if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index
+                            .set((current_active + item_count - 1) % item_count);
+                    }
+                    dioxus::html::Key::Home if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index.set(0);
+                    }
+                    dioxus::html::Key::End if open && item_count > 0 => {
+                        evt.prevent_default();
+                        active_index.set(item_count - 1);
+                    }
+                    _ => {}
                 }
             },
             button {
@@ -621,9 +687,23 @@ pub fn ContextMenu(
             }
             if open {
                 ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
-                    {items.iter().map(|item| {
+                    {items.iter().enumerate().map(|(index, item)| {
                         let value = shared_str(item);
-                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
+                        let selected = index == current_active;
+                        rsx! {
+                            li {
+                                button {
+                                    r#type: "button",
+                                    role: "menuitem",
+                                    tabindex: if selected { "0" } else { "-1" },
+                                    onclick: move |_| {
+                                        onchoose.call(value.to_string());
+                                        ontoggle.call(false);
+                                    },
+                                    "{item}"
+                                }
+                            }
+                        }
                     })}
                 }
             }
