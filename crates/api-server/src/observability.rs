@@ -61,6 +61,10 @@ pub struct MetricsRegistry {
     total: Arc<AtomicU64>,
     services_cache_hits: Arc<AtomicU64>,
     services_cache_misses: Arc<AtomicU64>,
+    tickets_cache_hits: Arc<AtomicU64>,
+    tickets_cache_misses: Arc<AtomicU64>,
+    resources_cache_hits: Arc<AtomicU64>,
+    resources_cache_misses: Arc<AtomicU64>,
 }
 
 impl MetricsRegistry {
@@ -74,6 +78,22 @@ impl MetricsRegistry {
 
     pub(crate) fn record_cache_miss(&self) {
         self.services_cache_misses.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_tickets_cache_hit(&self) {
+        self.tickets_cache_hits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_tickets_cache_miss(&self) {
+        self.tickets_cache_misses.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_resources_cache_hit(&self) {
+        self.resources_cache_hits.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_resources_cache_miss(&self) {
+        self.resources_cache_misses.fetch_add(1, Ordering::Relaxed);
     }
 
     pub(crate) fn record(&self, route: &str, status: u16, elapsed_ms: f64) {
@@ -158,6 +178,30 @@ impl MetricsRegistry {
         out.push_str(&format!(
             "one_services_cache_misses_total {}\n",
             self.services_cache_misses.load(Ordering::Relaxed)
+        ));
+        out.push_str("# HELP one_tickets_cache_hits_total Tickets list cache hits.\n");
+        out.push_str("# TYPE one_tickets_cache_hits_total counter\n");
+        out.push_str(&format!(
+            "one_tickets_cache_hits_total {}\n",
+            self.tickets_cache_hits.load(Ordering::Relaxed)
+        ));
+        out.push_str("# HELP one_tickets_cache_misses_total Tickets list cache misses.\n");
+        out.push_str("# TYPE one_tickets_cache_misses_total counter\n");
+        out.push_str(&format!(
+            "one_tickets_cache_misses_total {}\n",
+            self.tickets_cache_misses.load(Ordering::Relaxed)
+        ));
+        out.push_str("# HELP one_resources_cache_hits_total Resources list cache hits.\n");
+        out.push_str("# TYPE one_resources_cache_hits_total counter\n");
+        out.push_str(&format!(
+            "one_resources_cache_hits_total {}\n",
+            self.resources_cache_hits.load(Ordering::Relaxed)
+        ));
+        out.push_str("# HELP one_resources_cache_misses_total Resources list cache misses.\n");
+        out.push_str("# TYPE one_resources_cache_misses_total counter\n");
+        out.push_str(&format!(
+            "one_resources_cache_misses_total {}\n",
+            self.resources_cache_misses.load(Ordering::Relaxed)
         ));
         out.push_str("# HELP http_server_requests_total Alias total (all routes).\n");
         out.push_str(&format!(

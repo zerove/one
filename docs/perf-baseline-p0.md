@@ -167,3 +167,10 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 - `target/wasm32-unknown-unknown/wasm-release/web-client.wasm`: 5.9M（文件时间 2025-12-24，本地现存产物，非本次重建）
 - `target/wasm32-unknown-unknown/wasm-dev/web-client.wasm`: 80M（参考）
 - 说明：该数字用于定位首屏体感瓶颈量级；正式基线应由 CI/同机 `dx build --release --platform web` 产物复核。
+
+## 13. 调参与记录清单（下一轮 A/B）
+
+- `READ_POOL_SIZE`：默认 4，范围 1..=16；按 1/4/8/16 压测读并发与 p99。
+- `TOKEN_PURGE_INTERVAL_SECS`：默认 900，范围 60..=86400；确认后台清理不引入写锁尖刺。
+- 列表缓存：services/tickets/resources 当前 TTL=3s、容量=256（进程内）；观察 `/metrics` 的 `one_*_cache_hits_total/misses_total`，命中率低或一致性不满足时再调。
+- 每轮记录：commit、二进制、机器负载、DB、AUTH 开关、并发、RPS、p50/p95/p99、CPU、缓存命中率。

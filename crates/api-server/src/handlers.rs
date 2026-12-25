@@ -205,8 +205,10 @@ pub(crate) async fn list_tickets(
         .tickets_list_cache
         .get(&cache_key, std::time::Duration::from_secs(3))
     {
+        state.metrics.record_tickets_cache_hit();
         return Ok(Json(page));
     }
+    state.metrics.record_tickets_cache_miss();
     let key = cache_key.clone();
     let page = run_blocking_read(state.clone(), move |engine| {
         engine.list_tickets(
@@ -250,8 +252,10 @@ pub(crate) async fn list_resources(
         .resources_list_cache
         .get(&cache_key, std::time::Duration::from_secs(3))
     {
+        state.metrics.record_resources_cache_hit();
         return Ok(Json(page));
     }
+    state.metrics.record_resources_cache_miss();
     let key = cache_key.clone();
     let page = run_blocking_read(state.clone(), move |engine| {
         engine.list_resources(params.kind.as_deref(), params.limit, params.offset)
