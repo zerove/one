@@ -18,6 +18,28 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config = ServerConfig::from_env();
     let (listener, app) = prepare_server(&config).await?;
 
+    // 后台清理过期 token：避免请求热路径承担删除成本；失败仅记录不影响服务。
+    let purge_db_path = config.database_path.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(15 * 60));
+        interval.tick().await; // 首次立即 tick 跳过，启动时已 purge 过
+        loop {
+            interval.tick().await;
+            let path = purge_db_path.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let mut engine = core_engine::CoreEngine::new(path)?;
+                engine.purge_expired_tokens()
+            })
+            .await;
+            match result {
+                Ok(Ok(0)) => {}
+                Ok(Ok(n)) => tracing::info!(purged_tokens = n, "purged expired sessions"),
+                Ok(Err(error)) => tracing::warn!(%error, "expired session purge failed"),
+                Err(error) => tracing::warn!(%error, "expired session purge task join failed"),
+            }
+        }
+    });
+
     // Bounded graceful drain. axum's graceful shutdown waits indefinitely
     // for already-accepted connections to finish, so a client that opens a
     // TCP connection and never sends a complete request (verified locally:
