@@ -20,8 +20,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // 后台清理过期 token：避免请求热路径承担删除成本；失败仅记录不影响服务。
     let purge_db_path = config.database_path.clone();
+    let purge_interval_secs = config.token_purge_interval_secs;
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(15 * 60));
+        let mut interval = tokio::time::interval(Duration::from_secs(purge_interval_secs));
         interval.tick().await; // 首次立即 tick 跳过，启动时已 purge 过
         loop {
             interval.tick().await;

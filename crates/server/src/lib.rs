@@ -21,6 +21,8 @@ pub struct ServerConfig {
     pub auth: AuthConfig,
     /// 只读 SQLite 连接池大小（仅影响读接口并发）。默认 4，范围 1..=16。
     pub read_pool_size: usize,
+    /// 后台过期 token 清理周期（秒）。默认 900，范围 60..=86400。
+    pub token_purge_interval_secs: u64,
 }
 
 impl ServerConfig {
@@ -41,6 +43,7 @@ impl ServerConfig {
             seed_admin,
             auth: AuthConfig::default(),
             read_pool_size: read_pool_size_from_env(),
+            token_purge_interval_secs: token_purge_interval_secs_from_env(),
         }
     }
 }
@@ -135,6 +138,25 @@ fn read_pool_size_from_env() -> usize {
             match trimmed.parse::<usize>() {
                 Ok(0) => DEFAULT,
                 Ok(n) => n.min(MAX),
+                Err(_) => DEFAULT,
+            }
+        }
+        Err(_) => DEFAULT,
+    }
+}
+
+fn token_purge_interval_secs_from_env() -> u64 {
+    const DEFAULT: u64 = 15 * 60;
+    const MIN: u64 = 60;
+    const MAX: u64 = 86_400;
+    match std::env::var("TOKEN_PURGE_INTERVAL_SECS") {
+        Ok(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                return DEFAULT;
+            }
+            match trimmed.parse::<u64>() {
+                Ok(n) => n.clamp(MIN, MAX),
                 Err(_) => DEFAULT,
             }
         }

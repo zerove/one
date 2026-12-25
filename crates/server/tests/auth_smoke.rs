@@ -29,6 +29,7 @@ fn config_for(db: &std::path::Path) -> ServerConfig {
             trusted_proxies: Vec::new(),
         },
         read_pool_size: 2,
+        token_purge_interval_secs: 900,
     }
 }
 
