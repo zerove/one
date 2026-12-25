@@ -314,3 +314,77 @@ async fn resources_list_cache_exposes_hit_and_miss_metrics() {
     );
     assert!(text.contains("one_resources_cache_hits_total 1"), "{text}");
 }
+
+#[tokio::test]
+async fn tickets_list_cache_invalidated_after_create() {
+    let app = test_app();
+    register_sample(&app, &sample("svc-1")).await;
+
+    let response = send(
+        &app,
+        Method::GET,
+        "/api/tickets?service_id=svc-1&limit=10&offset=0",
+    )
+    .await;
+    let page: Page<ServiceTicket> = decode(response).await;
+    assert_eq!(page.total, 0);
+
+    let response = send_json(
+        &app,
+        Method::POST,
+        "/api/tickets",
+        &CreateTicketRequest {
+            service_id: "svc-1".into(),
+            payload: "hello".into(),
+        },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+
+    let response = send(
+        &app,
+        Method::GET,
+        "/api/tickets?service_id=svc-1&limit=10&offset=0",
+    )
+    .await;
+    let page: Page<ServiceTicket> = decode(response).await;
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].service_id, "svc-1");
+}
+
+#[tokio::test]
+async fn resources_list_cache_invalidated_after_upsert() {
+    let app = test_app();
+
+    let response = send(
+        &app,
+        Method::GET,
+        "/api/resources?kind=doc&limit=10&offset=0",
+    )
+    .await;
+    let page: Page<GenericResource> = decode(response).await;
+    assert_eq!(page.total, 0);
+
+    let response = send_json(
+        &app,
+        Method::POST,
+        "/api/resources",
+        &UpsertResourceRequest {
+            id: "r1".into(),
+            kind: "doc".into(),
+            data: serde_json::json!({"k":"v"}),
+        },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = send(
+        &app,
+        Method::GET,
+        "/api/resources?kind=doc&limit=10&offset=0",
+    )
+    .await;
+    let page: Page<GenericResource> = decode(response).await;
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].id, "r1");
+}

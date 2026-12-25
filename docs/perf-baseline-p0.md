@@ -188,3 +188,12 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 | /api/services?limit=20&offset=0 | 8 | 80 | 1016.72 | 6.80ms | 12.90ms | 15.83ms |
 | /api/tickets?limit=20&offset=0 | 1 | 80 | 763.88 | 1.27ms | 1.57ms | 1.65ms |
 | /api/tickets?limit=20&offset=0 | 8 | 80 | 1208.67 | 5.73ms | 10.46ms | 12.66ms |
+
+## 15. Web wasm 压缩体积基线（2026-12-26，本地现存产物）
+
+- 文件：`target/wasm32-unknown-unknown/wasm-release/web-client.wasm`（2025-12-24，本地现存产物，非本次重建）
+- raw: 6100146 bytes (5.9M)
+- gzip: 1308175 bytes (1.3M)
+- brotli: 901659 bytes (0.9M)
+
+说明：部署侧若启用 Brotli/gzip + 长缓存，首屏传输体积可显著低于 raw wasm；正式数字需由同口径 release 构建复核。
