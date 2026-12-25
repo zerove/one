@@ -293,7 +293,7 @@ impl Database {
         list_values.push(Value::Integer(i64::from(limit)));
         list_values.push(Value::Integer(i64::from(offset)));
 
-        let mut statement = self.conn.prepare(&list_sql)?;
+        let mut statement = self.conn.prepare_cached(&list_sql)?;
         let rows = statement.query_map(
             rusqlite::params_from_iter(list_values.iter()),
             map_service_row,
@@ -376,7 +376,7 @@ impl Database {
         list_values.push(Value::Integer(i64::from(limit)));
         list_values.push(Value::Integer(i64::from(offset)));
 
-        let mut statement = self.conn.prepare(&list_sql)?;
+        let mut statement = self.conn.prepare_cached(&list_sql)?;
         let rows = statement.query_map(
             rusqlite::params_from_iter(list_values.iter()),
             map_ticket_row,
@@ -457,7 +457,7 @@ impl Database {
         list_values.push(Value::Integer(i64::from(limit)));
         list_values.push(Value::Integer(i64::from(offset)));
 
-        let mut statement = self.conn.prepare(&list_sql)?;
+        let mut statement = self.conn.prepare_cached(&list_sql)?;
         let rows = statement.query_map(
             rusqlite::params_from_iter(list_values.iter()),
             map_resource_row,
@@ -599,7 +599,7 @@ impl Database {
             "SELECT {USER_COLUMNS} FROM app_users \
              ORDER BY created_at DESC, id LIMIT ?1 OFFSET ?2"
         );
-        let mut statement = self.conn.prepare(&sql)?;
+        let mut statement = self.conn.prepare_cached(&sql)?;
         let rows =
             statement.query_map(params![i64::from(limit), i64::from(offset)], map_user_row)?;
 
