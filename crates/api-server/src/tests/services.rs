@@ -251,3 +251,23 @@ async fn rejects_invalid_ticket_payload() {
     let response = send_json(&app, Method::POST, "/api/tickets", &request).await;
     assert_error(response, StatusCode::BAD_REQUEST, "validation_error").await;
 }
+
+#[tokio::test]
+async fn services_list_cache_exposes_hit_and_miss_metrics() {
+    let app = test_app();
+
+    let response = send(&app, Method::GET, "/api/services?limit=10&offset=0").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: Page<ServiceItem> = decode(response).await;
+
+    let response = send(&app, Method::GET, "/api/services?limit=10&offset=0").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: Page<ServiceItem> = decode(response).await;
+
+    let response = send(&app, Method::GET, "/metrics").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(text.contains("one_services_cache_misses_total 1"), "{text}");
+    assert!(text.contains("one_services_cache_hits_total 1"), "{text}");
+}
