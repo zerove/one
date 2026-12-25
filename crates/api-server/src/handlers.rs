@@ -108,10 +108,24 @@ pub(crate) async fn list_services(
     query: Result<Query<ServiceParams>, QueryRejection>,
 ) -> Result<Json<Page<ServiceItem>>, ApiError> {
     let Query(params) = query.map_err(query_rejection)?;
-    let page = run_blocking_read(state, move |engine| {
+    let cache_key = format!(
+        "cat={}|limit={}|offset={}",
+        params.category.as_deref().unwrap_or(""),
+        params.limit.unwrap_or(0),
+        params.offset.unwrap_or(0)
+    );
+    if let Some(page) = state
+        .services_list_cache
+        .get(&cache_key, std::time::Duration::from_secs(3))
+    {
+        return Ok(Json(page));
+    }
+    let key = cache_key.clone();
+    let page = run_blocking_read(state.clone(), move |engine| {
         engine.get_services(params.category.as_deref(), params.limit, params.offset)
     })
     .await?;
+    state.services_list_cache.insert(key, page.clone());
     Ok(Json(page))
 }
 
@@ -121,8 +135,11 @@ pub(crate) async fn register_service(
 ) -> Result<(StatusCode, HeaderMap, Json<ServiceItem>), ApiError> {
     let Json(item) = payload.map_err(json_rejection)?;
     let item_to_store = item.clone();
-    let created =
-        run_blocking(state, move |engine| engine.register_service(&item_to_store)).await?;
+    let created = run_blocking(state.clone(), move |engine| {
+        engine.register_service(&item_to_store)
+    })
+    .await?;
+    state.services_list_cache.clear();
 
     let mut headers = HeaderMap::new();
     if created {

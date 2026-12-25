@@ -50,11 +50,13 @@ pub(crate) use axum::{
 };
 #[cfg(test)]
 pub(crate) use serde::Serialize;
+pub(crate) use shared_types::Page;
+pub(crate) use shared_types::ServiceItem;
 pub(crate) use shared_types::User;
 #[cfg(test)]
 pub(crate) use shared_types::{
-    CreateTicketRequest, GenericResource, Page, ServiceItem, ServiceTicket, TicketStatus,
-    UpdateTicketStatusRequest, UpsertResourceRequest,
+    CreateTicketRequest, GenericResource, ServiceTicket, TicketStatus, UpdateTicketStatusRequest,
+    UpsertResourceRequest,
 };
 #[cfg(test)]
 pub(crate) use std::net::SocketAddr;
@@ -140,6 +142,47 @@ impl AuthTokenCache {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct ServicesListCacheEntry {
+    pub(crate) at: Instant,
+    pub(crate) page: Page<ServiceItem>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ServicesListCache {
+    entries: Mutex<HashMap<String, ServicesListCacheEntry>>,
+}
+
+impl ServicesListCache {
+    pub(crate) fn get(&self, key: &str, ttl: Duration) -> Option<Page<ServiceItem>> {
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = entries.get(key)?;
+        if entry.at.elapsed() > ttl {
+            return None;
+        }
+        Some(entry.page.clone())
+    }
+
+    pub(crate) fn insert(&self, key: String, page: Page<ServiceItem>) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if entries.len() >= 256 {
+            entries.clear();
+        }
+        entries.insert(
+            key,
+            ServicesListCacheEntry {
+                at: Instant::now(),
+                page,
+            },
+        );
+    }
+
+    pub(crate) fn clear(&self) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        entries.clear();
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) engine: Arc<Mutex<CoreEngine>>,
@@ -149,6 +192,7 @@ pub struct AppState {
     pub(crate) login_limiter: Arc<LoginRateLimiter>,
     pub(crate) metrics: MetricsRegistry,
     pub(crate) auth_cache: Arc<AuthTokenCache>,
+    pub(crate) services_list_cache: Arc<ServicesListCache>,
 }
 
 impl AppState {
@@ -198,6 +242,7 @@ impl AppState {
             login_limiter,
             metrics,
             auth_cache: Arc::new(AuthTokenCache::default()),
+            services_list_cache: Arc::new(ServicesListCache::default()),
         }
     }
 
