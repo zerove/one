@@ -99,6 +99,32 @@ pub(crate) fn parse_trusted_proxies(raw: &str) -> Vec<IpAddr> {
         .collect()
 }
 
+fn list_cache_ttl_from_env() -> Duration {
+    const DEFAULT_SECS: u64 = 3;
+    const MAX_SECS: u64 = 300;
+    match std::env::var("LIST_CACHE_TTL_SECS") {
+        Ok(v) => match v.trim().parse::<u64>() {
+            Ok(0) => Duration::from_secs(DEFAULT_SECS),
+            Ok(n) => Duration::from_secs(n.min(MAX_SECS)),
+            Err(_) => Duration::from_secs(DEFAULT_SECS),
+        },
+        Err(_) => Duration::from_secs(DEFAULT_SECS),
+    }
+}
+
+fn list_cache_capacity_from_env() -> usize {
+    const DEFAULT: usize = 256;
+    const MAX: usize = 10_000;
+    match std::env::var("LIST_CACHE_CAPACITY") {
+        Ok(v) => match v.trim().parse::<usize>() {
+            Ok(0) => DEFAULT,
+            Ok(n) => n.min(MAX),
+            Err(_) => DEFAULT,
+        },
+        Err(_) => DEFAULT,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct CachedAuth {
     pub(crate) user: User,
@@ -160,9 +186,9 @@ impl ServicesListCache {
         Some(entry.page.clone())
     }
 
-    pub(crate) fn insert(&self, key: String, page: Page<ServiceItem>) {
+    pub(crate) fn insert(&self, key: String, page: Page<ServiceItem>, capacity: usize) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        if entries.len() >= 256 {
+        if entries.len() >= capacity.max(1) {
             entries.clear();
         }
         entries.insert(
@@ -201,9 +227,9 @@ impl TicketsListCache {
         Some(entry.page.clone())
     }
 
-    pub(crate) fn insert(&self, key: String, page: Page<ServiceTicket>) {
+    pub(crate) fn insert(&self, key: String, page: Page<ServiceTicket>, capacity: usize) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        if entries.len() >= 256 {
+        if entries.len() >= capacity.max(1) {
             entries.clear();
         }
         entries.insert(
@@ -242,9 +268,9 @@ impl ResourcesListCache {
         Some(entry.page.clone())
     }
 
-    pub(crate) fn insert(&self, key: String, page: Page<GenericResource>) {
+    pub(crate) fn insert(&self, key: String, page: Page<GenericResource>, capacity: usize) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        if entries.len() >= 256 {
+        if entries.len() >= capacity.max(1) {
             entries.clear();
         }
         entries.insert(
@@ -274,6 +300,8 @@ pub struct AppState {
     pub(crate) services_list_cache: Arc<ServicesListCache>,
     pub(crate) tickets_list_cache: Arc<TicketsListCache>,
     pub(crate) resources_list_cache: Arc<ResourcesListCache>,
+    pub(crate) list_cache_ttl: Duration,
+    pub(crate) list_cache_capacity: usize,
 }
 
 impl AppState {
@@ -326,6 +354,8 @@ impl AppState {
             services_list_cache: Arc::new(ServicesListCache::default()),
             tickets_list_cache: Arc::new(TicketsListCache::default()),
             resources_list_cache: Arc::new(ResourcesListCache::default()),
+            list_cache_ttl: list_cache_ttl_from_env(),
+            list_cache_capacity: list_cache_capacity_from_env(),
         }
     }
 

@@ -116,7 +116,7 @@ pub(crate) async fn list_services(
     );
     if let Some(page) = state
         .services_list_cache
-        .get(&cache_key, std::time::Duration::from_secs(3))
+        .get(&cache_key, state.list_cache_ttl)
     {
         state.metrics.record_cache_hit();
         return Ok(Json(page));
@@ -127,7 +127,9 @@ pub(crate) async fn list_services(
         engine.get_services(params.category.as_deref(), params.limit, params.offset)
     })
     .await?;
-    state.services_list_cache.insert(key, page.clone());
+    state
+        .services_list_cache
+        .insert(key, page.clone(), state.list_cache_capacity);
     Ok(Json(page))
 }
 
@@ -203,7 +205,7 @@ pub(crate) async fn list_tickets(
     );
     if let Some(page) = state
         .tickets_list_cache
-        .get(&cache_key, std::time::Duration::from_secs(3))
+        .get(&cache_key, state.list_cache_ttl)
     {
         state.metrics.record_tickets_cache_hit();
         return Ok(Json(page));
@@ -219,7 +221,9 @@ pub(crate) async fn list_tickets(
         )
     })
     .await?;
-    state.tickets_list_cache.insert(key, page.clone());
+    state
+        .tickets_list_cache
+        .insert(key, page.clone(), state.list_cache_capacity);
     Ok(Json(page))
 }
 
@@ -250,7 +254,7 @@ pub(crate) async fn list_resources(
     );
     if let Some(page) = state
         .resources_list_cache
-        .get(&cache_key, std::time::Duration::from_secs(3))
+        .get(&cache_key, state.list_cache_ttl)
     {
         state.metrics.record_resources_cache_hit();
         return Ok(Json(page));
@@ -261,7 +265,9 @@ pub(crate) async fn list_resources(
         engine.list_resources(params.kind.as_deref(), params.limit, params.offset)
     })
     .await?;
-    state.resources_list_cache.insert(key, page.clone());
+    state
+        .resources_list_cache
+        .insert(key, page.clone(), state.list_cache_capacity);
     Ok(Json(page))
 }
 
