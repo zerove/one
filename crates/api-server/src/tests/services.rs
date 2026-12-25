@@ -271,3 +271,46 @@ async fn services_list_cache_exposes_hit_and_miss_metrics() {
     assert!(text.contains("one_services_cache_misses_total 1"), "{text}");
     assert!(text.contains("one_services_cache_hits_total 1"), "{text}");
 }
+
+#[tokio::test]
+async fn tickets_list_cache_exposes_hit_and_miss_metrics() {
+    let app = test_app();
+
+    let response = send(&app, Method::GET, "/api/tickets?limit=10&offset=0").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: Page<ServiceTicket> = decode(response).await;
+
+    let response = send(&app, Method::GET, "/api/tickets?limit=10&offset=0").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: Page<ServiceTicket> = decode(response).await;
+
+    let response = send(&app, Method::GET, "/metrics").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(text.contains("one_tickets_cache_misses_total 1"), "{text}");
+    assert!(text.contains("one_tickets_cache_hits_total 1"), "{text}");
+}
+
+#[tokio::test]
+async fn resources_list_cache_exposes_hit_and_miss_metrics() {
+    let app = test_app();
+
+    let response = send(&app, Method::GET, "/api/resources?limit=10&offset=0").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: Page<GenericResource> = decode(response).await;
+
+    let response = send(&app, Method::GET, "/api/resources?limit=10&offset=0").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: Page<GenericResource> = decode(response).await;
+
+    let response = send(&app, Method::GET, "/metrics").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(
+        text.contains("one_resources_cache_misses_total 1"),
+        "{text}"
+    );
+    assert!(text.contains("one_resources_cache_hits_total 1"), "{text}");
+}

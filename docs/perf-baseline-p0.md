@@ -174,3 +174,17 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 - `TOKEN_PURGE_INTERVAL_SECS`：默认 900，范围 60..=86400；确认后台清理不引入写锁尖刺。
 - 列表缓存：services/tickets/resources 默认 TTL=3s、容量=256（进程内）；可用 `LIST_CACHE_TTL_SECS`（1..=300）/`LIST_CACHE_CAPACITY`（1..=10000）调参。观察 `/metrics` 的 `one_*_cache_hits_total/misses_total`，命中率低或一致性不满足时再调。
 - 每轮记录：commit、二进制、机器负载、DB、AUTH 开关、并发、RPS、p50/p95/p99、CPU、缓存命中率。
+
+## 14. 低保真 smoke 采样（2026-12-26，本机）
+
+- 命令：`AUTH_ENABLED=0 CONCURRENCIES='1 8' REQUESTS=80 BASE_URL=http://127.0.0.1:31996 OUT_CSV=/tmp/opencode/perf-smoke-2.csv ./scripts/perf-bench.sh`
+- 环境：本机高负载、非安静机器、Python 线程压测；仅 smoke，不作为 100x 证据。
+
+| path | c | n | rps | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| /health | 1 | 80 | 1041.19 | 0.92ms | 1.23ms | 1.65ms |
+| /health | 8 | 80 | 1196.95 | 6.09ms | 10.53ms | 11.39ms |
+| /api/services?limit=20&offset=0 | 1 | 80 | 690.98 | 1.37ms | 1.87ms | 3.85ms |
+| /api/services?limit=20&offset=0 | 8 | 80 | 1016.72 | 6.80ms | 12.90ms | 15.83ms |
+| /api/tickets?limit=20&offset=0 | 1 | 80 | 763.88 | 1.27ms | 1.57ms | 1.65ms |
+| /api/tickets?limit=20&offset=0 | 8 | 80 | 1208.67 | 5.73ms | 10.46ms | 12.66ms |
