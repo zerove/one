@@ -139,3 +139,25 @@ sqlite3 /tmp/opencode/one-perf/services.db "EXPLAIN QUERY PLAN SELECT id,name,ca
 
 - `server`：新增 `READ_POOL_SIZE`（默认 4，范围 1..=16，非法值回退默认）用于控制只读 SQLite 连接池大小；默认行为不变。
 - 验证：`justrust check/test -p server` 通过，`bash scripts/test.sh` 通过。
+
+## 11. 可复现 A/B 采样模板（待安静机器执行）
+
+脚本：`scripts/perf-bench.sh`
+
+建议同机同参数前后各跑 3 轮，取中位数：
+
+```bash
+# 构建待测版本
+cargo build -p server --release
+
+# AUTH=0
+AUTH_ENABLED=0 CONCURRENCIES='1 8 32 128' REQUESTS=800 OUT_CSV=/tmp/opencode/perf-auth0.csv \
+  ./scripts/perf-bench.sh
+
+# AUTH=1（需要 seed）
+AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
+  CONCURRENCIES='1 8 32 128' REQUESTS=800 OUT_CSV=/tmp/opencode/perf-auth1.csv \
+  ./scripts/perf-bench.sh
+```
+
+记录字段：commit、二进制路径/构建时间、机器负载、DB 规格、`rps/p50/p95/p99`。未满足该口径前不宣称 100x。
