@@ -104,6 +104,17 @@ def bench(path):
 for path in ['/health','/api/services?limit=20&offset=0','/api/tickets?limit=20&offset=0']:
     bench(path)
 
+# 输出缓存指标快照（便于同口径记录）
+try:
+    m = req('GET','/metrics').decode()
+    for line in m.splitlines():
+        if line.startswith('one_') and ('cache_hits_total' in line or 'cache_misses_total' in line):
+            if line.startswith('#'):
+                continue
+            print(line)
+except Exception as e:
+    print(f"metrics_snapshot_error={e}")
+
 if out_csv:
     with open(out_csv,'w',newline='') as f:
         w=csv.DictWriter(f, fieldnames=list(rows[0].keys()))

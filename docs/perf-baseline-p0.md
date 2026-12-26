@@ -251,3 +251,11 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 - 本轮数据**不能证明 100x**（无安静机、无 release 二进制、无前后版本同机 A/B 对照、无 256 并发/长压）。
 - 观察：在该低保真样本中，`AUTH_ENABLED=1` 与 `AUTH_ENABLED=0` 的列表接口 RPS/p95 未出现明显劣化（有波动，可能受机器噪声影响）；缓存命中路径可工作。
 - 下一步仍应按第 11 节在安静机器补齐 release A/B（含 256 并发、3 轮中位数、CPU/负载/DB 大小/指标快照）。
+
+## 17. 最小可运行 MVP 烟测（2026-12-26，本机）
+
+- 目标：验证“最小可运行 + 可观测”链路，不作为性能证据。
+- 流程（AUTH_ENABLED=1，debug binary）：`POST /api/auth/login` -> `GET /api/services?limit=20&offset=0` -> `GET /api/tickets?limit=20&offset=0` -> `GET /metrics`。
+- 结果：均返回 200；`/metrics` 显示 `one_auth_cache_hits_total=1 misses_total=1`、`one_services_cache_misses_total=1`、`one_tickets_cache_misses_total=1`（符合预期：首次鉴权 miss+写入缓存，第二次鉴权 hit；列表首次 miss）。
+- 脚本增强：`scripts/perf-bench.sh` 现会在压测后输出 `one_*_cache_hits_total/misses_total` 快照，便于安静机 A/B 记录。
+
