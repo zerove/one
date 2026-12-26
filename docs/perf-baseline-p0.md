@@ -258,6 +258,7 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 - 流程（AUTH_ENABLED=1，debug binary）：`POST /api/auth/login` -> `GET /api/services?limit=20&offset=0` -> `GET /api/tickets?limit=20&offset=0` -> `GET /metrics`。
 - 结果：均返回 200；`/metrics` 显示 `one_auth_cache_hits_total=1 misses_total=1`、`one_services_cache_misses_total=1`、`one_tickets_cache_misses_total=1`（符合预期：首次鉴权 miss+写入缓存，第二次鉴权 hit；列表首次 miss）。
 - 脚本增强：`scripts/perf-bench.sh` 现会在压测后输出 `one_*_cache_hits_total/misses_total` 快照，便于安静机 A/B 记录。
+- 多轮中位数：`scripts/perf-bench-rounds.sh`（`ROUNDS=3 ... ./scripts/perf-bench-rounds.sh`）会输出逐轮结果与中位数 CSV。
 
 
 ## 18. 本机 release binary 3 轮中位数采样（2026-12-26，非安静机/非 A/B）

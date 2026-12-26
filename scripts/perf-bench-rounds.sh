@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 多轮运行 perf-bench.sh 并输出中位数汇总（同口径 A/B 记录用）。
+# 用法：
+#   ROUNDS=3 AUTH_ENABLED=0 BIN=./target/release/server CONCURRENCIES='1 8 32 128 256' REQUESTS=300 \
+#     OUT_CSV=/tmp/opencode/perf-auth0.csv ./scripts/perf-bench-rounds.sh
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROUNDS="${ROUNDS:-3}"
+OUT_CSV="${OUT_CSV:-/tmp/opencode/perf-bench.csv}"
+BASE_OUT="${OUT_CSV%.csv}"
+TMP_DIR="${TMP_DIR:-/tmp/opencode}"
+mkdir -p "$TMP_DIR"
+
+for i in $(seq 1 "$ROUNDS"); do
+  echo "===ROUND $i/$ROUNDS==="
+  OUT_CSV="${BASE_OUT}-r${i}.csv" "$DIR/perf-bench.sh"
+done
+
+BASE_OUT="$BASE_OUT" OUT_CSV="$OUT_CSV" python3 - <<'PY'
+import csv, glob, os, statistics
+base=os.environ['BASE_OUT']
+paths=sorted(glob.glob(base+'-r*.csv'))
+if not paths:
+    raise SystemExit('no round csv files found')
+rows=[]
+for p in paths:
+    for r in csv.DictReader(open(p)):
+        r['c']=int(r['c']); r['n']=int(r['n'])
+        for k in ['rps','p50_ms','p95_ms','p99_ms']: r[k]=float(r[k])
+        rows.append(r)
+groups={}
+for r in rows:
+    groups.setdefault((r['path'],r['c'],r['n']),[]).append(r)
+out=[]
+for (path,c,n), rs in sorted(groups.items(), key=lambda x:(x[0][0],x[0][1])):
+    out.append({'path':path,'c':c,'n':n,
+        'rps':round(statistics.median([x['rps'] for x in rs]),2),
+        'p50_ms':round(statistics.median([x['p50_ms'] for x in rs]),2),
+        'p95_ms':round(statistics.median([x['p95_ms'] for x in rs]),2),
+        'p99_ms':round(statistics.median([x['p99_ms'] for x in rs]),2),
+        'rounds':len(rs)})
+out_csv=os.environ['OUT_CSV']
+with open(out_csv,'w',newline='') as f:
+    w=csv.DictWriter(f, fieldnames=list(out[0].keys()))
+    w.writeheader(); w.writerows(out)
+print('median_csv='+out_csv)
+for r in out:
+    print(f"{r['path']}\tc={r['c']}\tn={r['n']}\trps={r['rps']}\tp50={r['p50_ms']}ms\tp95={r['p95_ms']}ms\tp99={r['p99_ms']}ms\trounds={r['rounds']}")
+PY
