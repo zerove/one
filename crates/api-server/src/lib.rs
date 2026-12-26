@@ -186,10 +186,19 @@ impl ServicesListCache {
         Some(entry.page.clone())
     }
 
-    pub(crate) fn insert(&self, key: String, page: Page<ServiceItem>, capacity: usize) {
+    pub(crate) fn insert(
+        &self,
+        key: String,
+        page: Page<ServiceItem>,
+        capacity: usize,
+        ttl: Duration,
+    ) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if entries.len() >= capacity.max(1) {
-            entries.clear();
+            entries.retain(|_, v| v.at.elapsed() <= ttl);
+            if entries.len() >= capacity.max(1) {
+                entries.clear();
+            }
         }
         entries.insert(
             key,
@@ -227,10 +236,19 @@ impl TicketsListCache {
         Some(entry.page.clone())
     }
 
-    pub(crate) fn insert(&self, key: String, page: Page<ServiceTicket>, capacity: usize) {
+    pub(crate) fn insert(
+        &self,
+        key: String,
+        page: Page<ServiceTicket>,
+        capacity: usize,
+        ttl: Duration,
+    ) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if entries.len() >= capacity.max(1) {
-            entries.clear();
+            entries.retain(|_, v| v.at.elapsed() <= ttl);
+            if entries.len() >= capacity.max(1) {
+                entries.clear();
+            }
         }
         entries.insert(
             key,
@@ -268,10 +286,19 @@ impl ResourcesListCache {
         Some(entry.page.clone())
     }
 
-    pub(crate) fn insert(&self, key: String, page: Page<GenericResource>, capacity: usize) {
+    pub(crate) fn insert(
+        &self,
+        key: String,
+        page: Page<GenericResource>,
+        capacity: usize,
+        ttl: Duration,
+    ) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if entries.len() >= capacity.max(1) {
-            entries.clear();
+            entries.retain(|_, v| v.at.elapsed() <= ttl);
+            if entries.len() >= capacity.max(1) {
+                entries.clear();
+            }
         }
         entries.insert(
             key,
@@ -544,3 +571,34 @@ fn cors_layer() -> CorsLayer {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    use shared_types::{Page, ServiceItem};
+
+    fn page() -> Page<ServiceItem> {
+        Page {
+            items: vec![],
+            total: 0,
+            limit: 10,
+            offset: 0,
+        }
+    }
+
+    #[test]
+    fn services_cache_insert_purges_expired_before_clear() {
+        let cache = ServicesListCache::default();
+        let ttl = Duration::from_millis(20);
+        cache.insert("a".into(), page(), 2, ttl);
+        std::thread::sleep(Duration::from_millis(30));
+        // "a" is now expired; inserting "b" fits (no eviction triggered, len was 1).
+        cache.insert("b".into(), page(), 2, ttl);
+        // cache has {a(expired), b(fresh)}, capacity 2 reached on next insert.
+        // should purge expired "a" and keep fresh "b".
+        cache.insert("c".into(), page(), 2, ttl);
+        assert!(cache.get("a", ttl).is_none());
+        assert!(cache.get("b", Duration::from_secs(60)).is_some());
+        assert!(cache.get("c", Duration::from_secs(60)).is_some());
+    }
+}

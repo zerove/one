@@ -127,9 +127,12 @@ pub(crate) async fn list_services(
         engine.get_services(params.category.as_deref(), params.limit, params.offset)
     })
     .await?;
-    state
-        .services_list_cache
-        .insert(key, page.clone(), state.list_cache_capacity);
+    state.services_list_cache.insert(
+        key,
+        page.clone(),
+        state.list_cache_capacity,
+        state.list_cache_ttl,
+    );
     Ok(Json(page))
 }
 
@@ -221,9 +224,12 @@ pub(crate) async fn list_tickets(
         )
     })
     .await?;
-    state
-        .tickets_list_cache
-        .insert(key, page.clone(), state.list_cache_capacity);
+    state.tickets_list_cache.insert(
+        key,
+        page.clone(),
+        state.list_cache_capacity,
+        state.list_cache_ttl,
+    );
     Ok(Json(page))
 }
 
@@ -265,9 +271,12 @@ pub(crate) async fn list_resources(
         engine.list_resources(params.kind.as_deref(), params.limit, params.offset)
     })
     .await?;
-    state
-        .resources_list_cache
-        .insert(key, page.clone(), state.list_cache_capacity);
+    state.resources_list_cache.insert(
+        key,
+        page.clone(),
+        state.list_cache_capacity,
+        state.list_cache_ttl,
+    );
     Ok(Json(page))
 }
 
