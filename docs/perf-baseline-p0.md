@@ -197,3 +197,57 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 - brotli: 901659 bytes (0.9M)
 
 说明：部署侧若启用 Brotli/gzip + 长缓存，首屏传输体积可显著低于 raw wasm；正式数字需由同口径 release 构建复核。
+
+## 16. 低保真同口径采样（2026-12-26，本机，debug binary）
+
+- 提交：`80d3900`（本地工作树同提交，dirty 仅文档记录时）
+- 命令：
+  - `AUTH_ENABLED=0 BIN=./target/debug/server CONCURRENCIES='1 8 32 128' REQUESTS=200 BASE_URL=http://127.0.0.1:31999 OUT_CSV=/tmp/opencode/perf-auth0.csv ./scripts/perf-bench.sh`
+  - `AUTH_ENABLED=1 BIN=./target/debug/server CONCURRENCIES='1 8 32 128' REQUESTS=200 BASE_URL=http://127.0.0.1:31999 OUT_CSV=/tmp/opencode/perf-auth1.csv ./scripts/perf-bench.sh`
+- 环境：Linux 8 核，本次记录时 load average `0.70, 0.90, 0.94`（非安静专用机）；debug binary（非 release）；Python 线程压测脚本。**仅供当前机器回归参考，不作为 100x 证据，不可与 release/安静机数字直接比较。**
+
+### AUTH_ENABLED=0
+
+| path | c | n | rps | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| /health | 1 | 200 | 556.13 | 1.78ms | 2.47ms | 2.94ms |
+| /health | 8 | 200 | 829.08 | 8.85ms | 15.92ms | 19.27ms |
+| /health | 32 | 200 | 762.26 | 31.50ms | 63.60ms | 77.00ms |
+| /health | 128 | 200 | 594.41 | 37.78ms | 76.34ms | 109.76ms |
+| /api/services?limit=20&offset=0 | 1 | 200 | 443.17 | 2.23ms | 2.57ms | 2.84ms |
+| /api/services?limit=20&offset=0 | 8 | 200 | 809.12 | 9.17ms | 15.33ms | 18.43ms |
+| /api/services?limit=20&offset=0 | 32 | 200 | 680.35 | 32.30ms | 64.88ms | 84.74ms |
+| /api/services?limit=20&offset=0 | 128 | 200 | 530.16 | 41.97ms | 83.31ms | 100.14ms |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 386.08 | 2.55ms | 3.14ms | 3.60ms |
+| /api/tickets?limit=20&offset=0 | 8 | 200 | 763.28 | 9.79ms | 16.75ms | 22.21ms |
+| /api/tickets?limit=20&offset=0 | 32 | 200 | 600.74 | 38.05ms | 75.73ms | 101.73ms |
+| /api/tickets?limit=20&offset=0 | 128 | 200 | 484.53 | 43.26ms | 83.16ms | 99.87ms |
+
+### AUTH_ENABLED=1
+
+| path | c | n | rps | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| /health | 1 | 200 | 595.36 | 1.65ms | 1.95ms | 2.27ms |
+| /health | 8 | 200 | 833.39 | 8.65ms | 15.88ms | 17.82ms |
+| /health | 32 | 200 | 697.95 | 32.26ms | 62.92ms | 78.40ms |
+| /health | 128 | 200 | 642.84 | 34.23ms | 77.99ms | 97.52ms |
+| /api/services?limit=20&offset=0 | 1 | 200 | 414.16 | 2.33ms | 2.93ms | 3.38ms |
+| /api/services?limit=20&offset=0 | 8 | 200 | 869.31 | 8.66ms | 13.59ms | 15.56ms |
+| /api/services?limit=20&offset=0 | 32 | 200 | 767.91 | 31.40ms | 61.08ms | 73.75ms |
+| /api/services?limit=20&offset=0 | 128 | 200 | 606.06 | 34.30ms | 67.45ms | 85.69ms |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 450.75 | 2.19ms | 2.60ms | 3.13ms |
+| /api/tickets?limit=20&offset=0 | 8 | 200 | 919.18 | 8.23ms | 13.05ms | 17.01ms |
+| /api/tickets?limit=20&offset=0 | 32 | 200 | 683.31 | 36.38ms | 67.80ms | 80.02ms |
+| /api/tickets?limit=20&offset=0 | 128 | 200 | 609.97 | 39.69ms | 81.54ms | 107.83ms |
+
+### 缓存命中率快照（同机手工采样）
+
+- 场景：每个列表端点预热后重复请求 50 次（`/api/services`、`/api/tickets`、`/api/resources`，limit=20 offset=0）。
+- `/metrics` 计数：`one_services_cache_hits_total=49 misses_total=1`；`one_tickets_cache_hits_total=49 misses_total=1`；`one_resources_cache_hits_total=49 misses_total=1`。
+- 含义：重复同 key 列表读命中率高；该结果不代表真实混合流量命中率。
+
+### 结论（谨慎）
+
+- 本轮数据**不能证明 100x**（无安静机、无 release 二进制、无前后版本同机 A/B 对照、无 256 并发/长压）。
+- 观察：在该低保真样本中，`AUTH_ENABLED=1` 与 `AUTH_ENABLED=0` 的列表接口 RPS/p95 未出现明显劣化（有波动，可能受机器噪声影响）；缓存命中路径可工作。
+- 下一步仍应按第 11 节在安静机器补齐 release A/B（含 256 并发、3 轮中位数、CPU/负载/DB 大小/指标快照）。
