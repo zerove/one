@@ -87,8 +87,10 @@ pub(crate) async fn auth_middleware(
 
     let now = now_iso8601();
     let user = if let Some(cached) = state.auth_cache.get(&token, &now) {
+        state.metrics.record_auth_cache_hit();
         cached
     } else {
+        state.metrics.record_auth_cache_miss();
         let auth_token = token.clone();
         match run_blocking_read(state.clone(), move |engine| {
             engine.authenticate_with_expiry_readonly(&auth_token)

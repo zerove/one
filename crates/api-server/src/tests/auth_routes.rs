@@ -95,6 +95,43 @@ async fn ready_and_metrics_are_exempt() {
 }
 
 #[tokio::test]
+async fn auth_cache_exposes_hit_and_miss_metrics() {
+    let app = auth_app();
+    let token = login_token(&app, "root", "password123").await;
+
+    let response = send_auth(
+        &app,
+        Method::GET,
+        "/api/services?limit=10&offset=0",
+        Some(&token),
+        &serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: serde_json::Value = decode(response).await;
+
+    let response = send_auth(
+        &app,
+        Method::GET,
+        "/api/services?limit=10&offset=0",
+        Some(&token),
+        &serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _: serde_json::Value = decode(response).await;
+
+    let response = send(&app, Method::GET, "/metrics").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let text = String::from_utf8(text.to_vec()).unwrap();
+    assert!(text.contains("one_auth_cache_misses_total 1"), "{text}");
+    assert!(text.contains("one_auth_cache_hits_total 1"), "{text}");
+}
+
+#[tokio::test]
 async fn login_me_logout_flow() {
     let app = auth_app();
     let token = login_token(&app, "root", "password123").await;
