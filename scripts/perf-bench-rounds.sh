@@ -13,12 +13,24 @@ BASE_OUT="${OUT_CSV%.csv}"
 TMP_DIR="${TMP_DIR:-/tmp/opencode}"
 mkdir -p "$TMP_DIR"
 
+META_FILE="${BASE_OUT}-meta.txt"
+{
+  echo "date=$(date -Iseconds)"
+  echo "git_sha=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  echo "bin=${BIN:-./target/release/server}"
+  echo "auth_enabled=${AUTH_ENABLED:-0}"
+  echo "concurrencies=${CONCURRENCIES:-1 8 32}"
+  echo "requests=${REQUESTS:-400}"
+  echo "rounds=${ROUNDS}"
+  echo "loadavg=$(cat /proc/loadavg 2>/dev/null || uptime)"
+} > "$META_FILE"
+
 for i in $(seq 1 "$ROUNDS"); do
   echo "===ROUND $i/$ROUNDS==="
-  OUT_CSV="${BASE_OUT}-r${i}.csv" "$DIR/perf-bench.sh"
+  OUT_CSV="${BASE_OUT}-r${i}.csv" "$DIR/perf-bench.sh" | tee "${BASE_OUT}-r${i}.log"
 done
 
-BASE_OUT="$BASE_OUT" OUT_CSV="$OUT_CSV" python3 - <<'PY'
+BASE_OUT="$BASE_OUT" OUT_CSV="$OUT_CSV" META_FILE="$META_FILE" python3 - <<'PY'
 import csv, glob, os, statistics
 base=os.environ['BASE_OUT']
 paths=sorted(glob.glob(base+'-r*.csv'))
@@ -45,6 +57,7 @@ out_csv=os.environ['OUT_CSV']
 with open(out_csv,'w',newline='') as f:
     w=csv.DictWriter(f, fieldnames=list(out[0].keys()))
     w.writeheader(); w.writerows(out)
+print('meta='+os.environ['META_FILE'])
 print('median_csv='+out_csv)
 for r in out:
     print(f"{r['path']}\tc={r['c']}\tn={r['n']}\trps={r['rps']}\tp50={r['p50_ms']}ms\tp95={r['p95_ms']}ms\tp99={r['p99_ms']}ms\trounds={r['rounds']}")
