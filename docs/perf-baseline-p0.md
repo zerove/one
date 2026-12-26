@@ -259,3 +259,62 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 - 结果：均返回 200；`/metrics` 显示 `one_auth_cache_hits_total=1 misses_total=1`、`one_services_cache_misses_total=1`、`one_tickets_cache_misses_total=1`（符合预期：首次鉴权 miss+写入缓存，第二次鉴权 hit；列表首次 miss）。
 - 脚本增强：`scripts/perf-bench.sh` 现会在压测后输出 `one_*_cache_hits_total/misses_total` 快照，便于安静机 A/B 记录。
 
+
+## 18. 本机 release binary 3 轮中位数采样（2026-12-26，非安静机/非 A/B）
+
+- 提交：`799f826`
+- 二进制：`target/release/server`（release）
+- 命令（每组 3 轮）：
+  - `AUTH_ENABLED=0 BIN=./target/release/server CONCURRENCIES='1 8 32 128 256' REQUESTS=300 BASE_URL=http://127.0.0.1:31999 OUT_CSV=/tmp/opencode/perf-rN-auth0.csv ./scripts/perf-bench.sh`
+  - `AUTH_ENABLED=1 BIN=./target/release/server CONCURRENCIES='1 8 32 128 256' REQUESTS=300 BASE_URL=http://127.0.0.1:31999 OUT_CSV=/tmp/opencode/perf-rN-auth1.csv ./scripts/perf-bench.sh`
+- 环境：Linux 8 核，本机开发机（非安静专用机）；Python 线程压测；同提交自对照，**不是前后版本 A/B**。**不作为 100x 证据**。
+
+### AUTH_ENABLED=0（3 轮中位数）
+
+| path | c | n | rps | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| /health | 1 | 200 | 738.91 | 1.31ms | 1.74ms | 1.86ms |
+| /health | 8 | 300 | 800.38 | 9.60ms | 15.88ms | 18.58ms |
+| /health | 32 | 300 | 707.15 | 35.77ms | 70.63ms | 86.89ms |
+| /health | 128 | 300 | 623.66 | 43.66ms | 90.48ms | 119.40ms |
+| /health | 256 | 300 | 586.67 | 44.98ms | 92.17ms | 113.56ms |
+| /api/services?limit=20&offset=0 | 1 | 200 | 551.77 | 1.75ms | 2.34ms | 2.65ms |
+| /api/services?limit=20&offset=0 | 8 | 300 | 802.78 | 9.49ms | 15.56ms | 18.59ms |
+| /api/services?limit=20&offset=0 | 32 | 300 | 749.27 | 36.55ms | 65.96ms | 88.97ms |
+| /api/services?limit=20&offset=0 | 128 | 300 | 627.92 | 45.54ms | 93.57ms | 114.68ms |
+| /api/services?limit=20&offset=0 | 256 | 300 | 616.82 | 42.74ms | 80.76ms | 104.13ms |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 539.34 | 1.79ms | 2.46ms | 3.24ms |
+| /api/tickets?limit=20&offset=0 | 8 | 300 | 805.83 | 9.23ms | 16.16ms | 18.79ms |
+| /api/tickets?limit=20&offset=0 | 32 | 300 | 711.21 | 37.60ms | 64.82ms | 84.42ms |
+| /api/tickets?limit=20&offset=0 | 128 | 300 | 674.37 | 40.67ms | 83.96ms | 103.29ms |
+| /api/tickets?limit=20&offset=0 | 256 | 300 | 593.67 | 41.99ms | 95.68ms | 117.88ms |
+
+### AUTH_ENABLED=1（3 轮中位数）
+
+| path | c | n | rps | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| /health | 1 | 200 | 747.58 | 1.32ms | 1.54ms | 1.68ms |
+| /health | 8 | 300 | 869.65 | 8.49ms | 14.78ms | 18.44ms |
+| /health | 32 | 300 | 733.31 | 34.42ms | 66.38ms | 81.27ms |
+| /health | 128 | 300 | 673.14 | 40.29ms | 83.64ms | 105.95ms |
+| /health | 256 | 300 | 584.71 | 44.07ms | 88.44ms | 113.25ms |
+| /api/services?limit=20&offset=0 | 1 | 200 | 628.11 | 1.55ms | 1.85ms | 2.47ms |
+| /api/services?limit=20&offset=0 | 8 | 300 | 773.64 | 9.57ms | 16.81ms | 21.11ms |
+| /api/services?limit=20&offset=0 | 32 | 300 | 703.15 | 36.06ms | 66.65ms | 86.03ms |
+| /api/services?limit=20&offset=0 | 128 | 300 | 580.66 | 43.71ms | 92.10ms | 119.14ms |
+| /api/services?limit=20&offset=0 | 256 | 300 | 563.12 | 45.19ms | 91.10ms | 121.62ms |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 589.07 | 1.66ms | 2.09ms | 2.71ms |
+| /api/tickets?limit=20&offset=0 | 8 | 300 | 743.24 | 10.11ms | 17.25ms | 20.98ms |
+| /api/tickets?limit=20&offset=0 | 32 | 300 | 718.72 | 34.76ms | 65.25ms | 81.83ms |
+| /api/tickets?limit=20&offset=0 | 128 | 300 | 649.89 | 42.51ms | 87.77ms | 115.45ms |
+| /api/tickets?limit=20&offset=0 | 256 | 300 | 634.42 | 39.61ms | 80.46ms | 99.87ms |
+
+### 观测
+
+- 每轮 `/metrics` 快照（脚本末尾）：AUTH=0 时 `auth_cache` 0/0；AUTH=1 时 `one_auth_cache_hits_total=3149 misses_total=1`；列表缓存均为 `hits=1449 misses=1`（services/tickets）。
+- 含义：在该重复读场景下鉴权/列表缓存命中路径生效；不代表混合真实流量。
+
+### 结论（谨慎）
+
+- **仍不能宣称 100x**：无安静机、无前后版本同机 A/B、无生产形态压测工具/长压；本轮仅提供 release binary 的本机参考基线。
+- 该基线可用于后续同机同脚本回归对照；若要决策“是否继续后端优化”，应先补齐第 11 节要求的安静机 A/B。
