@@ -388,3 +388,19 @@ async fn resources_list_cache_invalidated_after_upsert() {
     assert_eq!(page.total, 1);
     assert_eq!(page.items[0].id, "r1");
 }
+
+#[tokio::test]
+async fn services_list_cache_invalidated_after_register() {
+    let app = test_app();
+
+    let response = send(&app, Method::GET, "/api/services?limit=10&offset=0").await;
+    let page: Page<ServiceItem> = decode(response).await;
+    assert_eq!(page.total, 0);
+
+    register_sample(&app, &sample("svc-1")).await;
+
+    let response = send(&app, Method::GET, "/api/services?limit=10&offset=0").await;
+    let page: Page<ServiceItem> = decode(response).await;
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].id, "svc-1");
+}
