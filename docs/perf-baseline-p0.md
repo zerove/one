@@ -320,3 +320,57 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 
 - **仍不能宣称 100x**：无安静机、无前后版本同机 A/B、无生产形态压测工具/长压；本轮仅提供 release binary 的本机参考基线。
 - 该基线可用于后续同机同脚本回归对照；若要决策“是否继续后端优化”，应先补齐第 11 节要求的安静机 A/B。
+
+## 19. 本机 release binary 3 轮中位数采样（2026-12-28，HEAD=6dcdd76，高负载/非 A/B）
+
+- 提交：`6dcdd76`
+- 二进制：`target/release/server`（release）
+- 命令：
+  - `ROUNDS=3 AUTH_ENABLED=0 BIN=./target/release/server CONCURRENCIES='1 8 32 128 256' REQUESTS=300 OUT_CSV=/tmp/opencode/perf-head-auth0.csv ./scripts/perf-bench-rounds.sh`
+  - `ROUNDS=3 AUTH_ENABLED=1 BIN=./target/release/server CONCURRENCIES='1 8 32 128 256' REQUESTS=300 OUT_CSV=/tmp/opencode/perf-head-auth1.csv ./scripts/perf-bench-rounds.sh`
+- 环境：Linux 8 核，**高负载**（loadavg 记录：AUTH0 `5.57 10.71 8.13`，AUTH1 `4.89 9.79 7.94`）；非安静专用机；同提交自对照，非前后版本 A/B。**不作为 100x 证据。**
+
+### AUTH_ENABLED=0（3 轮中位数）
+
+| path | c | n | rps | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| /health | 1 | 200 | 386.08 | 2.37ms | 4.18ms | 5.00ms |
+| /health | 8 | 300 | 557.36 | 13.34ms | 24.21ms | 30.32ms |
+| /health | 32 | 300 | 514.55 | 47.54ms | 98.15ms | 110.05ms |
+| /health | 128 | 300 | 486.84 | 54.80ms | 120.43ms | 159.94ms |
+| /health | 256 | 300 | 450.94 | 51.97ms | 114.40ms | 158.99ms |
+| /api/services?limit=20&offset=0 | 1 | 200 | 429.38 | 2.18ms | 3.35ms | 4.91ms |
+| /api/services?limit=20&offset=0 | 8 | 300 | 576.33 | 12.95ms | 22.37ms | 28.69ms |
+| /api/services?limit=20&offset=0 | 32 | 300 | 513.35 | 46.37ms | 91.08ms | 107.71ms |
+| /api/services?limit=20&offset=0 | 128 | 300 | 468.07 | 59.54ms | 156.04ms | 202.54ms |
+| /api/services?limit=20&offset=0 | 256 | 300 | 449.19 | 55.02ms | 115.18ms | 162.89ms |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 396.27 | 2.34ms | 3.64ms | 4.74ms |
+| /api/tickets?limit=20&offset=0 | 8 | 300 | 580.91 | 12.90ms | 22.41ms | 25.70ms |
+| /api/tickets?limit=20&offset=0 | 32 | 300 | 514.39 | 49.58ms | 93.89ms | 117.85ms |
+| /api/tickets?limit=20&offset=0 | 128 | 300 | 465.97 | 58.97ms | 140.37ms | 168.90ms |
+| /api/tickets?limit=20&offset=0 | 256 | 300 | 439.48 | 55.04ms | 112.51ms | 143.95ms |
+
+### AUTH_ENABLED=1（3 轮中位数）
+
+| path | c | n | rps | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| /health | 1 | 200 | 498.91 | 1.90ms | 2.83ms | 3.25ms |
+| /health | 8 | 300 | 714.59 | 10.38ms | 18.63ms | 21.86ms |
+| /health | 32 | 300 | 627.86 | 41.26ms | 78.78ms | 100.19ms |
+| /health | 128 | 300 | 574.37 | 49.43ms | 95.97ms | 132.28ms |
+| /health | 256 | 300 | 511.55 | 45.27ms | 111.03ms | 139.86ms |
+| /api/services?limit=20&offset=0 | 1 | 200 | 508.71 | 1.92ms | 2.45ms | 3.29ms |
+| /api/services?limit=20&offset=0 | 8 | 300 | 663.58 | 11.60ms | 20.23ms | 24.00ms |
+| /api/services?limit=20&offset=0 | 32 | 300 | 627.66 | 41.99ms | 83.25ms | 97.92ms |
+| /api/services?limit=20&offset=0 | 128 | 300 | 541.23 | 41.82ms | 104.82ms | 130.66ms |
+| /api/services?limit=20&offset=0 | 256 | 300 | 510.16 | 50.60ms | 106.24ms | 148.80ms |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 529.75 | 1.84ms | 2.29ms | 3.27ms |
+| /api/tickets?limit=20&offset=0 | 8 | 300 | 686.95 | 10.82ms | 19.03ms | 24.43ms |
+| /api/tickets?limit=20&offset=0 | 32 | 300 | 639.76 | 39.15ms | 76.29ms | 89.63ms |
+| /api/tickets?limit=20&offset=0 | 128 | 300 | 561.53 | 52.13ms | 112.67ms | 145.89ms |
+| /api/tickets?limit=20&offset=0 | 256 | 300 | 553.54 | 41.91ms | 87.32ms | 119.01ms |
+
+### 观测
+
+- `/metrics` 快照（第 3 轮）：AUTH0 `auth_cache 0/0`；AUTH1 `one_auth_cache_hits_total=3149 misses_total=1`；services/tickets `hits=1449 misses=1`。
+- 与第 18 节相比，本轮明显更慢（机器负载高），说明本机数字噪声很大；再次证明必须在安静机器做 A/B，不能用本机数字宣称 100x。
