@@ -404,3 +404,42 @@ async fn services_list_cache_invalidated_after_register() {
     assert_eq!(page.total, 1);
     assert_eq!(page.items[0].id, "svc-1");
 }
+
+#[tokio::test]
+async fn resources_list_cache_invalidated_after_delete() {
+    let app = test_app();
+
+    let response = send_json(
+        &app,
+        Method::POST,
+        "/api/resources",
+        &UpsertResourceRequest {
+            id: "r1".into(),
+            kind: "doc".into(),
+            data: serde_json::json!({"k":"v"}),
+        },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = send(
+        &app,
+        Method::GET,
+        "/api/resources?kind=doc&limit=10&offset=0",
+    )
+    .await;
+    let page: Page<GenericResource> = decode(response).await;
+    assert_eq!(page.total, 1);
+
+    let response = send(&app, Method::DELETE, "/api/resources/r1").await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    let response = send(
+        &app,
+        Method::GET,
+        "/api/resources?kind=doc&limit=10&offset=0",
+    )
+    .await;
+    let page: Page<GenericResource> = decode(response).await;
+    assert_eq!(page.total, 0);
+}
