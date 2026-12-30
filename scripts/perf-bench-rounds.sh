@@ -57,8 +57,15 @@ out_csv=os.environ['OUT_CSV']
 with open(out_csv,'w',newline='') as f:
     w=csv.DictWriter(f, fieldnames=list(out[0].keys()))
     w.writeheader(); w.writerows(out)
+md_path=os.environ['BASE_OUT']+'-summary.md'
+with open(md_path,'w') as f:
+    f.write('| path | c | n | rps | p50 | p95 | p99 | rounds |\n')
+    f.write('|---|---:|---:|---:|---:|---:|---:|---:|\n')
+    for r in out:
+        f.write(f"| {r['path']} | {r['c']} | {r['n']} | {r['rps']} | {r['p50_ms']}ms | {r['p95_ms']}ms | {r['p99_ms']}ms | {r['rounds']} |\n")
 print('meta='+os.environ['META_FILE'])
 print('median_csv='+out_csv)
+print('summary_md='+md_path)
 for r in out:
     print(f"{r['path']}\tc={r['c']}\tn={r['n']}\trps={r['rps']}\tp50={r['p50_ms']}ms\tp95={r['p95_ms']}ms\tp99={r['p99_ms']}ms\trounds={r['rounds']}")
 PY
