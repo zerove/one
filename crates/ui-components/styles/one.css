@@ -117,6 +117,16 @@
   .field.stitch-select { min-width: 0; }
   .stitch-select-multiple { display: grid; gap: 8px; }
   .stitch-select-multiple-option { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--on-surface); }
+  .stitch-checkbox, .stitch-radio, .stitch-toggle { display: inline-flex; align-items: flex-start; gap: 10px; color: var(--on-surface); font-size: 14px; }
+  .checkbox-text, .radio-text, .toggle-text { display: inline-flex; flex-direction: column; gap: 2px; }
+  .checkbox-label, .radio-label, .toggle-label { font-size: 14px; color: var(--on-surface); }
+  .toggle-description { font-size: 12px; color: var(--on-surface-variant); }
+  .stitch-otp-input { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .otp-slot { width: 40px; height: 44px; text-align: center; border: 1px solid var(--outline-variant); border-radius: var(--rounded-DEFAULT); background: var(--surface-container); color: var(--on-surface); font-size: 16px; font-family: inherit; }
+  .stitch-tag-input { display: grid; gap: 8px; }
+  .tag-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tag-input-row { display: flex; gap: 8px; align-items: center; }
+  .stitch-tag { display: inline-flex; align-items: center; gap: 4px; }
 
   .login-shell { max-width: 420px; margin: 0 auto; padding: 48px var(--page-margin) 64px; }
   .login-card { background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: var(--rounded-lg); padding: 28px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
