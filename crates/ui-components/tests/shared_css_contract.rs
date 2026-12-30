@@ -13,7 +13,14 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
         "应包含共享 Button danger 语义类"
     );
     // P1 按钮域：共享产物需包含核心 btn-* 语义规则（从 BASE_CSS 复制迁入）。
-    for selector in [".btn-primary", ".btn-outline", ".btn-ghost", ".btn-icon"] {
+    for selector in [
+        ".btn-primary",
+        ".btn-outline",
+        ".btn-ghost",
+        ".btn-icon",
+        ".btn-sm",
+        ".btn-lg",
+    ] {
         assert!(
             css.contains(selector),
             "应包含共享 Button 语义类 {selector}"
@@ -39,6 +46,12 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
         ".spinner",
         ".field",
         ".field-input",
+        ".field-label",
+        ".field-error",
+        ".field-description",
+        ".form-field-message",
+        ".form-field-error",
+        ".form-field-disabled",
         ".login-shell",
         ".badge-role-admin",
         ".badge-in_progress",
