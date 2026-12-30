@@ -12,6 +12,9 @@ fn card_keyboard_activation_accepts_enter_and_space() {
     assert!(!card_key_activates(&dioxus::html::Key::Character(
         "a".to_string()
     )));
+    assert!(!card_key_activates(&dioxus::html::Key::Escape));
+    assert!(!card_key_activates(&dioxus::html::Key::Tab));
+    assert!(!card_key_activates(&dioxus::html::Key::ArrowDown));
 }
 
 #[test]
