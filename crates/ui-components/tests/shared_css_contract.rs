@@ -127,6 +127,22 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
     ] {
         assert!(css.contains(selector), "应包含共享语义类 {selector}");
     }
+    // P1b form-advanced 语义类：补齐缺失定义。
+    for selector in [
+        ".stitch-number-input",
+        ".stitch-combobox",
+        ".stitch-combobox-toggle",
+        ".stitch-rating",
+        ".stitch-search-bar",
+        ".stitch-password-strength-meter",
+        ".stitch-password-strength-fill",
+        ".password-strength-checks",
+        ".stitch-kbd",
+        ".kbd-separator",
+        ".stitch-stepper-input",
+    ] {
+        assert!(css.contains(selector), "应包含共享语义类 {selector}");
+    }
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(
