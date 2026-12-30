@@ -100,6 +100,18 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
     ] {
         assert!(css.contains(selector), "应包含共享语义类 {selector}");
     }
+    // P1b overlay/nav shell：缺失语义类最小定义（防回退为未解析类名）。
+    for selector in [
+        ".modal-head",
+        ".modal-body",
+        ".modal-actions",
+        ".stitch-confirm-dialog",
+        ".command-palette",
+        ".code-block-shell",
+        ".stitch-page-header",
+    ] {
+        assert!(css.contains(selector), "应包含共享语义类 {selector}");
+    }
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(

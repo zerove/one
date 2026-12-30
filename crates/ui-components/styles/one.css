@@ -568,6 +568,12 @@ button.btn-primary { border: none; background: var(--primary); color: var(--on-p
 .stitch-modal-wrap > button { border: 1px solid var(--outline-variant); border-radius: var(--rounded-DEFAULT); background: var(--surface-container-low); color: var(--on-surface); padding: var(--gutter-sm) var(--gutter-md); cursor: pointer; }
 .stitch-modal { border: 1px solid var(--outline-variant); border-radius: var(--rounded-lg); background: var(--surface-container); padding: var(--gutter-lg); max-width: min(560px, 100%); }
 .stitch-modal h3 { margin-top: 0; font-family: var(--font-headline); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.modal-body { margin-top: 12px; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+.stitch-confirm-dialog { max-width: 100%; }
+.command-palette { display: grid; gap: 12px; }
+.stitch-page-header { min-width: 0; }
 
 .stitch-tooltip { position: relative; display: inline-flex; }
 .stitch-tooltip-tip { display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap; border: 1px solid var(--outline-variant); border-radius: var(--rounded-sm); background: var(--inverse-surface); color: var(--inverse-on-surface); padding: 4px 8px; font-size: 12px; z-index: 30; }
@@ -584,6 +590,7 @@ button.btn-primary { border: none; background: var(--primary); color: var(--on-p
 .stitch-breadcrumb span { color: inherit; }
 
 .stitch-code-block { border: 1px solid var(--outline-variant); border-radius: var(--rounded-md); overflow: hidden; background: var(--surface-container-lowest); }
+.code-block-shell { min-width: 0; }
 .stitch-code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gutter-sm); padding: var(--gutter-sm) var(--gutter-md); border-bottom: 1px solid var(--outline-variant); background: var(--surface-container-low); }
 .stitch-file-upload { gap: var(--gutter-xs); }
 .stitch-file-upload input { max-width: 100%; }
