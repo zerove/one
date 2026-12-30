@@ -101,7 +101,14 @@ pub fn Button(
             "data-component-type": "button",
             "data-component-variant": component_variant,
             "data-component-size": size,
-            onclick: move |event| { if let Some(onclick) = onclick { onclick.call(event); } },
+            onclick: move |event| {
+                if disabled || loading {
+                    return;
+                }
+                if let Some(onclick) = onclick {
+                    onclick.call(event);
+                }
+            },
             if variant == "icon" {
                 {Icon(&icon, "material-symbols-outlined")}
             } else if variant == "with-icon" || loading {
@@ -197,7 +204,7 @@ pub fn Input(
         span { class: "field-label", "{label}" if required { span { class: "text-light-error", aria_hidden: "true", " *" } } }
         div { class: "input-field-control",
             if let Some(icon) = icon { {Icon(&icon, "material-symbols-outlined input-field-icon")} }
-            input { class: "field-input", id, r#type: input_type.unwrap_or_else(|| "text".to_string()), value: "{value}", placeholder, disabled, readonly, required, aria_invalid: has_error.to_string(), aria_describedby: describedby, oninput: move |evt| oninput.call(evt.value()) }
+            input { class: "field-input", id, r#type: input_type.unwrap_or_else(|| "text".to_string()), value: "{value}", placeholder, disabled, readonly, required, aria_invalid: has_error.to_string(), aria_describedby: describedby, oninput: move |evt| { if disabled || readonly { return; } oninput.call(evt.value()) } }
         }
         if let Some(error) = error.filter(|text| !text.is_empty()) { p { class: "form-field-message field-error text-light-error", id: error_id.as_deref(), role: "alert", "{error}" } } else if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" } }
     } }
@@ -353,7 +360,12 @@ pub fn Select(
                     aria_invalid: has_error.to_string(),
                     aria_readonly: readonly.to_string(),
                     aria_describedby: describedby,
-                    onchange: move |evt| { if !readonly { onchange.call(evt.value()); } },
+                    onchange: move |evt| {
+                        if readonly || disabled.unwrap_or(false) {
+                            return;
+                        }
+                        onchange.call(evt.value());
+                    },
                     if let Some(placeholder) = placeholder.filter(|text| !text.is_empty()) {
                         option { value: "", selected: value.is_empty(), disabled: required.unwrap_or(false), "{placeholder}" }
                     }

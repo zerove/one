@@ -52,10 +52,15 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
         ".form-field-message",
         ".form-field-error",
         ".form-field-disabled",
+        ".field.stitch-select",
+        ".stitch-select-multiple",
+        ".stitch-select-multiple-option",
         ".login-shell",
         ".badge-role-admin",
         ".badge-in_progress",
         ".empty",
+        ".empty-title",
+        ".empty-detail",
     ] {
         assert!(css.contains(selector), "应包含共享语义类 {selector}");
     }
