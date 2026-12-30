@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use shared_types::{Role, ServiceStatus, TicketStatus};
 use ui_components::*;
 
 use crate::web_ui::{WebSubnav, WebTab};
@@ -18,6 +19,7 @@ pub fn Playground() -> Element {
     let mut date_value = use_signal(|| "2026-12-07".to_string());
     let mut active_tab = use_signal(|| "desktop".to_string());
     let mut open_dropdown = use_signal(|| false);
+    let mut open_dropdown_menu = use_signal(|| false);
     let mut open_accordion = use_signal(|| true);
     let mut open_drawer = use_signal(|| false);
     let mut open_modal = use_signal(|| false);
@@ -1182,6 +1184,28 @@ pub fn Button() -> Element {
                             Button { label: "知道了".to_string(), onclick: move |_| open_modal_non_modal.set(false) }
                         }),
                         p { "非模态对话框内容" }
+                    }
+                }
+                article { class: "card",
+                    h2 { "基础状态组件" }
+                    div { class: "primitive-demo",
+                        p { class: "kpi-note", "Field / Notice / Spinner / Badges / BrandMark / DropdownMenu" }
+                        Field { label: "Field（兼容）".to_string(), value: text(), placeholder: "输入".to_string(), oninput: move |value| text.set(value) }
+                        Notice { message: "提示".to_string(), detail: "演练场状态正常".to_string(), is_error: false }
+                        Spinner { label: "加载中".to_string() }
+                        div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;",
+                            StatusBadge { status: ServiceStatus::Healthy }
+                            TicketStatusBadge { status: TicketStatus::Open }
+                            RoleBadge { role: Role::Admin }
+                        }
+                        BrandMark { brand: "one".to_string(), children: rsx! { span { class: "badge", "v1" } } }
+                        DropdownMenu {
+                            label: "更多操作".to_string(),
+                            items: vec!["编辑".to_string(), "复制".to_string()],
+                            open: open_dropdown_menu(),
+                            ontoggle: move |value| open_dropdown_menu.set(value),
+                            onchoose: move |value| { last_event.set(format!("DropdownMenu onchoose: {value}")); open_dropdown_menu.set(false); },
+                        }
                     }
                 }
             }
