@@ -132,6 +132,12 @@
   .stitch-combobox-toggle { border: 1px solid var(--outline-variant); background: var(--surface-container-low); color: var(--on-surface); border-radius: var(--rounded-DEFAULT); padding: 8px; cursor: pointer; }
   .stitch-rating { display: inline-flex; align-items: center; gap: 4px; }
   .stitch-search-bar { min-width: 0; }
+  .stitch-password-strength { display: grid; gap: 4px; }
+  .password-strength-empty .stitch-password-strength-fill { background: var(--outline-variant); }
+  .password-strength-weak .stitch-password-strength-fill { background: var(--error); }
+  .password-strength-fair .stitch-password-strength-fill { background: var(--warning); }
+  .password-strength-good .stitch-password-strength-fill { background: var(--secondary); }
+  .password-strength-strong .stitch-password-strength-fill { background: var(--success); }
   .stitch-password-strength-meter { width: 100%; height: 8px; border-radius: 999px; background: var(--surface-container-high); overflow: hidden; margin: 8px 0; }
   .stitch-password-strength-fill { height: 100%; background: var(--primary); border-radius: inherit; }
   .password-strength-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; color: var(--on-surface-variant); }
@@ -579,6 +585,7 @@ button.btn-primary { border: none; background: var(--primary); color: var(--on-p
 .stitch-modal-wrap { display: inline-flex; flex-direction: column; gap: var(--gutter-sm); }
 .stitch-modal-wrap > button { border: 1px solid var(--outline-variant); border-radius: var(--rounded-DEFAULT); background: var(--surface-container-low); color: var(--on-surface); padding: var(--gutter-sm) var(--gutter-md); cursor: pointer; }
 .stitch-modal { border: 1px solid var(--outline-variant); border-radius: var(--rounded-lg); background: var(--surface-container); padding: var(--gutter-lg); max-width: min(560px, 100%); }
+.stitch-modal-sm, .stitch-modal-md, .stitch-modal-lg { max-width: 100%; }
 .stitch-modal h3 { margin-top: 0; font-family: var(--font-headline); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .modal-body { margin-top: 12px; }
@@ -586,6 +593,13 @@ button.btn-primary { border: none; background: var(--primary); color: var(--on-p
 .stitch-confirm-dialog { max-width: 100%; }
 .command-palette { display: grid; gap: 12px; }
 .stitch-page-header { min-width: 0; }
+.stitch-result { display: grid; gap: 12px; justify-items: start; }
+.result-success, .result-error, .result-warning, .result-info { color: inherit; }
+.result-icon { display: inline-flex; align-items: center; justify-content: center; }
+.result-icon-success { color: var(--success); }
+.result-icon-error { color: var(--error); }
+.result-icon-warning { color: var(--warning); }
+.result-icon-info { color: var(--secondary); }
 .result-body { min-width: 0; }
 .result-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .pull-refresh-content { min-width: 0; }
@@ -604,6 +618,11 @@ button.btn-primary { border: none; background: var(--primary); color: var(--on-p
 .stitch-tooltip-tip { display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap; border: 1px solid var(--outline-variant); border-radius: var(--rounded-sm); background: var(--inverse-surface); color: var(--inverse-on-surface); padding: 4px 8px; font-size: 12px; z-index: 30; }
 .stitch-tooltip:hover .stitch-tooltip-tip, .stitch-tooltip:focus-within .stitch-tooltip-tip { display: block; }
 .stitch-toast { display: flex; align-items: flex-start; gap: var(--gutter-sm); border: 1px solid var(--outline-variant); border-radius: var(--rounded-md); background: var(--surface-container); padding: var(--gutter-md); color: var(--on-surface); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18); }
+.toast-default { border-color: var(--outline-variant); }
+.toast-info { border-color: var(--secondary); }
+.toast-warning { border-color: var(--warning); }
+.toast-success { border-color: var(--success); }
+.toast-error { border-color: var(--error); }
 .toast-body { flex: 1; min-width: 0; }
 .toast-body p { margin: 4px 0 0; }
 .toast-actions { display: flex; gap: var(--gutter-xs); }

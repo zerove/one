@@ -143,6 +143,21 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
     ] {
         assert!(css.contains(selector), "应包含共享语义类 {selector}");
     }
+    // P1b 动态语义类：覆盖 format!() 产出的关键变体。
+    for selector in [
+        ".stitch-result",
+        ".result-success",
+        ".result-error",
+        ".toast-success",
+        ".toast-error",
+        ".stitch-password-strength",
+        ".password-strength-weak",
+        ".password-strength-strong",
+        ".stitch-modal-sm",
+        ".stitch-modal-lg",
+    ] {
+        assert!(css.contains(selector), "应包含动态语义类 {selector}");
+    }
 
     // 组件使用的 Tailwind 工具类（连字符，无需 CSS 转义）。
     assert!(
