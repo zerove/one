@@ -374,3 +374,73 @@ AUTH_ENABLED=1 SEED_ADMIN_USERNAME=admin SEED_ADMIN_PASSWORD=Password123 \
 
 - `/metrics` 快照（第 3 轮）：AUTH0 `auth_cache 0/0`；AUTH1 `one_auth_cache_hits_total=3149 misses_total=1`；services/tickets `hits=1449 misses=1`。
 - 与第 18 节相比，本轮明显更慢（机器负载高），说明本机数字噪声很大；再次证明必须在安静机器做 A/B，不能用本机数字宣称 100x。
+
+## 8. 2027-01-01 当前版本采样（同参数 rounds=3，非 100x 证据）
+
+> 环境：Linux，本机 8 核；`git_sha=9211922`；`./target/release/server`；`CONCURRENCIES='1 8 32 128 256'`，`REQUESTS=300`，`ROUNDS=3`。  
+> 负载：AUTH_ENABLED=0 采样开始时 loadavg `2.95 1.44 1.45`；AUTH_ENABLED=1 期间上升到 `5.14 2.42 1.79`，**非严格安静机**。  
+> 说明：本次为当前版本单侧采样（无同机前后 A/B 对照），用于补齐可复现记录；**不得据此宣称 100x**。DB 为脚本临时库（每轮重建 `/tmp/opencode/one-perf-bench.db`），未保留 DB 大小快照。
+
+复现命令：
+
+```bash
+ROUNDS=3 AUTH_ENABLED=0 BIN=./target/release/server \
+  CONCURRENCIES='1 8 32 128 256' REQUESTS=300 \
+  OUT_CSV=/tmp/opencode/perf-auth0-20270101.csv \
+  ./scripts/perf-bench-rounds.sh
+
+ROUNDS=3 AUTH_ENABLED=1 BIN=./target/release/server \
+  CONCURRENCIES='1 8 32 128 256' REQUESTS=300 \
+  OUT_CSV=/tmp/opencode/perf-auth1-20270101.csv \
+  ./scripts/perf-bench-rounds.sh
+```
+
+### 8.1 AUTH_ENABLED=0（median，3 轮）
+
+| path | c | n | rps | p50 | p95 | p99 | rounds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| /api/services?limit=20&offset=0 | 1 | 200 | 389.1 | 2.44ms | 3.44ms | 4.92ms | 3 |
+| /api/services?limit=20&offset=0 | 8 | 300 | 620.87 | 11.74ms | 20.35ms | 28.69ms | 3 |
+| /api/services?limit=20&offset=0 | 32 | 300 | 500.39 | 50.13ms | 108.5ms | 124.12ms | 3 |
+| /api/services?limit=20&offset=0 | 128 | 300 | 529.98 | 53.29ms | 107.93ms | 142.5ms | 3 |
+| /api/services?limit=20&offset=0 | 256 | 300 | 459.92 | 55.39ms | 108.27ms | 127.45ms | 3 |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 427.17 | 2.15ms | 3.23ms | 4.03ms | 3 |
+| /api/tickets?limit=20&offset=0 | 8 | 300 | 612.57 | 12.27ms | 20.98ms | 26.92ms | 3 |
+| /api/tickets?limit=20&offset=0 | 32 | 300 | 508.97 | 51.26ms | 99.36ms | 115.57ms | 3 |
+| /api/tickets?limit=20&offset=0 | 128 | 300 | 485.9 | 59.76ms | 142.21ms | 180.01ms | 3 |
+| /api/tickets?limit=20&offset=0 | 256 | 300 | 453.62 | 53.24ms | 120.08ms | 148.1ms | 3 |
+| /health | 1 | 200 | 392.38 | 2.32ms | 3.8ms | 4.45ms | 3 |
+| /health | 8 | 300 | 651.33 | 11.91ms | 18.91ms | 23.45ms | 3 |
+| /health | 32 | 300 | 551.09 | 43.12ms | 85.2ms | 104.09ms | 3 |
+| /health | 128 | 300 | 519.57 | 52.8ms | 114.21ms | 147.85ms | 3 |
+| /health | 256 | 300 | 397.13 | 62.44ms | 129.47ms | 177.68ms | 3 |
+
+缓存指标（r1 日志）：`services hits/misses=1448/2`，`tickets hits/misses=1449/1`，`resources hits/misses=0/0`，`auth hits/misses=0/0`。
+
+### 8.2 AUTH_ENABLED=1（median，3 轮）
+
+| path | c | n | rps | p50 | p95 | p99 | rounds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| /api/services?limit=20&offset=0 | 1 | 200 | 473.49 | 2.05ms | 2.65ms | 3.58ms | 3 |
+| /api/services?limit=20&offset=0 | 8 | 300 | 657.28 | 11.61ms | 19.17ms | 23.28ms | 3 |
+| /api/services?limit=20&offset=0 | 32 | 300 | 613.0 | 41.11ms | 82.99ms | 104.08ms | 3 |
+| /api/services?limit=20&offset=0 | 128 | 300 | 468.68 | 57.1ms | 145.85ms | 174.34ms | 3 |
+| /api/services?limit=20&offset=0 | 256 | 300 | 397.11 | 63.18ms | 159.8ms | 205.67ms | 3 |
+| /api/tickets?limit=20&offset=0 | 1 | 200 | 447.96 | 2.16ms | 2.91ms | 3.51ms | 3 |
+| /api/tickets?limit=20&offset=0 | 8 | 300 | 650.05 | 11.84ms | 19.6ms | 23.24ms | 3 |
+| /api/tickets?limit=20&offset=0 | 32 | 300 | 607.52 | 44.25ms | 77.82ms | 98.61ms | 3 |
+| /api/tickets?limit=20&offset=0 | 128 | 300 | 498.59 | 60.98ms | 118.43ms | 153.25ms | 3 |
+| /api/tickets?limit=20&offset=0 | 256 | 300 | 449.97 | 54.2ms | 120.58ms | 148.27ms | 3 |
+| /health | 1 | 200 | 524.33 | 1.83ms | 2.42ms | 3.27ms | 3 |
+| /health | 8 | 300 | 719.64 | 10.44ms | 18.67ms | 22.57ms | 3 |
+| /health | 32 | 300 | 581.86 | 44.05ms | 75.9ms | 90.04ms | 3 |
+| /health | 128 | 300 | 574.42 | 49.44ms | 103.45ms | 127.37ms | 3 |
+| /health | 256 | 300 | 504.38 | 49.13ms | 110.9ms | 134.49ms | 3 |
+
+缓存指标（r1 日志）：`services hits/misses=1448/2`，`tickets hits/misses=1449/1`，`resources hits/misses=0/0`，`auth hits/misses=3149/1`。
+
+### 8.3 结论（诚实）
+
+- 本次补齐了同参数（`ROUNDS=3`、并发 `1/8/32/128/256`、AUTH 0/1）当前版本记录与缓存命中证据。
+- 未在安静机做“优化前 vs 优化后”同参数 A/B 对照，且 AUTH=1 轮次负载升高；**不能宣称 100x**。
+- 若要宣称 100x，仍需在安静机保留同脚本/同参数的前后对照（含 `*-summary.md`/`*-meta.txt`/`*-r*.log`/CPU/负载/DB 大小）。
