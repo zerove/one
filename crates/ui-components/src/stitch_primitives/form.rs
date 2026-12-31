@@ -136,6 +136,11 @@ pub(crate) fn select_change_blocked(disabled: bool, readonly: bool) -> bool {
     disabled || readonly
 }
 
+/// Toggle/Checkbox/Radio/Slider 等控件是否应阻止事件（disabled 状态）。
+pub(crate) fn toggle_event_blocked(disabled: bool) -> bool {
+    disabled
+}
+
 /// 跨端按钮契约：输出 `btn-*` 语义类（由共享 Tailwind 产物 / BASE_CSS 过渡层共同定义），
 /// 不输出 Tailwind 生成类。variant 映射：primary/with-icon → `btn-primary`，
 /// secondary → `btn-outline`，ghost → `btn-ghost`，danger → `btn-danger`，
@@ -436,7 +441,7 @@ pub fn Checkbox(
             "data-component-type": "checkbox",
             "data-component-variant": component_variant,
             "data-has-description": has_description.to_string(),
-            input { r#type: "checkbox", id: field_id, checked, disabled: disabled.unwrap_or(false), required: required.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
+            input { r#type: "checkbox", id: field_id, checked, disabled: disabled.unwrap_or(false), required: required.unwrap_or(false), onchange: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.checked()) } }
             span { class: "checkbox-text",
                 span { class: "checkbox-label", "{label}" }
                 if let Some(description) = description.filter(|text| !text.is_empty()) { span { class: "field-description kpi-note", "{description}" } }
@@ -475,7 +480,7 @@ pub fn Radio(
             "data-component-type": "radio",
             "data-component-variant": "standard",
             "data-has-description": has_description.to_string(),
-            input { r#type: "radio", id: field_id, checked, name, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
+            input { r#type: "radio", id: field_id, checked, name, disabled: disabled.unwrap_or(false), onchange: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.checked()) } }
             span { class: "radio-text",
                 span { class: "radio-label", "{label}" }
                 if let Some(description) = description.filter(|text| !text.is_empty()) { span { class: "field-description kpi-note", "{description}" } }
@@ -516,7 +521,7 @@ pub fn Toggle(
     let field_id = id.unwrap_or_else(|| next_field_id("toggle"));
     rsx! {
         label { class: rendered_class, "data-component-id": resolved_component_id, "data-component-type": "toggle", "data-component-variant": if has_description { "description" } else if checked { "on" } else { "standard" },
-            input { r#type: "checkbox", id: field_id, checked, disabled: disabled.unwrap_or(false), onchange: move |evt| onchange.call(evt.checked()) }
+            input { r#type: "checkbox", id: field_id, checked, disabled: disabled.unwrap_or(false), onchange: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.checked()) } }
             span { class: "toggle-text", span { class: "toggle-label", "{label}" } if let Some(description) = description { span { class: "toggle-description kpi-note", "{description}" } } }
         }
     }
@@ -607,7 +612,7 @@ pub fn Slider(
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
                 list,
-                oninput: move |evt| oninput.call(evt.value()),
+                oninput: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } oninput.call(evt.value()) },
             }
             if has_ticks {
                 datalist { id: list_id.as_str(), {ticks.iter().map(|tick| rsx! { option { value: "{tick}" } })} }
