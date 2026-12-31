@@ -7,9 +7,10 @@ mod primitive_tests {
     };
     use super::super::feedback::countdown_parts;
     use super::super::form::{
-        apply_bounds, button_variant_class, credit_card_brand, days_in_month,
-        has_uppercase_and_lowercase, is_leap_year, parse_month, password_strength_score,
-        replace_otp_character, shift_month, weekday,
+        apply_bounds, button_click_blocked, button_variant_class, credit_card_brand, days_in_month,
+        has_uppercase_and_lowercase, input_event_blocked, is_leap_year, parse_month,
+        password_strength_score, replace_otp_character, select_change_blocked, shift_month,
+        weekday,
     };
     use super::super::icon::{icon_path, SUPPORTED_ICONS};
     use super::super::nav::{pagination_items, wrapping_index};
@@ -50,6 +51,22 @@ mod primitive_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn form_control_guards_block_disabled_and_readonly_states() {
+        assert!(button_click_blocked(true, false));
+        assert!(button_click_blocked(false, true));
+        assert!(button_click_blocked(true, true));
+        assert!(!button_click_blocked(false, false));
+
+        assert!(input_event_blocked(true, false));
+        assert!(input_event_blocked(false, true));
+        assert!(!input_event_blocked(false, false));
+
+        assert!(select_change_blocked(true, false));
+        assert!(select_change_blocked(false, true));
+        assert!(!select_change_blocked(false, false));
     }
 
     #[test]

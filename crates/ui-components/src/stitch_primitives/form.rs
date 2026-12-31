@@ -102,7 +102,7 @@ pub fn Button(
             "data-component-variant": component_variant,
             "data-component-size": size,
             onclick: move |event| {
-                if disabled || loading {
+                if button_click_blocked(disabled, loading) {
                     return;
                 }
                 if let Some(onclick) = onclick {
@@ -119,6 +119,21 @@ pub fn Button(
             }
         }
     }
+}
+
+/// Button 点击是否应被阻止（disabled/loading 状态）。
+pub(crate) fn button_click_blocked(disabled: bool, loading: bool) -> bool {
+    disabled || loading
+}
+
+/// Input 输入事件是否应被阻止（disabled/readonly 状态）。
+pub(crate) fn input_event_blocked(disabled: bool, readonly: bool) -> bool {
+    disabled || readonly
+}
+
+/// Select 变更事件是否应被阻止（disabled/readonly 状态）。
+pub(crate) fn select_change_blocked(disabled: bool, readonly: bool) -> bool {
+    disabled || readonly
 }
 
 /// 跨端按钮契约：输出 `btn-*` 语义类（由共享 Tailwind 产物 / BASE_CSS 过渡层共同定义），
@@ -204,7 +219,7 @@ pub fn Input(
         span { class: "field-label", "{label}" if required { span { class: "text-light-error", aria_hidden: "true", " *" } } }
         div { class: "input-field-control",
             if let Some(icon) = icon { {Icon(&icon, "material-symbols-outlined input-field-icon")} }
-            input { class: "field-input", id, r#type: input_type.unwrap_or_else(|| "text".to_string()), value: "{value}", placeholder, disabled, readonly, required, aria_invalid: has_error.to_string(), aria_describedby: describedby, oninput: move |evt| { if disabled || readonly { return; } oninput.call(evt.value()) } }
+            input { class: "field-input", id, r#type: input_type.unwrap_or_else(|| "text".to_string()), value: "{value}", placeholder, disabled, readonly, required, aria_invalid: has_error.to_string(), aria_describedby: describedby, oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } oninput.call(evt.value()) } }
         }
         if let Some(error) = error.filter(|text| !text.is_empty()) { p { class: "form-field-message field-error text-light-error", id: error_id.as_deref(), role: "alert", "{error}" } } else if let Some(description) = description.filter(|text| !text.is_empty()) { p { class: "field-description kpi-note", id: description_id.as_deref(), "{description}" } }
     } }
@@ -361,7 +376,7 @@ pub fn Select(
                     aria_readonly: readonly.to_string(),
                     aria_describedby: describedby,
                     onchange: move |evt| {
-                        if readonly || disabled.unwrap_or(false) {
+                        if select_change_blocked(disabled.unwrap_or(false), readonly) {
                             return;
                         }
                         onchange.call(evt.value());
