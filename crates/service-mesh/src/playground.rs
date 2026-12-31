@@ -435,6 +435,7 @@ pub fn Button() -> Element {
                         open: true,
                         onchoose: move |_value: String| {},
                         ontoggle: move |_open: bool| {},
+                        component_id: Some("action-sheet-demo".to_string()),
                     }
                     ConfirmDialog {
                         title: "删除项目".to_string(),
@@ -445,6 +446,7 @@ pub fn Button() -> Element {
                         destructive: Some(true),
                         ontoggle: move |_open: bool| {},
                         onconfirm: move |_evt: MouseEvent| {},
+                        component_id: Some("confirm-dialog-demo".to_string()),
                     }
                     Tour {
                         steps: vec!["检查配置".to_string(), "确认发布".to_string()],
@@ -453,6 +455,7 @@ pub fn Button() -> Element {
                         onchange: move |_step: usize| {},
                         ontoggle: move |_open: bool| {},
                         onfinish: None,
+                        component_id: Some("tour-demo".to_string()),
                     }
                 }
                 article { class: "card primitive-demo",
