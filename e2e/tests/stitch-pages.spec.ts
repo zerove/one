@@ -250,7 +250,7 @@ test('Stitch web portal playground and component docs render real primitives', a
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
   const demos = page.locator('.primitive-demo');
-  await expect(demos).toHaveCount(32);
+  await expect(demos).toHaveCount(33);
   // Extended baseline (playground.rs `class: "card extended-demo"` articles):
   // pinning the exact count guards against silent drift when demo instances
   // are added or removed. When adding an extended-demo instance, update
@@ -273,8 +273,8 @@ test('Stitch web portal playground and component docs render real primitives', a
 
   await page.goto('/docs', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '跨端组件库' }).first()).toBeVisible({ timeout: 15_000 });
-  // 目录数随 Stitch 原语对齐扩展；新增条目时同步更新此计数（当前 53）。
-  await expect(page.locator('.component-docs-grid h2')).toHaveCount(53);
+  // 目录数随 Stitch 原语对齐扩展；新增条目时同步更新此计数（当前 56）。
+  await expect(page.locator('.component-docs-grid h2')).toHaveCount(56);
   await page.locator('#component-docs-search').fill('datepicker');
   await expect(page.locator('.component-docs-grid h2')).toHaveText(['DatePicker']);
   await page.locator('.component-docs-grid article').click();

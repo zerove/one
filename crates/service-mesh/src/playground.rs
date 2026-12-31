@@ -428,6 +428,34 @@ pub fn Button() -> Element {
                     }
                 }
                 article { class: "card primitive-demo",
+                    h2 { "action-sheet / confirm-dialog / tour" }
+                    ActionSheet {
+                        title: "选择操作".to_string(),
+                        items: vec!["编辑".to_string(), "分享".to_string()],
+                        open: true,
+                        onchoose: move |_value: String| {},
+                        ontoggle: move |_open: bool| {},
+                    }
+                    ConfirmDialog {
+                        title: "删除项目".to_string(),
+                        description: "该操作不可恢复。".to_string(),
+                        confirm_label: "删除".to_string(),
+                        cancel_label: Some("取消".to_string()),
+                        open: true,
+                        destructive: Some(true),
+                        ontoggle: move |_open: bool| {},
+                        onconfirm: move |_evt: MouseEvent| {},
+                    }
+                    Tour {
+                        steps: vec!["检查配置".to_string(), "确认发布".to_string()],
+                        current: 0_usize,
+                        open: true,
+                        onchange: move |_step: usize| {},
+                        ontoggle: move |_open: bool| {},
+                        onfinish: None,
+                    }
+                }
+                article { class: "card primitive-demo",
                     h2 { "tooltip" }
                     Tooltip { label: "Tooltip".to_string(), tip: "提示".to_string() }
                 }
