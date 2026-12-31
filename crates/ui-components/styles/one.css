@@ -1099,3 +1099,11 @@ button.btn-primary:hover:not(:disabled), button.btn-outline:hover:not(:disabled)
 }
 
 
+
+/* P1b：动态 variant 缺口补齐（最小语义定义）。 */
+.banner-info { border-color: var(--secondary); }
+.verification-failed { color: var(--error); }
+.trend-up { color: var(--success); }
+.trend-flat { color: var(--on-surface-variant); }
+.sync-idle, .sync-healthy { border-color: var(--outline-variant); }
+.markdown-heading-1, .markdown-heading-2, .markdown-heading-3 { margin: 0; }

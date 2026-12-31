@@ -155,6 +155,12 @@ fn one_css_is_non_empty_and_contains_key_selectors() {
         ".password-strength-strong",
         ".stitch-modal-sm",
         ".stitch-modal-lg",
+        ".banner-info",
+        ".verification-failed",
+        ".trend-up",
+        ".trend-flat",
+        ".sync-idle",
+        ".markdown-heading-1",
     ] {
         assert!(css.contains(selector), "应包含动态语义类 {selector}");
     }
