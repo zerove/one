@@ -250,7 +250,7 @@ test('Stitch web portal playground and component docs render real primitives', a
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
   const demos = page.locator('.primitive-demo');
-  await expect(demos).toHaveCount(31);
+  await expect(demos).toHaveCount(32);
   // Extended baseline (playground.rs `class: "card extended-demo"` articles):
   // pinning the exact count guards against silent drift when demo instances
   // are added or removed. When adding an extended-demo instance, update
