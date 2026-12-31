@@ -719,7 +719,7 @@ pub fn Textarea(
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
-                oninput: move |evt| oninput.call(evt.value()),
+                oninput: move |evt| { if input_event_blocked(disabled.unwrap_or(false), readonly.unwrap_or(false)) { return; } oninput.call(evt.value()) },
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
                 p { class: "field-error", id: error_id.as_str(), role: "status", "{error}" }
