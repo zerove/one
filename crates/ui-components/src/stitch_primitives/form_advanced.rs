@@ -434,7 +434,7 @@ pub fn PromptInput(
     rsx! {
         form { class: "stitch-prompt-input", aria_label: "提示输入", "data-component-id": resolved_component_id, "data-component-type": "prompt-input", "data-component-variant": "default",
             onsubmit: move |evt| { evt.prevent_default(); if can_submit { onsubmit.call(submit_value.to_string()); } },
-            textarea { class: "field-input", id: field_id, value: "{value}", placeholder, disabled: pending, aria_label: "提示", oninput: move |evt| oninput.call(evt.value()) }
+            textarea { class: "field-input", id: field_id, value: "{value}", placeholder, disabled: pending, aria_label: "提示", oninput: move |evt| { if toggle_event_blocked(pending) { return; } oninput.call(evt.value()) } }
             button { class: "btn-primary", r#type: "submit", disabled: !can_submit, aria_busy: pending.to_string(), if pending { "运行中…" } else { "发送" } }
         }
     }
