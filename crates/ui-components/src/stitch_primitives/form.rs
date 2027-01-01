@@ -821,8 +821,12 @@ pub fn Combobox(
     onchange: EventHandler<String>,
     ontoggle: EventHandler<bool>,
     oninput: EventHandler<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let query = value.to_lowercase();
     let visible_options = options
         .iter()
@@ -831,7 +835,11 @@ pub fn Combobox(
         .collect::<Vec<_>>();
     let placeholder = placeholder.unwrap_or_else(|| "输入或选择…".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| {
-        if value.is_empty() {
+        if disabled {
+            "combobox-disabled".to_string()
+        } else if readonly {
+            "combobox-readonly".to_string()
+        } else if value.is_empty() {
             "combobox-default".to_string()
         } else {
             "combobox-dark".to_string()
@@ -839,8 +847,17 @@ pub fn Combobox(
     });
     let field_id = next_field_id("combobox");
     let listbox_id = format!("{field_id}-listbox");
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else if value.is_empty() {
+        "default"
+    } else {
+        "filled"
+    };
     rsx! {
-        div { class: "stitch-combobox", "data-component-id": resolved_component_id, "data-component-type": "combobox", "data-component-variant": if value.is_empty() { "default" } else { "filled" },
+        div { class: "stitch-combobox", "data-component-id": resolved_component_id, "data-component-type": "combobox", "data-component-variant": variant,
             input {
                 r#type: "text",
                 class: "field-input",
@@ -848,17 +865,19 @@ pub fn Combobox(
                 role: "combobox",
                 value: "{value}",
                 placeholder,
+                disabled,
+                readonly,
                 aria_expanded: open.to_string(),
                 aria_haspopup: "listbox",
                 aria_autocomplete: "list",
                 aria_controls: if open { Some(listbox_id.as_str()) } else { None },
-                oninput: move |evt| { oninput.call(evt.value()); ontoggle.call(true); },
-                onfocus: move |_| ontoggle.call(true),
+                oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } oninput.call(evt.value()); ontoggle.call(true); },
+                onfocus: move |_| { if input_event_blocked(disabled, readonly) { return; } ontoggle.call(true); },
             }
-            button { class: "stitch-combobox-toggle", r#type: "button", aria_label: if open { "收起选项" } else { "展开选项" }, onclick: move |_| ontoggle.call(!open),
+            button { class: "stitch-combobox-toggle", r#type: "button", aria_label: if open { "收起选项" } else { "展开选项" }, disabled, onclick: move |_| { if input_event_blocked(disabled, readonly) { return; } ontoggle.call(!open); },
                 {Icon(if open { "expand_less" } else { "expand_more" }, "material-symbols-outlined")}
             }
-            if open {
+            if open && !disabled && !readonly {
                 ul { class: "stitch-dropdown-menu", id: listbox_id.as_str(), role: "listbox",
                     if visible_options.is_empty() {
                         li { class: "kpi-note", "无匹配选项" }
@@ -868,7 +887,7 @@ pub fn Combobox(
                             let selected = option.to_lowercase() == query;
                             rsx! {
                                 li {
-                                    button { r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { onchange.call(option_value.to_string()); ontoggle.call(false); }, "{option}" }
+                                    button { r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { if input_event_blocked(disabled, readonly) { return; } onchange.call(option_value.to_string()); ontoggle.call(false); }, "{option}" }
                                 }
                             }
                         })}
@@ -1026,20 +1045,31 @@ pub fn TagInput(
     oninput: EventHandler<String>,
     onadd: EventHandler<String>,
     onremove: EventHandler<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let placeholder = placeholder.unwrap_or_else(|| "输入标签按回车...".to_string());
-    let can_add = !value.trim().is_empty();
+    let can_add = !disabled && !readonly && !value.trim().is_empty();
     let keydown_value = shared_str(&value);
     let click_value = keydown_value.clone();
     let resolved_component_id = component_id.unwrap_or_else(|| "tag-input-default".to_string());
     let field_id = next_field_id("tag-input");
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
-        div { class: "stitch-tag-input", "data-component-id": resolved_component_id, "data-component-type": "tag-input", "data-component-variant": "default",
+        div { class: "stitch-tag-input", "data-component-id": resolved_component_id, "data-component-type": "tag-input", "data-component-variant": variant,
             div { class: "tag-list",
                 {tags.iter().map(|item| {
                     let tag = shared_str(item);
-                    rsx! { span { class: "stitch-tag", key: "{item}", Badge { label: item.to_string() } button { r#type: "button", aria_label: format!("移除标签 {item}"), onclick: move |_| onremove.call(tag.to_string()), "×" } } }
+                    rsx! { span { class: "stitch-tag", key: "{item}", Badge { label: item.to_string() } button { r#type: "button", aria_label: format!("移除标签 {item}"), disabled, onclick: move |_| { if input_event_blocked(disabled, readonly) { return; } onremove.call(tag.to_string()); }, "×" } } }
                 })}
             }
             div { class: "tag-input-row",
@@ -1049,10 +1079,12 @@ pub fn TagInput(
                     value: "{value}",
                     placeholder,
                     aria_label: "添加标签",
-                    oninput: move |evt| oninput.call(evt.value()),
-                    onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Enter { evt.prevent_default(); let tag = keydown_value.trim().to_string(); if !tag.is_empty() { onadd.call(tag); } } },
+                    disabled,
+                    readonly,
+                    oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } oninput.call(evt.value()); },
+                    onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Enter { evt.prevent_default(); if input_event_blocked(disabled, readonly) { return; } let tag = keydown_value.trim().to_string(); if !tag.is_empty() { onadd.call(tag); } } },
                 }
-                button { class: "btn-outline", r#type: "button", disabled: !can_add, onclick: move |_| { let tag = click_value.trim().to_string(); if !tag.is_empty() { onadd.call(tag); } }, "添加" }
+                button { class: "btn-outline", r#type: "button", disabled: !can_add, onclick: move |_| { if input_event_blocked(disabled, readonly) { return; } let tag = click_value.trim().to_string(); if !tag.is_empty() { onadd.call(tag); } }, "添加" }
             }
         }
     }
@@ -1089,10 +1121,18 @@ pub fn SearchBar(
     placeholder: String,
     oninput: EventHandler<String>,
     onclear: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
-    let show_clear = !value.is_empty() && onclear.is_some();
-    let data_variant = if value.is_empty() {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
+    let show_clear = !disabled && !readonly && !value.is_empty() && onclear.is_some();
+    let data_variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else if value.is_empty() {
         "default"
     } else {
         "filled"
@@ -1119,12 +1159,25 @@ pub fn SearchBar(
                 aria_label: "搜索",
                 placeholder,
                 value: "{value}",
+                disabled,
+                readonly,
                 class: "flex-1 min-w-0 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface focus:ring-0",
-                oninput: move |evt| oninput.call(evt.value()),
+                oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } oninput.call(evt.value()) },
             }
             kbd { class: "hidden sm:inline px-1.5 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-code text-code-sm text-light-on-surface-variant", "⌘K" }
             if show_clear {
-                button { class: "inline-flex items-center justify-center w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant", r#type: "button", aria_label: "清空搜索", onclick: move |evt| { if let Some(onclear) = onclear { onclear.call(evt); } },
+                button {
+                    class: "inline-flex items-center justify-center w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface-variant",
+                    r#type: "button",
+                    aria_label: "清空搜索",
+                    onclick: move |evt| {
+                        if input_event_blocked(disabled, readonly) {
+                            return;
+                        }
+                        if let Some(onclear) = onclear {
+                            onclear.call(evt);
+                        }
+                    },
                     {Icon("close", "material-symbols-outlined text-sm")}
                 }
             }
