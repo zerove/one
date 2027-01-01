@@ -99,7 +99,7 @@ pub fn DropdownMenu(
                     dioxus::html::Key::Enter if open && item_count > 0 => {
                         evt.prevent_default();
                         if let Some(item) = items.get(current_active) {
-                            onchoose.call(item.clone());
+                            onchoose.call(item.to_owned());
                             ontoggle.call(false);
                         }
                     }
