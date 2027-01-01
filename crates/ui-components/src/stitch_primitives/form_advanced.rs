@@ -1,6 +1,6 @@
 //! Stitch 原语 — 日期/时间与高级复合输入域（自 `form` 拆出，状态由调用方持有）。
 
-use super::form::{next_field_id, NumberInput};
+use super::form::{next_field_id, toggle_event_blocked, NumberInput};
 use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
@@ -73,7 +73,7 @@ pub fn DatePicker(
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
-                onchange: move |evt| onchange.call(evt.value()),
+                onchange: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.value()) },
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
                 p { class: "field-error", id: error_id.as_str(), "{error}" }
@@ -272,7 +272,7 @@ pub fn TimePicker(
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
-                oninput: move |evt| onchange.call(evt.value()),
+                oninput: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.value()) },
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
                 p { class: "field-error", id: error_id.as_str(), "{error}" }
@@ -527,7 +527,7 @@ pub fn FileUpload(
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
-                onchange: move |evt| onchange.call(evt.value()),
+                onchange: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.value()) },
             }
             if is_dropzone {
                 span { class: "file-upload-dropzone-body",
