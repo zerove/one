@@ -96,6 +96,13 @@ pub fn DropdownMenu(
                         evt.prevent_default();
                         active_index.set(item_count - 1);
                     }
+                    dioxus::html::Key::Enter if open && item_count > 0 => {
+                        evt.prevent_default();
+                        if let Some(item) = items.get(current_active) {
+                            onchoose.call(item.clone());
+                            ontoggle.call(false);
+                        }
+                    }
                     _ => {}
                 }
             },
