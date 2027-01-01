@@ -1,6 +1,6 @@
 //! Stitch 原语 — 日期/时间与高级复合输入域（自 `form` 拆出，状态由调用方持有）。
 
-use super::form::{next_field_id, toggle_event_blocked, NumberInput};
+use super::form::{input_event_blocked, next_field_id, toggle_event_blocked, NumberInput};
 use super::icon::Icon;
 use super::shared_str;
 use dioxus::prelude::*;
@@ -184,8 +184,12 @@ pub fn DateRangePicker(
     onend: EventHandler<String>,
     label_start: Option<String>,
     label_end: Option<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let label_start = label_start.unwrap_or_else(|| "开始日期".to_string());
     let label_end = label_end.unwrap_or_else(|| "结束日期".to_string());
     let start_max = if end.is_empty() {
@@ -200,10 +204,17 @@ pub fn DateRangePicker(
     };
     let resolved_component_id =
         component_id.unwrap_or_else(|| "date-range-picker-default".to_string());
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
-        div { class: "stitch-date-range-picker", "data-component-id": resolved_component_id, "data-component-type": "date-range-picker", "data-component-variant": "default",
-            label { class: "field", span { class: "field-label", "{label_start}" } input { class: "field-input", r#type: "date", value: "{start}", max: start_max, oninput: move |evt| onstart.call(evt.value()) } }
-            label { class: "field", span { class: "field-label", "{label_end}" } input { class: "field-input", r#type: "date", value: "{end}", min: end_min, oninput: move |evt| onend.call(evt.value()) } }
+        div { class: "stitch-date-range-picker", "data-component-id": resolved_component_id, "data-component-type": "date-range-picker", "data-component-variant": variant,
+            label { class: "field", span { class: "field-label", "{label_start}" } input { class: "field-input", r#type: "date", value: "{start}", max: start_max, disabled, readonly, oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } onstart.call(evt.value()) } } }
+            label { class: "field", span { class: "field-label", "{label_end}" } input { class: "field-input", r#type: "date", value: "{end}", min: end_min, disabled, readonly, oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } onend.call(evt.value()) } } }
         }
     }
 }
@@ -308,13 +319,24 @@ pub fn CreditCardInput(
     label: String,
     value: String,
     onchange: EventHandler<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let brand = credit_card_brand(&value);
     let resolved_component_id =
         component_id.unwrap_or_else(|| "credit-card-input-default".to_string());
     let field_id = next_field_id("credit-card-input");
-    rsx! { label { class: "field stitch-credit-card-input", r#for: field_id.as_str(), "data-component-id": resolved_component_id, "data-component-type": "credit-card-input", "data-component-variant": brand.to_lowercase(), span { class: "field-label", "{label}" } div { class: "credit-card-input-wrap", input { class: "field-input", id: field_id.as_str(), r#type: "text", value: "{value}", placeholder: "4242 4242 4242 4242", inputmode: "numeric", autocomplete: "cc-number", oninput: move |evt| onchange.call(evt.value()) } span { class: "badge", "{brand}" } } } }
+    let variant = if disabled {
+        "disabled".to_string()
+    } else if readonly {
+        "readonly".to_string()
+    } else {
+        brand.to_lowercase()
+    };
+    rsx! { label { class: "field stitch-credit-card-input", r#for: field_id.as_str(), "data-component-id": resolved_component_id, "data-component-type": "credit-card-input", "data-component-variant": variant, span { class: "field-label", "{label}" } div { class: "credit-card-input-wrap", input { class: "field-input", id: field_id.as_str(), r#type: "text", value: "{value}", placeholder: "4242 4242 4242 4242", inputmode: "numeric", autocomplete: "cc-number", disabled, readonly, oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } onchange.call(evt.value()) } } span { class: "badge", "{brand}" } } } }
 }
 
 pub(crate) fn credit_card_brand(value: &str) -> &'static str {
@@ -342,8 +364,12 @@ pub fn CronPicker(
     value: String,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let label_text = aria_label.unwrap_or_else(|| "Cron 表达式".to_string());
     let presets = [
         "* * * * *",
@@ -355,7 +381,52 @@ pub fn CronPicker(
     ];
     let resolved_component_id = component_id.unwrap_or_else(|| "cron-picker-default".to_string());
     let field_id = next_field_id("cron-picker");
-    rsx! { section { class: "stitch-cron-picker", "data-component-id": resolved_component_id, "data-component-type": "cron-picker", "data-component-variant": "default", label { class: "field-label", r#for: field_id.as_str(), "{label_text.as_str()}" } input { class: "field-input mono", id: field_id, value: "{value}", aria_label: label_text.as_str(), placeholder: "* * * * *", oninput: move |evt| onchange.call(evt.value()) } div { class: "cron-presets", {presets.iter().map(|preset| { let value = shared_str(preset); rsx! { button { class: if value.as_ref() == *preset { "active" } else { "" }, r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{preset}" } } })} } } }
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
+    rsx! {
+        section { class: "stitch-cron-picker", "data-component-id": resolved_component_id, "data-component-type": "cron-picker", "data-component-variant": variant,
+            label { class: "field-label", r#for: field_id.as_str(), "{label_text.as_str()}" }
+            input {
+                class: "field-input mono",
+                id: field_id,
+                value: "{value}",
+                aria_label: label_text.as_str(),
+                placeholder: "* * * * *",
+                disabled,
+                readonly,
+                oninput: move |evt| {
+                    if input_event_blocked(disabled, readonly) {
+                        return;
+                    }
+                    onchange.call(evt.value());
+                }
+            }
+            div { class: "cron-presets",
+                {presets.iter().map(|preset| {
+                    let preset_value = shared_str(preset);
+                    rsx! {
+                        button {
+                            class: if preset_value.as_ref() == *preset { "active" } else { "" },
+                            r#type: "button",
+                            disabled,
+                            onclick: move |_| {
+                                if input_event_blocked(disabled, readonly) {
+                                    return;
+                                }
+                                onchange.call(preset_value.to_string());
+                            },
+                            "{preset}"
+                        }
+                    }
+                })}
+            }
+        }
+    }
 }
 
 /// EnvEditor 组件。
@@ -386,11 +457,40 @@ pub fn ColorPicker(
     label: String,
     value: String,
     onchange: EventHandler<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "color-picker-default".to_string());
     let field_id = next_field_id("color-picker");
-    rsx! { label { class: "field stitch-color-picker", r#for: field_id.as_str(), "data-component-id": resolved_component_id, "data-component-type": "color-picker", "data-component-variant": "default", span { class: "field-label", "{label}" } input { class: "color-picker-input", id: field_id.as_str(), r#type: "color", value: "{value}", oninput: move |evt| onchange.call(evt.value()) } } }
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
+    rsx! {
+        label { class: "field stitch-color-picker", r#for: field_id.as_str(), "data-component-id": resolved_component_id, "data-component-type": "color-picker", "data-component-variant": variant,
+            span { class: "field-label", "{label}" }
+            input {
+                class: "color-picker-input",
+                id: field_id.as_str(),
+                r#type: "color",
+                value: "{value}",
+                disabled,
+                readonly,
+                oninput: move |evt| {
+                    if input_event_blocked(disabled, readonly) {
+                        return;
+                    }
+                    onchange.call(evt.value());
+                }
+            }
+        }
+    }
 }
 
 /// RichTextEditor 组件。
@@ -399,8 +499,12 @@ pub fn RichTextEditor(
     value: String,
     onchange: EventHandler<String>,
     placeholder: Option<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let placeholder = placeholder.unwrap_or_else(|| "输入富文本…".to_string());
     let shared = shared_str(&value);
     let value_for_bold = shared.clone();
@@ -409,11 +513,85 @@ pub fn RichTextEditor(
     let resolved_component_id =
         component_id.unwrap_or_else(|| "rich-text-editor-default".to_string());
     let field_id = next_field_id("rich-text-editor");
-    rsx! { section { class: "stitch-rich-text-editor", "data-component-id": resolved_component_id, "data-component-type": "rich-text-editor", "data-component-variant": "default", div { class: "rich-text-toolbar", role: "toolbar", aria_label: "格式化",
-        button { r#type: "button", aria_label: "加粗", onclick: move |_| { let next = if value_for_bold.is_empty() { "**粗体**".to_string() } else { format!("{value_for_bold}**粗体**") }; onchange.call(next); }, "B" }
-        button { r#type: "button", aria_label: "斜体", onclick: move |_| { let next = if value_for_italic.is_empty() { "_斜体_".to_string() } else { format!("{value_for_italic}_斜体_") }; onchange.call(next); }, "I" }
-        button { r#type: "button", aria_label: "列表", onclick: move |_| { let next = if value_for_list.is_empty() { "\n- 列表项".to_string() } else { format!("{value_for_list}\n- 列表项") }; onchange.call(next); }, "List" }
-    } textarea { class: "field-input rich-text-area", id: field_id, value: "{value}", placeholder, aria_label: "富文本内容", oninput: move |evt| onchange.call(evt.value()) } } }
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
+    rsx! {
+        section { class: "stitch-rich-text-editor", "data-component-id": resolved_component_id, "data-component-type": "rich-text-editor", "data-component-variant": variant,
+            div { class: "rich-text-toolbar", role: "toolbar", aria_label: "格式化",
+                button {
+                    r#type: "button",
+                    aria_label: "加粗",
+                    disabled,
+                    onclick: move |_| {
+                        if input_event_blocked(disabled, readonly) {
+                            return;
+                        }
+                        let next = if value_for_bold.is_empty() {
+                            "**粗体**".to_string()
+                        } else {
+                            format!("{value_for_bold}**粗体**")
+                        };
+                        onchange.call(next);
+                    },
+                    "B"
+                }
+                button {
+                    r#type: "button",
+                    aria_label: "斜体",
+                    disabled,
+                    onclick: move |_| {
+                        if input_event_blocked(disabled, readonly) {
+                            return;
+                        }
+                        let next = if value_for_italic.is_empty() {
+                            "_斜体_".to_string()
+                        } else {
+                            format!("{value_for_italic}_斜体_")
+                        };
+                        onchange.call(next);
+                    },
+                    "I"
+                }
+                button {
+                    r#type: "button",
+                    aria_label: "列表",
+                    disabled,
+                    onclick: move |_| {
+                        if input_event_blocked(disabled, readonly) {
+                            return;
+                        }
+                        let next = if value_for_list.is_empty() {
+                            "\n- 列表项".to_string()
+                        } else {
+                            format!("{value_for_list}\n- 列表项")
+                        };
+                        onchange.call(next);
+                    },
+                    "List"
+                }
+            }
+            textarea {
+                class: "field-input rich-text-area",
+                id: field_id,
+                value: "{value}",
+                placeholder,
+                aria_label: "富文本内容",
+                disabled,
+                readonly,
+                oninput: move |evt| {
+                    if input_event_blocked(disabled, readonly) {
+                        return;
+                    }
+                    onchange.call(evt.value());
+                }
+            }
+        }
+    }
 }
 
 /// PromptInput 组件。
@@ -553,8 +731,10 @@ pub fn CascadeSelect(
     value_secondary: String,
     onchange_primary: EventHandler<String>,
     onchange_secondary: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let secondary_options = options
         .iter()
         .find(|(name, _)| *name == value_primary)
@@ -564,10 +744,45 @@ pub fn CascadeSelect(
         component_id.unwrap_or_else(|| "cascade-select-default".to_string());
     let primary_id = next_field_id("cascade-select-primary");
     let secondary_id = next_field_id("cascade-select-secondary");
-    rsx! { section { class: "stitch-cascade-select", "data-component-id": resolved_component_id, "data-component-type": "cascade-select", "data-component-variant": "default",
-        label { class: "field", span { class: "field-label", "一级" } select { class: "field-input", id: primary_id, value: "{value_primary}", onchange: move |evt| { onchange_primary.call(evt.value()); onchange_secondary.call(String::new()); }, {options.iter().map(|(name, _)| rsx! { option { value: name, "{name}" } })} } }
-        label { class: "field", span { class: "field-label", "二级" } select { class: "field-input", id: secondary_id, value: "{value_secondary}", onchange: move |evt| onchange_secondary.call(evt.value()), option { value: "", "请选择" } {secondary_options.iter().map(|name| rsx! { option { value: name, "{name}" } })} } }
-    } }
+    let variant = if disabled { "disabled" } else { "default" };
+    rsx! {
+        section { class: "stitch-cascade-select", "data-component-id": resolved_component_id, "data-component-type": "cascade-select", "data-component-variant": variant,
+            label { class: "field",
+                span { class: "field-label", "一级" }
+                select {
+                    class: "field-input",
+                    id: primary_id,
+                    value: "{value_primary}",
+                    disabled,
+                    onchange: move |evt| {
+                        if input_event_blocked(disabled, false) {
+                            return;
+                        }
+                        onchange_primary.call(evt.value());
+                        onchange_secondary.call(String::new());
+                    },
+                    {options.iter().map(|(name, _)| rsx! { option { value: name, "{name}" } })}
+                }
+            }
+            label { class: "field",
+                span { class: "field-label", "二级" }
+                select {
+                    class: "field-input",
+                    id: secondary_id,
+                    value: "{value_secondary}",
+                    disabled,
+                    onchange: move |evt| {
+                        if input_event_blocked(disabled, false) {
+                            return;
+                        }
+                        onchange_secondary.call(evt.value());
+                    },
+                    option { value: "", "请选择" }
+                    {secondary_options.iter().map(|name| rsx! { option { value: name, "{name}" } })}
+                }
+            }
+        }
+    }
 }
 
 /// AddressPicker 组件。
@@ -577,13 +792,62 @@ pub fn AddressPicker(
     regions: Vec<String>,
     onchange: EventHandler<String>,
     label: Option<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let label = label.unwrap_or_else(|| "地址".to_string());
     let resolved_component_id =
         component_id.unwrap_or_else(|| "address-picker-default".to_string());
     let field_id = next_field_id("address-picker");
-    rsx! { section { class: "stitch-address-picker", "data-component-id": resolved_component_id, "data-component-type": "address-picker", "data-component-variant": "default", label { class: "field-label", r#for: field_id.as_str(), "{label}" } input { class: "field-input", id: field_id, value: "{value}", placeholder: "详细地址", oninput: move |evt| onchange.call(evt.value()) } if !regions.is_empty() { div { class: "address-picker-regions", {regions.iter().map(|region| { let value = shared_str(region); rsx! { button { r#type: "button", onclick: move |_| onchange.call(value.to_string()), "{region}" } } })} } } } }
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
+    rsx! {
+        section { class: "stitch-address-picker", "data-component-id": resolved_component_id, "data-component-type": "address-picker", "data-component-variant": variant,
+            label { class: "field-label", r#for: field_id.as_str(), "{label}" }
+            input {
+                class: "field-input",
+                id: field_id,
+                value: "{value}",
+                placeholder: "详细地址",
+                disabled,
+                readonly,
+                oninput: move |evt| {
+                    if input_event_blocked(disabled, readonly) {
+                        return;
+                    }
+                    onchange.call(evt.value());
+                }
+            }
+            if !regions.is_empty() {
+                div { class: "address-picker-regions",
+                    {regions.iter().map(|region| {
+                        let region_value = shared_str(region);
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                disabled,
+                                onclick: move |_| {
+                                    if input_event_blocked(disabled, readonly) {
+                                        return;
+                                    }
+                                    onchange.call(region_value.to_string());
+                                },
+                                "{region}"
+                            }
+                        }
+                    })}
+                }
+            }
+        }
+    }
 }
 
 /// Mention 组件。
