@@ -240,13 +240,13 @@ test('CodeBlock copy button emits oncopy on playground', async ({ page }) => {
   await page.goto('/playground', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '在线演练场' }).first()).toBeVisible({ timeout: 15_000 });
 
-  // nav.rs CodeBlock has no data-*: section.stitch-code-block.code-block-shell, header span.mono filename, span.badge language, button aria-label 复制代码 text 复制, pre.code-block code
+  // nav.rs CodeBlock: section.stitch-code-block.code-block-shell, header span.mono filename, span.badge language, button aria-label 复制代码 text 复制, pre.code-block code
   // playground: filename button.rs, language rust, code_sample contains pub fn Button
   const codeBlock = page.locator('section.stitch-code-block').first();
   await expect(codeBlock).toHaveClass(/code-block-shell/);
-  // nav.rs CodeBlock emits no data-component-* attributes at all.
-  expect(await codeBlock.evaluate((el) => el.hasAttribute('data-component-id'))).toBe(false);
-  expect(await codeBlock.evaluate((el) => el.hasAttribute('data-component-type'))).toBe(false);
+  await expect(codeBlock).toHaveAttribute('data-component-id', 'code-block-default');
+  await expect(codeBlock).toHaveAttribute('data-component-type', 'code-block');
+  await expect(codeBlock).toHaveAttribute('data-component-variant', 'default');
   await expect(codeBlock.locator('.stitch-code-head .mono')).toHaveText('button.rs');
   await expect(codeBlock.locator('.stitch-code-head .badge')).toHaveText('rust');
   await expect(codeBlock.locator('pre.code-block code')).toContainText('pub fn Button');
