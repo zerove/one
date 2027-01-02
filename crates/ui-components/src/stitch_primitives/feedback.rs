@@ -12,8 +12,10 @@ pub fn Banner(
     status: Option<String>,
     actions: Option<Element>,
     onclose: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let status = status.unwrap_or_else(|| "info".to_string());
     let icon = match status.as_str() {
         "success" => "check_circle",
@@ -22,15 +24,34 @@ pub fn Banner(
         _ => "info",
     };
     let resolved_component_id = component_id.unwrap_or_else(|| format!("banner-{status}"));
+    let variant = if disabled {
+        format!("{status}-disabled")
+    } else {
+        status.clone()
+    };
     rsx! {
-        div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": resolved_component_id, "data-component-type": "banner", "data-component-variant": status.as_str(),
+        div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": resolved_component_id, "data-component-type": "banner", "data-component-variant": variant,
             {Icon(icon, "material-symbols-outlined")}
             div { class: "banner-body",
                 if let Some(title) = title { strong { "{title}" } }
                 p { class: "m-0", "{message}" }
             }
             if let Some(actions) = actions { div { class: "banner-actions", {actions} } }
-            if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭提示", onclick: move |evt| onclose.call(evt), "×" } }
+            if let Some(onclose) = onclose {
+                button {
+                    class: "btn-ghost",
+                    r#type: "button",
+                    aria_label: "关闭提示",
+                    disabled,
+                    onclick: move |evt| {
+                        if disabled {
+                            return;
+                        }
+                        onclose.call(evt);
+                    },
+                    "×"
+                }
+            }
         }
     }
 }
@@ -43,21 +64,51 @@ pub fn NotificationCenter(
     open: bool,
     ontoggle: EventHandler<bool>,
     onclear: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let unread_count = unread_count.unwrap_or(0);
     let resolved_component_id =
         component_id.unwrap_or_else(|| "notification-center-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        section { class: "stitch-notification-center", "data-component-id": resolved_component_id, "data-component-type": "notification-center", "data-component-variant": "default",
-            button { class: "notification-trigger", r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", onclick: move |_| ontoggle.call(!open),
+        section { class: "stitch-notification-center", "data-component-id": resolved_component_id, "data-component-type": "notification-center", "data-component-variant": variant,
+            button {
+                class: "notification-trigger",
+                r#type: "button",
+                aria_expanded: open.to_string(),
+                aria_haspopup: "dialog",
+                disabled,
+                onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
+                    ontoggle.call(!open);
+                },
                 {Icon("notifications", "material-symbols-outlined")}
                 span { "通知" }
                 if unread_count > 0 { span { class: "notification-count", aria_label: format!("{unread_count} 条未读"), "{unread_count}" } }
             }
-            if open {
+            if open && !disabled {
                 div { class: "notification-panel", role: "dialog", aria_label: "通知中心",
-                    header { class: "notification-head", strong { "通知" } if let Some(onclear) = onclear { button { class: "btn-ghost", r#type: "button", onclick: move |evt| onclear.call(evt), "清空" } } }
+                    header { class: "notification-head",
+                        strong { "通知" }
+                        if let Some(onclear) = onclear {
+                            button {
+                                class: "btn-ghost",
+                                r#type: "button",
+                                disabled,
+                                onclick: move |evt| {
+                                    if disabled {
+                                        return;
+                                    }
+                                    onclear.call(evt);
+                                },
+                                "清空"
+                            }
+                        }
+                    }
                     if items.is_empty() { p { class: "kpi-note", "暂无通知" } } else { ul { class: "notification-list", {items.iter().map(|item| rsx! { li { "{item}" } })} } }
                 }
             }
@@ -72,18 +123,36 @@ pub fn EmptyPermission(
     description: Option<String>,
     action_label: Option<String>,
     onclick: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let title = title.unwrap_or_else(|| "暂无权限".to_string());
     let description = description.unwrap_or_else(|| "请联系管理员授权后继续。".to_string());
     let resolved_component_id =
         component_id.unwrap_or_else(|| "empty-permission-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-empty-permission empty-state", "data-component-id": resolved_component_id, "data-component-type": "empty-permission", "data-component-variant": "default",
+        div { class: "stitch-empty-permission empty-state", "data-component-id": resolved_component_id, "data-component-type": "empty-permission", "data-component-variant": variant,
             {Icon("lock", "material-symbols-outlined")}
             h3 { class: "m-0", "{title}" }
             p { class: "kpi-note", "{description}" }
-            if let Some(action_label) = action_label { button { class: "btn-primary", r#type: "button", onclick: move |evt| { if let Some(onclick) = onclick { onclick.call(evt); } }, "{action_label}" } }
+            if let Some(action_label) = action_label {
+                button {
+                    class: "btn-primary",
+                    r#type: "button",
+                    disabled,
+                    onclick: move |evt| {
+                        if disabled {
+                            return;
+                        }
+                        if let Some(onclick) = onclick {
+                            onclick.call(evt);
+                        }
+                    },
+                    "{action_label}"
+                }
+            }
         }
     }
 }
@@ -162,13 +231,16 @@ pub fn PermissionMatrix(
     grants: Vec<String>,
     ontoggle: EventHandler<String>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let aria_label = aria_label.unwrap_or_else(|| "权限矩阵".to_string());
     let resolved_component_id =
         component_id.unwrap_or_else(|| "permission-matrix-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        section { class: "stitch-permission-matrix", aria_label, "data-component-id": resolved_component_id, "data-component-type": "permission-matrix", "data-component-variant": "default",
+        section { class: "stitch-permission-matrix", aria_label, "data-component-id": resolved_component_id, "data-component-type": "permission-matrix", "data-component-variant": variant,
             table { class: "permission-matrix-table",
                 thead { tr { th { "权限" } {roles.iter().map(|role| rsx! { th { "{role}" } })} } }
                 tbody {
@@ -179,7 +251,22 @@ pub fn PermissionMatrix(
                                 let key = format!("{role}:{permission}");
                                 let checked = grants.contains(&key);
                                 let event_key = shared_str(&key);
-                                rsx! { td { input { r#type: "checkbox", checked, aria_label: key.as_str(), onchange: move |_| ontoggle.call(event_key.to_string()) } } }
+                                rsx! {
+                                    td {
+                                        input {
+                                            r#type: "checkbox",
+                                            checked,
+                                            aria_label: key.as_str(),
+                                            disabled,
+                                            onchange: move |_| {
+                                                if disabled {
+                                                    return;
+                                                }
+                                                ontoggle.call(event_key.to_string());
+                                            }
+                                        }
+                                    }
+                                }
                             })}
                         } }
                     })}
