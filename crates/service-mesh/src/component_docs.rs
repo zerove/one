@@ -683,8 +683,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "serveraction",
         title: "ServerAction",
         category: "fullstack",
-        summary: "异步按钮；pending + success + onclick（pending 时阻止重复触发）。",
-        props: &["label", "pending", "success", "onclick", "component_id"],
+        summary: "异步按钮；pending + success + onclick，支持 disabled（pending 时阻止重复触发）。",
+        props: &["label", "pending", "success", "onclick", "disabled", "component_id"],
         snippet: "label: \"运行体检\".to_string(), pending, success, onclick",
     },
     PrimitiveDoc {

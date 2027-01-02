@@ -718,12 +718,20 @@ pub fn ServerAction(
     pending: bool,
     success: Option<String>,
     onclick: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
-    let disabled = pending;
+    let disabled = pending || disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "server-action".to_string());
+    let variant = if disabled && !pending {
+        "disabled"
+    } else if pending {
+        "pending"
+    } else {
+        "default"
+    };
     rsx! {
-        div { class: "stitch-server-action", "data-component-id": resolved_component_id, "data-component-type": "server-action", "data-component-variant": if pending { "pending" } else { "default" },
+        div { class: "stitch-server-action", "data-component-id": resolved_component_id, "data-component-type": "server-action", "data-component-variant": variant,
             button {
                 class: "btn-primary",
                 r#type: "button",
