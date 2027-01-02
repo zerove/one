@@ -24,13 +24,14 @@ pub fn Banner(
         _ => "info",
     };
     let resolved_component_id = component_id.unwrap_or_else(|| format!("banner-{status}"));
+    let class_name = format!("stitch-banner banner-{status}");
     let variant = if disabled {
         format!("{status}-disabled")
     } else {
-        status.clone()
+        status
     };
     rsx! {
-        div { class: format!("stitch-banner banner-{status}"), role: "status", "data-component-id": resolved_component_id, "data-component-type": "banner", "data-component-variant": variant,
+        div { class: class_name, role: "status", "data-component-id": resolved_component_id, "data-component-type": "banner", "data-component-variant": variant,
             {Icon(icon, "material-symbols-outlined")}
             div { class: "banner-body",
                 if let Some(title) = title { strong { "{title}" } }
