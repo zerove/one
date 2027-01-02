@@ -1088,8 +1088,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "tree-view",
         title: "TreeView",
         category: "data",
-        summary: "树视图：受控 items(TreeNode)/active + onchange，可选 component_id。",
-        props: &["items: Vec<TreeNode>", "active", "onchange", "aria_label", "component_id"],
+        summary: "树视图：受控 items(TreeNode)/active + onchange，支持 disabled。",
+        props: &["items: Vec<TreeNode>", "active", "onchange", "aria_label", "disabled", "component_id"],
         snippet: "items, active: None, onchange",
     },
     PrimitiveDoc {

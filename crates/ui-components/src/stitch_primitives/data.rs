@@ -407,24 +407,52 @@ pub fn TreeView(
     active: Option<String>,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let active = active.unwrap_or_default();
     let aria_label = aria_label.unwrap_or_else(|| "树视图".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "tree-view-default".to_string());
-    rsx! { nav { class: "stitch-tree-view", aria_label, "data-component-id": resolved_component_id, "data-component-type": "tree-view", "data-component-variant": "default", ul { class: "tree-root", {items.iter().map(|node| render_tree_node(node, &active, onchange))} } } }
+    let variant = if disabled { "disabled" } else { "default" };
+    rsx! {
+        nav { class: "stitch-tree-view", aria_label, "data-component-id": resolved_component_id, "data-component-type": "tree-view", "data-component-variant": variant,
+            ul { class: "tree-root", {items.iter().map(|node| render_tree_node(node, &active, onchange, disabled))} }
+        }
+    }
 }
 
 pub(crate) fn render_tree_node(
     node: &TreeNode,
     active: &str,
     onchange: EventHandler<String>,
+    disabled: bool,
 ) -> Element {
     let value = shared_str(&node.label);
     let selected = active == node.label;
     let has_children = !node.children.is_empty();
     let active = active.to_string();
-    rsx! { li { button { class: if selected { "tree-node active" } else { "tree-node" }, r#type: "button", aria_expanded: if has_children { selected.to_string() } else { "" }, aria_current: if selected { "true" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{node.label}" } if has_children { ul { {node.children.iter().map(|child| render_tree_node(child, &active, onchange))} } } } }
+    rsx! {
+        li {
+            button {
+                class: if selected { "tree-node active" } else { "tree-node" },
+                r#type: "button",
+                aria_expanded: if has_children { selected.to_string() } else { "" },
+                aria_current: if selected { "true" } else { "" },
+                disabled,
+                onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
+                    onchange.call(value.to_string());
+                },
+                "{node.label}"
+            }
+            if has_children {
+                ul { {node.children.iter().map(|child| render_tree_node(child, &active, onchange, disabled))} }
+            }
+        }
+    }
 }
 
 /// Kanban 组件。
