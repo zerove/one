@@ -12,18 +12,24 @@ pub fn Dropdown(
     items: Vec<String>,
     open: bool,
     ontoggle: EventHandler<bool>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "dropdown".to_string());
     let trigger_id = next_field_id("dropdown-trigger");
     let menu_id = format!("{trigger_id}-menu");
+    let variant = if disabled { "disabled" } else { "standard" };
     rsx! {
         div {
             class: "stitch-dropdown",
             "data-component-id": resolved_component_id,
             "data-component-type": "dropdown",
-            "data-component-variant": "standard",
+            "data-component-variant": variant,
             onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
                 if evt.key() == dioxus::html::Key::Escape {
                     ontoggle.call(false);
                 }
@@ -34,11 +40,17 @@ pub fn Dropdown(
                 r#type: "button",
                 aria_expanded: open.to_string(),
                 aria_haspopup: "menu",
-                aria_controls: if open { Some(menu_id.as_str()) } else { None },
-                onclick: move |_| ontoggle.call(!open),
+                aria_controls: if open && !disabled { Some(menu_id.as_str()) } else { None },
+                disabled,
+                onclick: move |_| {
+                    if disabled {
+                        return;
+                    }
+                    ontoggle.call(!open);
+                },
                 "{label}"
             }
-            if open {
+            if open && !disabled {
                 ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
                     {items.iter().map(|item| rsx! { li { role: "menuitem", "{item}" } })}
                 }
@@ -55,8 +67,10 @@ pub fn DropdownMenu(
     open: bool,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let mut active_index = use_signal(|| 0_usize);
     let resolved_component_id = component_id.unwrap_or_else(|| "dropdown-menu".to_string());
     let trigger_id = next_field_id("dropdown-menu-trigger");
@@ -67,13 +81,17 @@ pub fn DropdownMenu(
     } else {
         active_index().min(item_count - 1)
     };
+    let variant = if disabled { "disabled" } else { "standard" };
     rsx! {
         div {
             class: "stitch-dropdown stitch-dropdown-menu-root",
             "data-component-id": resolved_component_id,
             "data-component-type": "dropdown-menu",
-            "data-component-variant": "standard",
+            "data-component-variant": variant,
             onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
                 match evt.key() {
                     dioxus::html::Key::Escape => {
                         evt.prevent_default();
@@ -106,8 +124,8 @@ pub fn DropdownMenu(
                     _ => {}
                 }
             },
-            button { class: "btn-outline", id: trigger_id, r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", aria_controls: if open { Some(menu_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
-            if open {
+            button { class: "btn-outline", id: trigger_id, r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "menu", aria_controls: if open && !disabled { Some(menu_id.as_str()) } else { None }, disabled, onclick: move |_| { if disabled { return; } ontoggle.call(!open); }, "{label}" }
+            if open && !disabled {
                 ul { class: "stitch-dropdown-menu dropdown-content menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
                     {items.iter().enumerate().map(|(index, item)| {
                         let value = shared_str(item);
@@ -119,6 +137,9 @@ pub fn DropdownMenu(
                                     role: "menuitem",
                                     tabindex: if selected { "0" } else { "-1" },
                                     onclick: move |_| {
+                                        if disabled {
+                                            return;
+                                        }
                                         onchoose.call(value.to_string());
                                         ontoggle.call(false);
                                     },
@@ -504,29 +525,43 @@ pub fn Popover(
     children: Element,
     open: bool,
     ontoggle: EventHandler<bool>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
-        if open {
+        if disabled {
+            "popover-disabled".to_string()
+        } else if open {
             "popover-dark".to_string()
         } else {
             "popover-default".to_string()
         }
     });
     let panel_id = next_field_id("popover-panel");
+    let variant = if disabled {
+        "disabled"
+    } else if open {
+        "open"
+    } else {
+        "default"
+    };
     rsx! {
         div {
             class: "stitch-popover",
             "data-component-id": resolved_component_id,
             "data-component-type": "popover",
-            "data-component-variant": if open { "open" } else { "default" },
+            "data-component-variant": variant,
             onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
                 if evt.key() == dioxus::html::Key::Escape {
                     ontoggle.call(false);
                 }
             },
-            button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open { Some(panel_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{label}" }
-            if open { div { class: "stitch-popover-panel", id: panel_id.as_str(), role: "dialog", aria_label: label.as_str(), {children} } }
+            button { r#type: "button", class: "stitch-popover-trigger", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open && !disabled { Some(panel_id.as_str()) } else { None }, disabled, onclick: move |_| { if disabled { return; } ontoggle.call(!open); }, "{label}" }
+            if open && !disabled { div { class: "stitch-popover-panel", id: panel_id.as_str(), role: "dialog", aria_label: label.as_str(), {children} } }
         }
     }
 }
@@ -539,15 +574,18 @@ pub fn ActionSheet(
     open: bool,
     onchoose: EventHandler<String>,
     ontoggle: EventHandler<bool>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
     if !open {
         return rsx! {};
     }
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "action-sheet-default".to_string());
     let title_id = next_field_id("action-sheet-title");
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-action-sheet", "data-component-id": resolved_component_id, "data-component-type": "action-sheet", "data-component-variant": "default",
+        div { class: "stitch-action-sheet", "data-component-id": resolved_component_id, "data-component-type": "action-sheet", "data-component-variant": variant,
             div {
                 class: "stitch-action-sheet-panel",
                 role: "dialog",
@@ -556,6 +594,9 @@ pub fn ActionSheet(
                 aria_labelledby: title_id.as_str(),
                 tabindex: "-1",
                 onkeydown: move |evt| {
+                    if disabled {
+                        return;
+                    }
                     if evt.key() == dioxus::html::Key::Escape {
                         ontoggle.call(false);
                     }
@@ -563,9 +604,9 @@ pub fn ActionSheet(
                 header { class: "action-sheet-title", id: title_id.as_str(), "{title}" }
                 {items.iter().map(|item| {
                     let value = shared_str(item);
-                    rsx! { button { class: "action-sheet-item", r#type: "button", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } }
+                    rsx! { button { class: "action-sheet-item", r#type: "button", disabled, onclick: move |_| { if disabled { return; } onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } }
                 })}
-                button { class: "action-sheet-cancel", r#type: "button", onclick: move |_| ontoggle.call(false), "取消" }
+                button { class: "action-sheet-cancel", r#type: "button", disabled, onclick: move |_| { if disabled { return; } ontoggle.call(false); }, "取消" }
             }
         }
     }
@@ -638,8 +679,10 @@ pub fn ContextMenu(
     open: bool,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let mut active_index = use_signal(|| 0_usize);
     let resolved_component_id = component_id.unwrap_or_else(|| "context-menu".to_string());
     let trigger_id = next_field_id("context-menu-trigger");
@@ -650,13 +693,23 @@ pub fn ContextMenu(
     } else {
         active_index().min(item_count - 1)
     };
+    let variant = if disabled {
+        "disabled"
+    } else if open {
+        "open"
+    } else {
+        "default"
+    };
     rsx! {
         div {
             class: "stitch-context-menu",
             "data-component-id": resolved_component_id,
             "data-component-type": "context-menu",
-            "data-component-variant": if open { "open" } else { "default" },
+            "data-component-variant": variant,
             onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
                 match evt.key() {
                     dioxus::html::Key::Escape => {
                         evt.prevent_default();
@@ -687,12 +740,19 @@ pub fn ContextMenu(
                 id: trigger_id,
                 aria_expanded: open.to_string(),
                 aria_haspopup: "menu",
-                aria_controls: if open { Some(menu_id.as_str()) } else { None },
-                onclick: move |_| ontoggle.call(!open),
-                oncontextmenu: move |evt| { evt.prevent_default(); ontoggle.call(true); },
+                aria_controls: if open && !disabled { Some(menu_id.as_str()) } else { None },
+                disabled,
+                onclick: move |_| { if disabled { return; } ontoggle.call(!open); },
+                oncontextmenu: move |evt| {
+                    evt.prevent_default();
+                    if disabled {
+                        return;
+                    }
+                    ontoggle.call(true);
+                },
                 "{label}"
             }
-            if open {
+            if open && !disabled {
                 ul { class: "stitch-dropdown-menu", id: menu_id.as_str(), role: "menu", aria_orientation: "vertical",
                     {items.iter().enumerate().map(|(index, item)| {
                         let value = shared_str(item);
@@ -704,6 +764,9 @@ pub fn ContextMenu(
                                     role: "menuitem",
                                     tabindex: if selected { "0" } else { "-1" },
                                     onclick: move |_| {
+                                        if disabled {
+                                            return;
+                                        }
                                         onchoose.call(value.to_string());
                                         ontoggle.call(false);
                                     },
