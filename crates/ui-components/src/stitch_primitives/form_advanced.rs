@@ -91,8 +91,12 @@ pub fn Calendar(
     month: Option<String>,
     onchange: EventHandler<String>,
     onmonthchange: Option<EventHandler<String>>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let view_month = month
         .filter(|month| parse_month(month).is_some())
         .or_else(|| {
@@ -110,12 +114,45 @@ pub fn Calendar(
     let next_month = shared_str(&shift_month(&month_label, 1));
     let weekdays = ["日", "一", "二", "三", "四", "五", "六"];
     let resolved_component_id = component_id.unwrap_or_else(|| "calendar-default".to_string());
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
-        section { class: "stitch-calendar", aria_label: "日历", "data-component-id": resolved_component_id, "data-component-type": "calendar", "data-component-variant": "default",
+        section { class: "stitch-calendar", aria_label: "日历", "data-component-id": resolved_component_id, "data-component-type": "calendar", "data-component-variant": variant,
             header { class: "calendar-head",
-                button { r#type: "button", aria_label: "上一个月", onclick: move |_| { if let Some(onmonthchange) = onmonthchange { onmonthchange.call(previous_month.to_string()); } }, "‹" }
+                button {
+                    r#type: "button",
+                    aria_label: "上一个月",
+                    disabled,
+                    onclick: move |_| {
+                        if input_event_blocked(disabled, readonly) {
+                            return;
+                        }
+                        if let Some(onmonthchange) = onmonthchange {
+                            onmonthchange.call(previous_month.to_string());
+                        }
+                    },
+                    "‹"
+                }
                 strong { "{month_label}" }
-                button { r#type: "button", aria_label: "下一个月", onclick: move |_| { if let Some(onmonthchange) = onmonthchange { onmonthchange.call(next_month.to_string()); } }, "›" }
+                button {
+                    r#type: "button",
+                    aria_label: "下一个月",
+                    disabled,
+                    onclick: move |_| {
+                        if input_event_blocked(disabled, readonly) {
+                            return;
+                        }
+                        if let Some(onmonthchange) = onmonthchange {
+                            onmonthchange.call(next_month.to_string());
+                        }
+                    },
+                    "›"
+                }
             }
             div { class: "calendar-grid calendar-weekdays", aria_hidden: "true", {weekdays.iter().map(|day| rsx! { span { "{day}" } })} }
             div { class: "calendar-grid",
@@ -124,7 +161,23 @@ pub fn Calendar(
                     let day_value = format!("{year:04}-{month_number:02}-{day:02}");
                     let selected = value == day_value;
                     let event_day = shared_str(&day_value);
-                    rsx! { button { class: if selected { "calendar-day selected" } else { "calendar-day" }, key: "{day}", r#type: "button", aria_pressed: selected.to_string(), aria_label: day_value.as_str(), onclick: move |_| onchange.call(event_day.to_string()), "{day}" } }
+                    rsx! {
+                        button {
+                            class: if selected { "calendar-day selected" } else { "calendar-day" },
+                            key: "{day}",
+                            r#type: "button",
+                            aria_pressed: selected.to_string(),
+                            aria_label: day_value.as_str(),
+                            disabled,
+                            onclick: move |_| {
+                                if input_event_blocked(disabled, readonly) {
+                                    return;
+                                }
+                                onchange.call(event_day.to_string());
+                            },
+                            "{day}"
+                        }
+                    }
                 })}
             }
         }

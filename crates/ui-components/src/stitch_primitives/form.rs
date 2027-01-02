@@ -1108,18 +1108,46 @@ pub fn Rating(
     max: Option<u32>,
     aria_label: Option<String>,
     onchange: EventHandler<u32>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let max = max.unwrap_or(5).clamp(1, 10);
     let value = value.clamp(0, max);
     let aria_label = aria_label.unwrap_or_else(|| "评分".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "rating-default".to_string());
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
-        div { class: "stitch-rating", role: "radiogroup", aria_label, aria_orientation: "horizontal", "data-component-id": resolved_component_id, "data-component-type": "rating", "data-component-variant": "default",
+        div { class: "stitch-rating", role: "radiogroup", aria_label, aria_orientation: "horizontal", aria_disabled: if disabled || readonly { Some("true") } else { None }, "data-component-id": resolved_component_id, "data-component-type": "rating", "data-component-variant": variant,
             {(1..=max).map(|n| {
                 let selected = n <= value;
                 let checked = n == value;
-                rsx! { button { class: if selected { "rating-star selected" } else { "rating-star" }, r#type: "button", role: "radio", aria_checked: checked.to_string(), tabindex: if checked { "0" } else { "-1" }, aria_label: format!("{n} / {max}"), onclick: move |_| onchange.call(n), if checked { "★" } else if selected { "★" } else { "☆" } } }
+                rsx! {
+                    button {
+                        class: if selected { "rating-star selected" } else { "rating-star" },
+                        r#type: "button",
+                        role: "radio",
+                        aria_checked: checked.to_string(),
+                        tabindex: if disabled || readonly { "-1" } else if checked { "0" } else { "-1" },
+                        aria_label: format!("{n} / {max}"),
+                        disabled,
+                        onclick: move |_| {
+                            if input_event_blocked(disabled, readonly) {
+                                return;
+                            }
+                            onchange.call(n);
+                        },
+                        if checked { "★" } else if selected { "★" } else { "☆" }
+                    }
+                }
             })}
         }
     }
