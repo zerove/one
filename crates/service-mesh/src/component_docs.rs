@@ -411,8 +411,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "tour",
         title: "Tour",
         category: "overlays",
-        summary: "分步引导：受控 current/open，支持上一步/下一步/完成与 onfinish，可选 component_id 覆盖定位 id。",
-        props: &["steps: Vec<String>", "current", "open", "onchange", "ontoggle", "onfinish", "component_id"],
+        summary: "分步引导：受控 current/open，支持上一步/下一步/完成与 onfinish，支持 disabled。",
+        props: &["steps: Vec<String>", "current", "open", "onchange", "ontoggle", "onfinish", "disabled", "component_id"],
         snippet: "steps: vec![\"第一步\".to_string()], current, open, onchange, ontoggle, onfinish: None",
     },
     PrimitiveDoc {
@@ -627,8 +627,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "commandpalette",
         title: "CommandPalette",
         category: "fullstack",
-        summary: "Cmd+K 全局命令面板；query + items + onchoose.",
-        props: &["query", "items", "open", "ontoggle", "onquery", "onchoose"],
+        summary: "Cmd+K 全局命令面板；query + items + onchoose，支持 disabled。",
+        props: &["query", "items", "open", "ontoggle", "onquery", "onchoose", "disabled", "component_id"],
         snippet: "query, items: vec![], open, ontoggle, onquery, onchoose",
     },
     PrimitiveDoc {

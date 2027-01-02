@@ -783,6 +783,13 @@ pub fn ContextMenu(
                         evt.prevent_default();
                         active_index.set(item_count - 1);
                     }
+                    dioxus::html::Key::Enter if open && item_count > 0 => {
+                        evt.prevent_default();
+                        if let Some(item) = items.get(current_active) {
+                            onchoose.call(item.to_owned());
+                            ontoggle.call(false);
+                        }
+                    }
                     _ => {}
                 }
             },
@@ -841,8 +848,10 @@ pub fn CommandPalette(
     ontoggle: EventHandler<bool>,
     onquery: EventHandler<String>,
     onchoose: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let query_value = query.to_lowercase();
     let mut active_index = use_signal(|| 0_usize);
     if !open {
@@ -863,9 +872,13 @@ pub fn CommandPalette(
         Some(format!("command-palette-option-{current_active}"))
     };
     let resolved_component_id = component_id.unwrap_or_else(|| "command-palette".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-modal command-palette", role: "dialog", aria_modal: "true", aria_label: "全局命令面板", "data-component-id": resolved_component_id, "data-component-type": "command-palette", "data-component-variant": "default",
+        div { class: "stitch-modal command-palette", role: "dialog", aria_modal: "true", aria_label: "全局命令面板", "data-component-id": resolved_component_id, "data-component-type": "command-palette", "data-component-variant": variant,
             onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
                 match evt.key() {
                     dioxus::html::Key::Escape => { evt.prevent_default(); ontoggle.call(false); }
                     dioxus::html::Key::ArrowDown => { evt.prevent_default(); if item_count > 0 { active_index.set((current_active + 1).min(item_count - 1)); } }
@@ -883,7 +896,8 @@ pub fn CommandPalette(
                 aria_expanded: "true",
                 aria_controls: "command-palette-list",
                 aria_activedescendant: active_descendant,
-                oninput: move |evt| { onquery.call(evt.value()); active_index.set(0); },
+                disabled,
+                oninput: move |evt| { if disabled { return; } onquery.call(evt.value()); active_index.set(0); },
             }
             ul { class: "menu-sm", role: "listbox", id: "command-palette-list", aria_label: "诊断快捷指令",
                 if filtered_items.is_empty() { li { class: "kpi-note", "无匹配" } }
@@ -891,10 +905,10 @@ pub fn CommandPalette(
                     let value = shared_str(item);
                     let selected = index == current_active;
                     let class = if selected { "menu-item active" } else { "menu-item" };
-                    rsx! { li { button { id: format!("command-palette-option-{index}"), class, r#type: "button", role: "option", aria_selected: selected.to_string(), onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
+                    rsx! { li { button { id: format!("command-palette-option-{index}"), class, r#type: "button", role: "option", aria_selected: selected.to_string(), disabled, onclick: move |_| { if disabled { return; } onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
                 })}
             }
-            button { class: "btn-ghost", r#type: "button", onclick: move |_| ontoggle.call(false), "ESC" }
+            button { class: "btn-ghost", r#type: "button", disabled, onclick: move |_| { if disabled { return; } ontoggle.call(false); }, "ESC" }
         }
     }
 }
@@ -908,13 +922,37 @@ pub fn Tour(
     onchange: EventHandler<usize>,
     ontoggle: EventHandler<bool>,
     onfinish: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     if !open || steps.is_empty() {
         return rsx! {};
     }
     let current = current.min(steps.len() - 1);
     let at_end = current + 1 >= steps.len();
     let resolved_component_id = component_id.unwrap_or_else(|| "tour-default".to_string());
-    rsx! { div { class: "stitch-tour", role: "dialog", aria_modal: "true", aria_label: "产品引导", "data-component-id": resolved_component_id, "data-component-type": "tour", "data-component-variant": "default", span { class: "badge", "{current + 1} / {steps.len()}" } p { class: "tour-message", "{steps[current]}" } div { class: "tour-actions", button { class: "btn-outline", r#type: "button", disabled: current == 0, onclick: move |_| onchange.call(current.saturating_sub(1)), "上一步" } if at_end { button { class: "btn-primary", r#type: "button", onclick: move |evt| { if let Some(onfinish) = onfinish { onfinish.call(evt); } ontoggle.call(false); }, "完成" } } else { button { class: "btn-primary", r#type: "button", onclick: move |_| onchange.call(current + 1), "下一步" } } } } }
+    let variant = if disabled { "disabled" } else { "default" };
+    rsx! {
+        div { class: "stitch-tour", role: "dialog", aria_modal: "true", aria_label: "产品引导", "data-component-id": resolved_component_id, "data-component-type": "tour", "data-component-variant": variant,
+            span { class: "badge", "{current + 1} / {steps.len()}" }
+            p { class: "tour-message", "{steps[current]}" }
+            div { class: "tour-actions",
+                button { class: "btn-outline", r#type: "button", disabled: disabled || current == 0, onclick: move |_| { if disabled { return; } onchange.call(current.saturating_sub(1)); }, "上一步" }
+                if at_end {
+                    button { class: "btn-primary", r#type: "button", disabled, onclick: move |evt| {
+                        if disabled {
+                            return;
+                        }
+                        if let Some(onfinish) = onfinish {
+                            onfinish.call(evt);
+                        }
+                        ontoggle.call(false);
+                    }, "完成" }
+                } else {
+                    button { class: "btn-primary", r#type: "button", disabled, onclick: move |_| { if disabled { return; } onchange.call(current + 1); }, "下一步" }
+                }
+            }
+        }
+    }
 }
