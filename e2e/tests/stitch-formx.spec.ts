@@ -370,3 +370,43 @@ test('Mention filters suggestions on @a and inserts chosen mention', async ({ pa
   await expect(input).toHaveValue('@alice ');
   await expect(root.getByRole('listbox')).toHaveCount(0);
 });
+
+test('disabled DatePicker keeps value and does not emit onchange on playground', async ({ page }) => {
+  await gotoPlayground(page);
+  const root = page.locator('[data-component-id="date-picker-disabled-demo"]');
+  await expect(root).toHaveAttribute('data-component-type', 'date-picker');
+  await expect(root).toHaveAttribute('data-component-variant', 'disabled');
+  const input = root.locator('input[type="date"]');
+  await expect(input).toBeDisabled();
+  await expect(input).toHaveValue('2026-12-10');
+  await input.click({ force: true });
+  await expect(input).toHaveValue('2026-12-10');
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('就绪');
+});
+
+test('disabled Slider keeps value and does not emit oninput on playground', async ({ page }) => {
+  await gotoPlayground(page);
+  const root = page.locator('[data-component-id="slider-disabled-demo"]');
+  await expect(root).toHaveAttribute('data-component-type', 'slider');
+  await expect(root).toHaveAttribute('data-component-variant', 'disabled');
+  const input = root.locator('input[type="range"]');
+  await expect(input).toBeDisabled();
+  await expect(input).toHaveValue('60');
+  await input.click({ force: true });
+  await expect(input).toHaveValue('60');
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('就绪');
+});
+
+test('disabled TimePicker keeps value and does not emit oninput on playground', async ({ page }) => {
+  await gotoPlayground(page);
+  const root = page.locator('[data-component-id="time-picker-disabled-demo"]');
+  await expect(root).toHaveAttribute('data-component-type', 'time-picker');
+  await expect(root).toHaveAttribute('data-component-variant', 'disabled');
+  const input = root.locator('input[type="time"]');
+  await expect(input).toBeDisabled();
+  await expect(input).toHaveValue('08:15');
+  await input.click({ force: true });
+  await expect(input).toHaveValue('08:15');
+  await expect(page.locator('.scaffold-side .terminal')).toContainText('就绪');
+});
+

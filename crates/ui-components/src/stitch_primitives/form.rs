@@ -136,9 +136,14 @@ pub(crate) fn select_change_blocked(disabled: bool, readonly: bool) -> bool {
     disabled || readonly
 }
 
+/// 通用交互动作是否应阻止（disabled 状态）。
+pub(crate) fn action_blocked(disabled: bool) -> bool {
+    disabled
+}
+
 /// Toggle/Checkbox/Radio/Slider 等控件是否应阻止事件（disabled 状态）。
 pub(crate) fn toggle_event_blocked(disabled: bool) -> bool {
-    disabled
+    action_blocked(disabled)
 }
 
 /// 跨端按钮契约：输出 `btn-*` 语义类（由共享 Tailwind 产物 / BASE_CSS 过渡层共同定义），
