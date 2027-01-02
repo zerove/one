@@ -632,8 +632,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "pagination",
         title: "Pagination",
         category: "navigation",
-        summary: "分页导航；page + total + onchange，可选 component_id。",
-        props: &["page: u32", "total: u32", "onchange", "variant", "summary", "component_id"],
+        summary: "分页导航：page + total + onchange，支持 disabled。",
+        props: &["page: u32", "total: u32", "onchange", "aria_label", "class", "page_size", "total_items", "summary", "variant", "max_visible", "disabled", "component_id"],
         snippet: "page, total, onchange",
     },
     PrimitiveDoc {
@@ -944,8 +944,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "back-top",
         title: "BackTop",
         category: "navigation",
-        summary: "回到顶部按钮：label + onclick，可选 component_id。",
-        props: &["label", "onclick", "component_id"],
+        summary: "回到顶部按钮：label + onclick，支持 disabled。",
+        props: &["label", "onclick", "disabled", "component_id"],
         snippet: "label: Some(\"回到顶部\".to_string()), onclick",
     },
     PrimitiveDoc {
@@ -1008,8 +1008,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "copy-button",
         title: "CopyButton",
         category: "navigation",
-        summary: "复制按钮：label/copied 状态 + onclick，可选 copied_label/component_id。",
-        props: &["label", "copied: bool", "copied_label", "onclick", "component_id"],
+        summary: "复制按钮：label/copied 状态 + onclick，支持 disabled。",
+        props: &["label", "copied: bool", "copied_label", "onclick", "disabled", "component_id"],
         snippet: "label: \"复制\".to_string(), copied: false, onclick",
     },
     PrimitiveDoc {

@@ -19,12 +19,14 @@ pub fn Pagination(
     summary: Option<String>,
     variant: Option<String>,
     max_visible: Option<usize>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let total = total.max(1);
     let page = page.clamp(1, total);
-    let at_start = page == 1;
-    let at_end = page == total;
+    let at_start = disabled || page == 1;
+    let at_end = disabled || page == total;
     let mut rendered_class = "stitch-pagination pager".to_string();
     if let Some(extra) = class {
         if !extra.is_empty() {
@@ -60,17 +62,17 @@ pub fn Pagination(
         nav { class: rendered_class, aria_label: aria_label.unwrap_or_else(|| "分页".to_string()), "data-component-id": resolved_component_id, "data-component-type": "pagination", "data-component-variant": rendered_variant,
             if has_range_label { span { class: "pagination-summary field-description", "{range_label}" } }
             span { class: "pagination-controls",
-                button { r#type: "button", disabled: at_start, aria_label: "上一页", onclick: move |_| onchange.call(page - 1), "上一页" }
+                button { r#type: "button", disabled: at_start, aria_label: "上一页", onclick: move |_| { if disabled { return; } onchange.call(page - 1); }, "上一页" }
                 {items.iter().map(|item| match item {
                     Some(n) => {
                         let n = *n;
                         let class = if n == page { "active" } else { "" };
                         let current = n == page;
-                        rsx! { button { class, r#type: "button", aria_current: if current { Some("page") } else { None }, onclick: move |_| onchange.call(n), "{n}" } }
+                        rsx! { button { class, r#type: "button", disabled, aria_current: if current { Some("page") } else { None }, onclick: move |_| { if disabled { return; } onchange.call(n); }, "{n}" } }
                     }
                     None => rsx! { span { class: "pagination-ellipsis", aria_hidden: "true", "…" } },
                 })}
-                button { r#type: "button", disabled: at_end, aria_label: "下一页", onclick: move |_| onchange.call(page + 1), "下一页" }
+                button { r#type: "button", disabled: at_end, aria_label: "下一页", onclick: move |_| { if disabled { return; } onchange.call(page + 1); }, "下一页" }
             }
         }
     }
@@ -276,12 +278,31 @@ pub fn AppShell(
 pub fn BackTop(
     label: Option<String>,
     onclick: EventHandler<MouseEvent>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let label = label.unwrap_or_else(|| "返回顶部".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "back-top-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        button { class: "stitch-back-top", r#type: "button", aria_label: label.as_str(), title: label.as_str(), onclick: move |evt| onclick.call(evt), "data-component-id": resolved_component_id, "data-component-type": "back-top", "data-component-variant": "default", "↑" }
+        button {
+            class: "stitch-back-top",
+            r#type: "button",
+            aria_label: label.as_str(),
+            title: label.as_str(),
+            disabled,
+            onclick: move |evt| {
+                if disabled {
+                    return;
+                }
+                onclick.call(evt);
+            },
+            "data-component-id": resolved_component_id,
+            "data-component-type": "back-top",
+            "data-component-variant": variant,
+            "↑"
+        }
     }
 }
 
@@ -527,10 +548,14 @@ pub fn CopyButton(
     copied: bool,
     copied_label: Option<String>,
     onclick: EventHandler<MouseEvent>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
-        if copied {
+        if disabled {
+            "copy-button-disabled".to_string()
+        } else if copied {
             "copy-button-copied".to_string()
         } else {
             "copy-button-default".to_string()
@@ -546,15 +571,28 @@ pub fn CopyButton(
     } else {
         "stitch-copy-button inline-flex items-center gap-gutter-xs px-gutter-md py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-md"
     };
+    let variant = if disabled {
+        "disabled"
+    } else if copied {
+        "copied"
+    } else {
+        "default"
+    };
     rsx! {
         button {
             class,
             r#type: "button",
             aria_label: if copied { "已复制" } else { "复制" },
+            disabled,
             "data-component-id": resolved_component_id,
             "data-component-type": "copy-button",
-            "data-component-variant": if copied { "copied" } else { "default" },
-            onclick: move |evt| onclick.call(evt),
+            "data-component-variant": variant,
+            onclick: move |evt| {
+                if disabled {
+                    return;
+                }
+                onclick.call(evt);
+            },
             {Icon(if copied { "check" } else { "content_copy" }, "material-symbols-outlined text-title-md")}
             span { class: "font-label text-label-md", "{shown_label}" }
         }
