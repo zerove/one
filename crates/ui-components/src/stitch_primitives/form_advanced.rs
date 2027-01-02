@@ -13,6 +13,7 @@ pub fn DatePicker(
     onchange: EventHandler<String>,
     id: Option<String>,
     disabled: Option<bool>,
+    readonly: Option<bool>,
     required: Option<bool>,
     min: Option<String>,
     max: Option<String>,
@@ -21,13 +22,18 @@ pub fn DatePicker(
     class: Option<String>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let mut rendered_class = "field stitch-date-picker".to_string();
     if has_error {
         rendered_class.push_str(" form-field-error");
     }
-    if disabled.unwrap_or(false) {
+    if disabled {
         rendered_class.push_str(" form-field-disabled");
+    }
+    if readonly {
+        rendered_class.push_str(" form-field-readonly");
     }
     if let Some(extra) = class {
         if !extra.is_empty() {
@@ -49,18 +55,29 @@ pub fn DatePicker(
     let resolved_component_id = component_id.unwrap_or_else(|| {
         if has_error {
             "date-picker-error".to_string()
-        } else if disabled.unwrap_or(false) {
+        } else if disabled {
             "date-picker-disabled".to_string()
+        } else if readonly {
+            "date-picker-readonly".to_string()
         } else {
             "date-picker-default".to_string()
         }
     });
+    let variant = if has_error {
+        "error"
+    } else if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
         label {
             class: rendered_class,
             "data-component-id": resolved_component_id,
             "data-component-type": "date-picker",
-            "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "default" },
+            "data-component-variant": variant,
             span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
             input {
                 class: "field-input",
@@ -69,11 +86,12 @@ pub fn DatePicker(
                 value: "{value}",
                 min,
                 max,
-                disabled: disabled.unwrap_or(false),
+                disabled,
+                readonly,
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
-                onchange: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.value()) },
+                onchange: move |evt| { if input_event_blocked(disabled, readonly) { return; } onchange.call(evt.value()) },
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
                 p { class: "field-error", id: error_id.as_str(), "{error}" }
@@ -280,19 +298,25 @@ pub fn TimePicker(
     onchange: EventHandler<String>,
     id: Option<String>,
     disabled: Option<bool>,
+    readonly: Option<bool>,
     required: Option<bool>,
     error: Option<String>,
     description: Option<String>,
     class: Option<String>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let mut rendered_class = "field stitch-time-picker".to_string();
     if has_error {
         rendered_class.push_str(" form-field-error");
     }
-    if disabled.unwrap_or(false) {
+    if disabled {
         rendered_class.push_str(" form-field-disabled");
+    }
+    if readonly {
+        rendered_class.push_str(" form-field-readonly");
     }
     if let Some(extra) = class {
         if !extra.is_empty() {
@@ -314,29 +338,41 @@ pub fn TimePicker(
     let resolved_component_id = component_id.unwrap_or_else(|| {
         if has_error {
             "time-picker-error".to_string()
-        } else if disabled.unwrap_or(false) {
+        } else if disabled {
             "time-picker-disabled".to_string()
+        } else if readonly {
+            "time-picker-readonly".to_string()
         } else {
             "time-picker-default".to_string()
         }
     });
+    let variant = if has_error {
+        "error"
+    } else if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
         label {
             class: rendered_class,
             "data-component-id": resolved_component_id,
             "data-component-type": "time-picker",
-            "data-component-variant": if has_error { "error" } else if disabled.unwrap_or(false) { "disabled" } else { "default" },
+            "data-component-variant": variant,
             span { class: "field-label", "{label}" if required.unwrap_or(false) { span { class: "text-light-error", aria_hidden: "true", " *" } } }
             input {
                 class: "field-input",
                 r#type: "time",
                 id: field_id,
                 value: "{value}",
-                disabled: disabled.unwrap_or(false),
+                disabled,
+                readonly,
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
-                oninput: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.value()) },
+                oninput: move |evt| { if input_event_blocked(disabled, readonly) { return; } onchange.call(evt.value()) },
             }
             if let Some(error) = error.filter(|text| !text.is_empty()) {
                 p { class: "field-error", id: error_id.as_str(), "{error}" }
@@ -357,14 +393,22 @@ pub fn StepperInput(
     step: Option<i64>,
     onchange: EventHandler<i64>,
     disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
     let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "stepper-input-default".to_string());
-    let variant = if disabled { "disabled" } else { "default" };
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
         div { class: "stitch-stepper-input", "data-component-id": resolved_component_id, "data-component-type": "stepper-input", "data-component-variant": variant,
-            NumberInput { label, value, min, max, step, onchange, disabled: Some(disabled) }
+            NumberInput { label, value, min, max, step, onchange, disabled: Some(disabled), readonly: Some(readonly) }
         }
     }
 }
@@ -775,6 +819,7 @@ pub fn FileUpload(
     onchange: EventHandler<String>,
     id: Option<String>,
     disabled: Option<bool>,
+    readonly: Option<bool>,
     required: Option<bool>,
     error: Option<String>,
     description: Option<String>,
@@ -785,6 +830,9 @@ pub fn FileUpload(
     icon: Option<String>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
+    let blocked = disabled || readonly;
     let has_error = error.as_ref().is_some_and(|text| !text.is_empty());
     let rendered_variant = variant.unwrap_or_else(|| "default".to_string());
     let is_dropzone = rendered_variant == "dropzone";
@@ -795,8 +843,11 @@ pub fn FileUpload(
     if has_error {
         rendered_class.push_str(" form-field-error");
     }
-    if disabled.unwrap_or(false) {
+    if disabled {
         rendered_class.push_str(" form-field-disabled");
+    }
+    if readonly {
+        rendered_class.push_str(" form-field-readonly");
     }
     if let Some(extra) = class {
         if !extra.is_empty() {
@@ -818,8 +869,10 @@ pub fn FileUpload(
     let resolved_component_id = component_id.unwrap_or_else(|| {
         if has_error {
             "file-upload-error".to_string()
-        } else if disabled.unwrap_or(false) {
+        } else if disabled {
             "file-upload-disabled".to_string()
+        } else if readonly {
+            "file-upload-readonly".to_string()
         } else if is_dropzone {
             "file-upload-dropzone".to_string()
         } else {
@@ -828,8 +881,10 @@ pub fn FileUpload(
     });
     let component_variant = if has_error {
         "error".to_string()
-    } else if disabled.unwrap_or(false) {
+    } else if disabled {
         "disabled".to_string()
+    } else if readonly {
+        "readonly".to_string()
     } else {
         rendered_variant
     };
@@ -849,11 +904,11 @@ pub fn FileUpload(
                 id: field_id,
                 accept: accept.unwrap_or_default(),
                 multiple: multiple.unwrap_or(false),
-                disabled: disabled.unwrap_or(false),
+                disabled: blocked,
                 required: required.unwrap_or(false),
                 aria_invalid: has_error.to_string(),
                 aria_describedby: describedby,
-                onchange: move |evt| { if toggle_event_blocked(disabled.unwrap_or(false)) { return; } onchange.call(evt.value()) },
+                onchange: move |evt| { if input_event_blocked(disabled, readonly) { return; } onchange.call(evt.value()) },
             }
             if is_dropzone {
                 span { class: "file-upload-dropzone-body",
@@ -880,9 +935,11 @@ pub fn CascadeSelect(
     onchange_primary: EventHandler<String>,
     onchange_secondary: EventHandler<String>,
     disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
     let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let secondary_options = options
         .iter()
         .find(|(name, _)| *name == value_primary)
@@ -892,7 +949,13 @@ pub fn CascadeSelect(
         component_id.unwrap_or_else(|| "cascade-select-default".to_string());
     let primary_id = next_field_id("cascade-select-primary");
     let secondary_id = next_field_id("cascade-select-secondary");
-    let variant = if disabled { "disabled" } else { "default" };
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
         section { class: "stitch-cascade-select", "data-component-id": resolved_component_id, "data-component-type": "cascade-select", "data-component-variant": variant,
             label { class: "field",
@@ -901,9 +964,9 @@ pub fn CascadeSelect(
                     class: "field-input",
                     id: primary_id,
                     value: "{value_primary}",
-                    disabled,
+                    disabled: disabled || readonly,
                     onchange: move |evt| {
-                        if input_event_blocked(disabled, false) {
+                        if input_event_blocked(disabled, readonly) {
                             return;
                         }
                         onchange_primary.call(evt.value());
@@ -918,9 +981,9 @@ pub fn CascadeSelect(
                     class: "field-input",
                     id: secondary_id,
                     value: "{value_secondary}",
-                    disabled,
+                    disabled: disabled || readonly,
                     onchange: move |evt| {
-                        if input_event_blocked(disabled, false) {
+                        if input_event_blocked(disabled, readonly) {
                             return;
                         }
                         onchange_secondary.call(evt.value());
