@@ -306,8 +306,10 @@ pub fn PricingCard(
     cta_label: Option<String>,
     featured: Option<bool>,
     onclick: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let featured = featured.unwrap_or(false);
     let cta_label = cta_label.unwrap_or_else(|| "选择套餐".to_string());
     let period = period.unwrap_or_else(|| "/ month".to_string());
@@ -323,14 +325,34 @@ pub fn PricingCard(
             "pricing-card-default".to_string()
         }
     });
+    let variant = if disabled {
+        "disabled"
+    } else if featured {
+        "featured"
+    } else {
+        "default"
+    };
     rsx! {
-        article { class, "data-component-id": resolved_component_id, "data-component-type": "pricing-card", "data-component-variant": if featured { "featured" } else { "default" },
+        article { class, "data-component-id": resolved_component_id, "data-component-type": "pricing-card", "data-component-variant": variant,
             if featured { span { class: "badge", "推荐" } }
             h3 { class: "m-0 font-headline text-title-lg", "{title}" }
             if let Some(description) = description { p { class: "kpi-note", "{description}" } }
             div { class: "pricing-price", strong { "{price}" } span { class: "kpi-note", "{period}" } }
             ul { class: "pricing-features", {features.iter().map(|feature| rsx! { li { "{feature}" } })} }
-            button { class: if featured { "btn-primary" } else { "btn-outline" }, r#type: "button", onclick: move |evt| { if let Some(onclick) = onclick { onclick.call(evt); } }, "{cta_label}" }
+            button {
+                class: if featured { "btn-primary" } else { "btn-outline" },
+                r#type: "button",
+                disabled,
+                onclick: move |evt| {
+                    if disabled {
+                        return;
+                    }
+                    if let Some(onclick) = onclick {
+                        onclick.call(evt);
+                    }
+                },
+                "{cta_label}"
+            }
         }
     }
 }
@@ -386,19 +408,30 @@ pub fn ImagePreview(
     alt: String,
     open: bool,
     ontoggle: EventHandler<bool>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
-        if open {
+        if disabled {
+            "image-preview-disabled".to_string()
+        } else if open {
             "image-preview-dark".to_string()
         } else {
             "image-preview-default".to_string()
         }
     });
+    let variant = if disabled {
+        "disabled"
+    } else if open {
+        "open"
+    } else {
+        "default"
+    };
     rsx! {
-        div { class: "stitch-image-preview", "data-component-id": resolved_component_id, "data-component-type": "image-preview", "data-component-variant": if open { "open" } else { "default" },
-            button { class: "image-preview-trigger", r#type: "button", aria_label: format!("预览 {alt}"), onclick: move |_| ontoggle.call(true), img { src: src.as_str(), alt: alt.as_str() } }
-            if open { div { class: "image-preview-overlay", role: "dialog", aria_modal: "true", aria_label: alt.as_str(), onclick: move |_| ontoggle.call(false),
+        div { class: "stitch-image-preview", "data-component-id": resolved_component_id, "data-component-type": "image-preview", "data-component-variant": variant,
+            button { class: "image-preview-trigger", r#type: "button", aria_label: format!("预览 {alt}"), disabled, onclick: move |_| { if disabled { return; } ontoggle.call(true); }, img { src: src.as_str(), alt: alt.as_str() } }
+            if open && !disabled { div { class: "image-preview-overlay", role: "dialog", aria_modal: "true", aria_label: alt.as_str(), onclick: move |_| ontoggle.call(false),
                 button { class: "btn-ghost image-preview-close", r#type: "button", aria_label: "关闭预览", onclick: move |_| ontoggle.call(false), "×" }
                 img { class: "image-preview-large", src: src.as_str(), alt: alt.as_str() }
             } }
@@ -413,14 +446,17 @@ pub fn DeviceFrameSwitcher(
     active: String,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let aria_label = aria_label.unwrap_or_else(|| "设备框架".to_string());
     let resolved_component_id =
         component_id.unwrap_or_else(|| "device-frame-switcher-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-device-frame-switcher", role: "group", aria_label, "data-component-id": resolved_component_id, "data-component-type": "device-frame-switcher", "data-component-variant": "default",
-            {frames.iter().map(|frame| { let value = shared_str(frame); let selected = active == *frame; rsx! { button { class: if selected { "active" } else { "" }, r#type: "button", aria_pressed: selected.to_string(), onclick: move |_| onchange.call(value.to_string()), "{frame}" } } })}
+        div { class: "stitch-device-frame-switcher", role: "group", aria_label, aria_disabled: if disabled { Some("true") } else { None }, "data-component-id": resolved_component_id, "data-component-type": "device-frame-switcher", "data-component-variant": variant,
+            {frames.iter().map(|frame| { let value = shared_str(frame); let selected = active == *frame; rsx! { button { class: if selected { "active" } else { "" }, r#type: "button", aria_pressed: selected.to_string(), disabled, onclick: move |_| { if disabled { return; } onchange.call(value.to_string()); }, "{frame}" } } })}
         }
     }
 }
@@ -479,8 +515,11 @@ pub fn PullToRefresh(
     children: Element,
     refreshing: bool,
     onrefresh: EventHandler<MouseEvent>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let blocked = refreshing || disabled;
     let resolved_component_id = component_id.unwrap_or_else(|| {
         if refreshing {
             "pull-to-refresh-loading".to_string()
@@ -488,7 +527,14 @@ pub fn PullToRefresh(
             "pull-to-refresh-default".to_string()
         }
     });
-    rsx! { section { class: "stitch-pull-to-refresh", aria_busy: refreshing.to_string(), "data-component-id": resolved_component_id, "data-component-type": "pull-to-refresh", "data-component-variant": if refreshing { "loading" } else { "default" }, button { class: "pull-refresh-button", r#type: "button", disabled: refreshing, onclick: move |evt| onrefresh.call(evt), if refreshing { "刷新中…" } else { "下拉刷新 / 点击刷新" } } div { class: "pull-refresh-content", {children} } } }
+    let variant = if disabled {
+        "disabled"
+    } else if refreshing {
+        "loading"
+    } else {
+        "default"
+    };
+    rsx! { section { class: "stitch-pull-to-refresh", aria_busy: refreshing.to_string(), "data-component-id": resolved_component_id, "data-component-type": "pull-to-refresh", "data-component-variant": variant, button { class: "pull-refresh-button", r#type: "button", disabled: blocked, onclick: move |evt| { if blocked { return; } onrefresh.call(evt); }, if refreshing { "刷新中…" } else { "下拉刷新 / 点击刷新" } } div { class: "pull-refresh-content", {children} } } }
 }
 
 /// SwipeAction 组件。
@@ -499,18 +545,40 @@ pub fn SwipeAction(
     open: bool,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
-        if open {
+        if disabled {
+            "swipe-action-disabled".to_string()
+        } else if open {
             "swipe-action-dark".to_string()
         } else {
             "swipe-action-default".to_string()
         }
     });
-    rsx! { div { class: if open { "stitch-swipe-action open" } else { "stitch-swipe-action" }, "data-component-id": resolved_component_id, "data-component-type": "swipe-action", "data-component-variant": if open { "open" } else { "default" }, button { class: "swipe-action-content", r#type: "button", onclick: move |_| ontoggle.call(!open), "{content}" } if open { div { class: "swipe-action-actions", {actions.iter().map(|action| { let value = shared_str(action); rsx! { button { r#type: "button", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{action}" } } })} } } } }
+    let variant = if disabled {
+        "disabled"
+    } else if open {
+        "open"
+    } else {
+        "default"
+    };
+    rsx! {
+        div { class: if open && !disabled { "stitch-swipe-action open" } else { "stitch-swipe-action" }, "data-component-id": resolved_component_id, "data-component-type": "swipe-action", "data-component-variant": variant,
+            button { class: "swipe-action-content", r#type: "button", disabled, onclick: move |_| { if disabled { return; } ontoggle.call(!open); }, "{content}" }
+            if open && !disabled {
+                div { class: "swipe-action-actions",
+                    {actions.iter().map(|action| {
+                        let value = shared_str(action);
+                        rsx! { button { r#type: "button", onclick: move |_| { if disabled { return; } onchoose.call(value.to_string()); ontoggle.call(false); }, "{action}" } }
+                    })}
+                }
+            }
+        }
+    }
 }
-
 /// InfiniteScroll 组件。
 #[component]
 pub fn InfiniteScroll(
@@ -519,8 +587,10 @@ pub fn InfiniteScroll(
     has_more: bool,
     onloadmore: EventHandler<MouseEvent>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let aria_label = aria_label.unwrap_or_else(|| "无限滚动".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| {
         if loading {
@@ -529,7 +599,16 @@ pub fn InfiniteScroll(
             "infinite-scroll-default".to_string()
         }
     });
-    rsx! { section { class: "stitch-infinite-scroll", aria_label, "data-component-id": resolved_component_id, "data-component-type": "infinite-scroll", "data-component-variant": if loading { "loading" } else { "default" }, div { class: "infinite-scroll-list", {items.iter().map(|item| rsx! { p { "{item}" } })} } if loading { p { class: "kpi-note", "加载中…" } } else if has_more { button { class: "btn-outline", r#type: "button", onclick: move |evt| onloadmore.call(evt), "加载更多" } } else { p { class: "kpi-note", "已到底部" } } } }
+    let variant = if disabled {
+        "disabled"
+    } else if loading {
+        "loading"
+    } else {
+        "default"
+    };
+    rsx! { section { class: "stitch-infinite-scroll", aria_label, "data-component-id": resolved_component_id, "data-component-type": "infinite-scroll", "data-component-variant": variant,
+    div { class: "infinite-scroll-list", {items.iter().map(|item| rsx! { p { "{item}" } })} }
+    if loading { p { class: "kpi-note", "加载中…" } } else if has_more { button { class: "btn-outline", r#type: "button", disabled, onclick: move |evt| { if disabled || loading { return; } onloadmore.call(evt); }, "加载更多" } } else { p { class: "kpi-note", "已到底部" } } } }
 }
 
 /// VirtualList 组件。
@@ -564,17 +643,23 @@ pub fn VirtualList(
 pub fn Signature(
     label: Option<String>,
     onclear: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let label = label.unwrap_or_else(|| "签名".to_string());
     let mut clear_epoch = use_signal(|| 0_u32);
     let resolved_component_id = component_id.unwrap_or_else(|| "signature-default".to_string());
-    rsx! { section { class: "stitch-signature", aria_label: label.as_str(), "data-component-id": resolved_component_id, "data-component-type": "signature", "data-component-variant": "default",
+    let variant = if disabled { "disabled" } else { "default" };
+    rsx! { section { class: "stitch-signature", aria_label: label.as_str(), "data-component-id": resolved_component_id, "data-component-type": "signature", "data-component-variant": variant,
         span { class: "field-label", "{label}" }
         for _ in 0..1 {
             canvas { key: "{clear_epoch()}", class: "signature-canvas", id: "stitch-signature", width: "320", height: "120" }
         }
-        button { class: "btn-outline", r#type: "button", onclick: move |evt| {
+        button { class: "btn-outline", r#type: "button", disabled, onclick: move |evt| {
+            if disabled {
+                return;
+            }
             clear_epoch.set(clear_epoch() + 1);
             if let Some(onclear) = onclear { onclear.call(evt); }
         }, "清空" }
@@ -609,18 +694,21 @@ pub fn Cropper(
     alt: Option<String>,
     value: CropRect,
     onchange: EventHandler<CropRect>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let alt = alt.unwrap_or_else(|| "待裁剪图片".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "cropper-default".to_string());
-    rsx! { section { class: "stitch-cropper", aria_label: "图片裁剪", "data-component-id": resolved_component_id, "data-component-type": "cropper", "data-component-variant": "default",
+    let variant = if disabled { "disabled" } else { "default" };
+    rsx! { section { class: "stitch-cropper", aria_label: "图片裁剪", "data-component-id": resolved_component_id, "data-component-type": "cropper", "data-component-variant": variant,
         div { class: "cropper-preview", img { src, alt } div { class: "cropper-selection", style: format!("left:{}%;top:{}%;width:{}%;height:{}%;", value.x, value.y, value.width, value.height) } }
         div { class: "cropper-controls",
             {["x", "y", "width", "height"].iter().map(|field| {
                 let field = (*field).to_string();
                 let base = value;
                 let initial = match field.as_str() { "x" => base.x.to_string(), "y" => base.y.to_string(), "width" => base.width.to_string(), _ => base.height.to_string() };
-                rsx! { label { span { "{field}" } input { r#type: "number", min: "0", max: "100", value: initial, oninput: move |evt| { let Ok(v) = evt.value().parse::<f32>() else { return; }; let mut next = base; match field.as_str() { "x" => next.x = v, "y" => next.y = v, "width" => next.width = v, _ => next.height = v } onchange.call(next); } } } }
+                rsx! { label { span { "{field}" } input { r#type: "number", min: "0", max: "100", value: initial, disabled, oninput: move |evt| { if disabled { return; } let Ok(v) = evt.value().parse::<f32>() else { return; }; let mut next = base; match field.as_str() { "x" => next.x = v, "y" => next.y = v, "width" => next.width = v, _ => next.height = v } onchange.call(next); } } } }
             })}
         }
     } }
@@ -634,12 +722,15 @@ pub fn Transfer(
     onmove_left: EventHandler<String>,
     onmove_right: EventHandler<String>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let aria_label = aria_label.unwrap_or_else(|| "穿梭框".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "transfer-default".to_string());
-    rsx! { section { class: "stitch-transfer", aria_label, "data-component-id": resolved_component_id, "data-component-type": "transfer", "data-component-variant": "default",
-        div { class: "transfer-pane", h4 { "可选" } if left.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {left.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到右侧"), onclick: move |_| onmove_right.call(value.to_string()), "→" } } } })} } } }
-        div { class: "transfer-pane", h4 { "已选" } if right.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {right.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到左侧"), onclick: move |_| onmove_left.call(value.to_string()), "←" } } } })} } } }
+    let variant = if disabled { "disabled" } else { "default" };
+    rsx! { section { class: "stitch-transfer", aria_label, "data-component-id": resolved_component_id, "data-component-type": "transfer", "data-component-variant": variant,
+        div { class: "transfer-pane", h4 { "可选" } if left.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {left.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到右侧"), disabled, onclick: move |_| { if disabled { return; } onmove_right.call(value.to_string()); }, "→" } } } })} } } }
+        div { class: "transfer-pane", h4 { "已选" } if right.is_empty() { p { class: "kpi-note", "暂无数据" } } else { ul { {right.iter().map(|item| { let value = shared_str(item); rsx! { li { span { "{item}" } button { r#type: "button", aria_label: format!("移动 {item} 到左侧"), disabled, onclick: move |_| { if disabled { return; } onmove_left.call(value.to_string()); }, "←" } } } })} } } }
     } }
 }
