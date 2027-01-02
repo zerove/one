@@ -303,12 +303,15 @@ pub fn StepperInput(
     max: Option<i64>,
     step: Option<i64>,
     onchange: EventHandler<i64>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "stepper-input-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-stepper-input", "data-component-id": resolved_component_id, "data-component-type": "stepper-input", "data-component-variant": "default",
-            NumberInput { label, value, min, max, step, onchange }
+        div { class: "stitch-stepper-input", "data-component-id": resolved_component_id, "data-component-type": "stepper-input", "data-component-variant": variant,
+            NumberInput { label, value, min, max, step, onchange, disabled: Some(disabled) }
         }
     }
 }
@@ -434,21 +437,103 @@ pub fn CronPicker(
 pub fn EnvEditor(
     items: Vec<(String, String)>,
     onchange: EventHandler<Vec<(String, String)>>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     // 每行三个 handler 都需要整表快照：共享一份 `Rc<[(String,String)]>`，
     // 点击时才 `to_vec()` 物化（每行由 3 份深拷贝降为 1 份引用计数）。
     let shared_items: std::rc::Rc<[(String, String)]> = items.into_boxed_slice().into();
-    let rows = rsx! { {shared_items.iter().enumerate().map(|(index, (key, value))| { let row_num = index + 1; let row_label = format!("环境变量 {row_num}"); let items_for_key = shared_items.clone(); let items_for_value = shared_items.clone(); let items_for_remove = shared_items.clone(); rsx! { div { class: "env-editor-row", key: "{index}", role: "group", aria_label: row_label,
-        input { class: "field-input mono", value: key, placeholder: "KEY", aria_label: "环境变量名", oninput: move |evt| { let mut next = items_for_key.to_vec(); next[index].0 = evt.value(); onchange.call(next); } }
-        input { class: "field-input mono", value: value, placeholder: "value", aria_label: "环境变量值", oninput: move |evt| { let mut next = items_for_value.to_vec(); next[index].1 = evt.value(); onchange.call(next); } }
-        button { r#type: "button", aria_label: "删除环境变量", onclick: move |_| { let mut next = items_for_remove.to_vec(); if index < next.len() { next.remove(index); } onchange.call(next); }, "×" }
-    } } })} };
+    let rows = rsx! {
+        {shared_items.iter().enumerate().map(|(index, (key, value))| {
+            let row_num = index + 1;
+            let row_label = format!("环境变量 {row_num}");
+            let items_for_key = shared_items.clone();
+            let items_for_value = shared_items.clone();
+            let items_for_remove = shared_items.clone();
+            rsx! {
+                div { class: "env-editor-row", key: "{index}", role: "group", aria_label: row_label,
+                    input {
+                        class: "field-input mono",
+                        value: key,
+                        placeholder: "KEY",
+                        aria_label: "环境变量名",
+                        disabled,
+                        readonly,
+                        oninput: move |evt| {
+                            if input_event_blocked(disabled, readonly) {
+                                return;
+                            }
+                            let mut next = items_for_key.to_vec();
+                            next[index].0 = evt.value();
+                            onchange.call(next);
+                        }
+                    }
+                    input {
+                        class: "field-input mono",
+                        value: value,
+                        placeholder: "value",
+                        aria_label: "环境变量值",
+                        disabled,
+                        readonly,
+                        oninput: move |evt| {
+                            if input_event_blocked(disabled, readonly) {
+                                return;
+                            }
+                            let mut next = items_for_value.to_vec();
+                            next[index].1 = evt.value();
+                            onchange.call(next);
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        aria_label: "删除环境变量",
+                        disabled,
+                        onclick: move |_| {
+                            if input_event_blocked(disabled, readonly) {
+                                return;
+                            }
+                            let mut next = items_for_remove.to_vec();
+                            if index < next.len() {
+                                next.remove(index);
+                            }
+                            onchange.call(next);
+                        },
+                        "×"
+                    }
+                }
+            }
+        })}
+    };
     let resolved_component_id = component_id.unwrap_or_else(|| "env-editor-default".to_string());
-    rsx! { section { class: "stitch-env-editor", aria_label: "环境变量", "data-component-id": resolved_component_id, "data-component-type": "env-editor", "data-component-variant": "default",
-        {rows}
-        button { class: "btn-outline", r#type: "button", onclick: move |_| { let mut next = shared_items.to_vec(); next.push((String::new(), String::new())); onchange.call(next); }, "添加变量" }
-    } }
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
+    rsx! {
+        section { class: "stitch-env-editor", aria_label: "环境变量", "data-component-id": resolved_component_id, "data-component-type": "env-editor", "data-component-variant": variant,
+            {rows}
+            button {
+                class: "btn-outline",
+                r#type: "button",
+                disabled,
+                onclick: move |_| {
+                    if input_event_blocked(disabled, readonly) {
+                        return;
+                    }
+                    let mut next = shared_items.to_vec();
+                    next.push((String::new(), String::new()));
+                    onchange.call(next);
+                },
+                "添加变量"
+            }
+        }
+    }
 }
 
 /// ColorPicker 组件。
@@ -859,8 +944,12 @@ pub fn Mention(
     oninput: EventHandler<String>,
     onchoose: EventHandler<String>,
     ontoggle: EventHandler<bool>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let query = value
         .rfind('@')
         .map(|index| value[index + 1..].to_lowercase())
@@ -872,5 +961,58 @@ pub fn Mention(
         .cloned()
         .collect::<Vec<_>>();
     let resolved_component_id = component_id.unwrap_or_else(|| "mention-default".to_string());
-    rsx! { div { class: "stitch-mention", "data-component-id": resolved_component_id, "data-component-type": "mention", "data-component-variant": "default", input { class: "field-input", value: "{value}", placeholder: "输入 @ 提及…", oninput: move |evt| { let value = evt.value(); let mentioned = value.contains('@'); oninput.call(value); ontoggle.call(mentioned); } } if open { ul { class: "stitch-dropdown-menu", role: "listbox", if visible.is_empty() { li { class: "kpi-note", "无匹配" } } else { {visible.iter().map(|item| { let name = shared_str(item); rsx! { li { button { r#type: "button", role: "option", onclick: move |_| { onchoose.call(name.to_string()); ontoggle.call(false); }, "@{item}" } } } })} } } } } }
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
+    rsx! {
+        div { class: "stitch-mention", "data-component-id": resolved_component_id, "data-component-type": "mention", "data-component-variant": variant,
+            input {
+                class: "field-input",
+                value: "{value}",
+                placeholder: "输入 @ 提及…",
+                disabled,
+                readonly,
+                oninput: move |evt| {
+                    if input_event_blocked(disabled, readonly) {
+                        return;
+                    }
+                    let value = evt.value();
+                    let mentioned = value.contains('@');
+                    oninput.call(value);
+                    ontoggle.call(mentioned);
+                }
+            }
+            if open && !disabled && !readonly {
+                ul { class: "stitch-dropdown-menu", role: "listbox",
+                    if visible.is_empty() {
+                        li { class: "kpi-note", "无匹配" }
+                    } else {
+                        {visible.iter().map(|item| {
+                            let name = shared_str(item);
+                            rsx! {
+                                li {
+                                    button {
+                                        r#type: "button",
+                                        role: "option",
+                                        onclick: move |_| {
+                                            if input_event_blocked(disabled, readonly) {
+                                                return;
+                                            }
+                                            onchoose.call(name.to_string());
+                                            ontoggle.call(false);
+                                        },
+                                        "@{item}"
+                                    }
+                                }
+                            }
+                        })}
+                    }
+                }
+            }
+        }
+    }
 }

@@ -824,8 +824,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "stepper-input",
         title: "StepperInput",
         category: "forms",
-        summary: "步进输入：受控 value + min/max/step + onchange，可选 component_id。",
-        props: &["label", "value: i64", "min", "max", "step", "onchange", "component_id"],
+        summary: "步进输入：受控 value + min/max/step + onchange，支持 disabled。",
+        props: &["label", "value: i64", "min", "max", "step", "onchange", "disabled", "component_id"],
         snippet: "label: \"数量\".to_string(), value, onchange",
     },
     PrimitiveDoc {
@@ -848,8 +848,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "env-editor",
         title: "EnvEditor",
         category: "forms",
-        summary: "环境变量编辑器：受控 items(key,value) + onchange，可选 component_id。",
-        props: &["items: Vec<(String, String)>", "onchange", "component_id"],
+        summary: "环境变量编辑器：受控 items(key,value) + onchange，支持 disabled/readonly。",
+        props: &["items: Vec<(String, String)>", "onchange", "disabled", "readonly", "component_id"],
         snippet: "items, onchange",
     },
     PrimitiveDoc {
@@ -896,8 +896,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "mention",
         title: "Mention",
         category: "forms",
-        summary: "提及输入：受控 value/open + suggestions + oninput/onchoose/ontoggle。",
-        props: &["value", "suggestions: Vec<String>", "open: bool", "oninput", "onchoose", "ontoggle", "component_id"],
+        summary: "提及输入：受控 value/open + suggestions + oninput/onchoose/ontoggle，支持 disabled/readonly。",
+        props: &["value", "suggestions: Vec<String>", "open: bool", "oninput", "onchoose", "ontoggle", "disabled", "readonly", "component_id"],
         snippet: "value, suggestions, open, oninput, onchoose, ontoggle",
     },
     PrimitiveDoc {

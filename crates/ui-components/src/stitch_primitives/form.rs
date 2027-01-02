@@ -739,22 +739,25 @@ pub fn NumberInput(
     max: Option<i64>,
     step: Option<i64>,
     onchange: EventHandler<i64>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let step = step.unwrap_or(1).max(1);
-    let can_decrement = min.is_none_or(|min| value > min);
-    let can_increment = max.is_none_or(|max| value < max);
+    let can_decrement = !disabled && min.is_none_or(|min| value > min);
+    let can_increment = !disabled && max.is_none_or(|max| value < max);
     let decremented = apply_bounds(value.saturating_sub(step), min, max);
     let incremented = apply_bounds(value.saturating_add(step), min, max);
     let resolved_component_id = component_id.unwrap_or_else(|| "number-input-default".to_string());
     let field_id = next_field_id("number-input");
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
         div {
             class: "stitch-number-input inline-flex items-center border border-light-outline-variant bg-light-surface-container-lowest rounded-md overflow-hidden",
             "data-component-id": resolved_component_id,
             "data-component-type": "number-input",
-            "data-component-variant": "default",
-            button { class: "px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface border-r border-light-outline-variant disabled:opacity-50", r#type: "button", aria_label: "减少数值", disabled: !can_decrement, onclick: move |_| onchange.call(decremented),
+            "data-component-variant": variant,
+            button { class: "px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface border-r border-light-outline-variant disabled:opacity-50", r#type: "button", aria_label: "减少数值", disabled: !can_decrement, onclick: move |_| { if disabled { return; } onchange.call(decremented); },
                 {Icon("remove", "material-symbols-outlined text-title-md")}
             }
             input {
@@ -765,10 +768,18 @@ pub fn NumberInput(
                 min,
                 max,
                 step,
+                disabled,
                 class: "w-14 text-center bg-transparent border-0 py-1 font-code text-code-md text-light-on-surface tabular-nums",
-                oninput: move |evt| { if let Ok(next) = evt.value().parse::<i64>() { onchange.call(apply_bounds(next, min, max)); } },
+                oninput: move |evt| {
+                    if disabled {
+                        return;
+                    }
+                    if let Ok(next) = evt.value().parse::<i64>() {
+                        onchange.call(apply_bounds(next, min, max));
+                    }
+                },
             }
-            button { class: "px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface border-l border-light-outline-variant disabled:opacity-50", r#type: "button", aria_label: "增加数值", disabled: !can_increment, onclick: move |_| onchange.call(incremented),
+            button { class: "px-gutter-sm py-gutter-xs bg-light-surface-container-low text-light-on-surface border-l border-light-outline-variant disabled:opacity-50", r#type: "button", aria_label: "增加数值", disabled: !can_increment, onclick: move |_| { if disabled { return; } onchange.call(incremented); },
                 {Icon("add", "material-symbols-outlined text-title-md")}
             }
         }
