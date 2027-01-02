@@ -11,6 +11,21 @@
 - 待收口：`ac30243`（data/feedback 文档入档）已推送，ADG 已绿、CI 排队中；本地还有 `4b46d9d`（toggle/slider 守卫测试）待 CI 绿后推送验绿。
 - 仍待继续：更细粒度行为级 E2E/a11y 审计、动态变体契约补齐、性能 100x 同参数 A/B 证据（需安静机）。
 
+### 进度补充（2027-01-02，本轮继续）
+
+- 本轮按小批次补齐交互守卫/一致性（每批本地 `bash scripts/test.sh` 通过后提交推送，确认 CI+ADG）：
+  - `c445ea1`：`SegmentedControl`/`PromptInput`/`OtpInput` disabled/readonly 守卫（CI+ADG 绿）
+  - `91c15ed` + `0090a67`：`Banner`/`NotificationCenter`/`EmptyPermission`/`PermissionMatrix` disabled 守卫（CI+ADG 绿；`0090a67` 修复 ADG clone-overuse）
+  - `17593db`：`Dropdown`/`DropdownMenu`/`Popover`/`ActionSheet`/`ContextMenu` disabled 守卫（CI+ADG 绿）
+  - `f044a7c`：`Modal`/`Drawer`/`Alert`/`Toast`/`ConfirmDialog` disabled/防重入守卫（CI+ADG 绿）
+  - `543f179` + `76e9c6b`：`Table`/`Sidebar`/`Navbar`/`BottomNav`/`PageHeader`/`CodeBlock`/`ServerAction` 守卫与 `CodeBlock` `data-component-*` 契约同步（CI+ADG 绿；`76e9c6b` 同步 E2E/契约矩阵）
+  - `db33843`：`PricingCard`/`ImagePreview`/`DeviceFrameSwitcher`/`SwipeAction`/`InfiniteScroll`/`Transfer`/`Signature`/`Cropper`/`PullToRefresh` disabled/loading 守卫（CI+ADG 绿）
+  - `535aee1`：`DatePicker`/`TimePicker`/`NumberInput`/`StepperInput`/`FileUpload`/`CascadeSelect` readonly/disabled 一致性（CI+ADG 绿）
+  - `c74e7e2`：`CommandPalette`/`Tour` disabled 防重入 + `ContextMenu` Enter 选择（CI+ADG 绿；macOS runner 容量失败后 rerun 通过）
+  - `2564303`：`ServerAction` 显式 `disabled`（ADG 绿；CI 仅 macOS runner 容量失败后已 `gh run rerun --failed`，以重跑最终结果为准）
+- 审计结论：带 EventHandler/on* 的交互组件已补齐 disabled/pending/readonly（按语义）守卫；`ServerAction` 以 `pending/disabled` 合并阻断。未扩大 `.adg-baseline/ui-components.json`。
+- 仍待继续：行为级 E2E（disabled 不触发）按域补少量用例；a11y 焦点回收/键盘走查；性能 100x 同参数 before/after A/B 证据（未达成不宣称）。
+
 ## 1. 结论与定位
 
 以 `~/dev/one` 作为实现项目，建设一套**基于 Tailwind CSS 的三端共享组件库**：
