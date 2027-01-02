@@ -887,19 +887,36 @@ pub fn SegmentedControl(
     active: String,
     onchange: EventHandler<String>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let aria_label = aria_label.unwrap_or_else(|| "选项".to_string());
     let resolved_component_id =
         component_id.unwrap_or_else(|| "segmented-control-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-segmented-control", role: "radiogroup", aria_label, aria_orientation: "horizontal", "data-component-id": resolved_component_id, "data-component-type": "segmented-control", "data-component-variant": "default",
+        div { class: "stitch-segmented-control", role: "radiogroup", aria_label, aria_orientation: "horizontal", aria_disabled: if disabled { Some("true") } else { None }, "data-component-id": resolved_component_id, "data-component-type": "segmented-control", "data-component-variant": variant,
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 let selected = active == *item;
                 let class = if selected { "selected" } else { "" };
                 rsx! {
-                    button { class, r#type: "button", role: "radio", aria_checked: selected.to_string(), tabindex: if selected { "0" } else { "-1" }, onclick: move |_| onchange.call(value.to_string()), "{item}" }
+                    button {
+                        class,
+                        r#type: "button",
+                        role: "radio",
+                        aria_checked: selected.to_string(),
+                        tabindex: if disabled { "-1" } else if selected { "0" } else { "-1" },
+                        disabled,
+                        onclick: move |_| {
+                            if disabled {
+                                return;
+                            }
+                            onchange.call(value.to_string());
+                        },
+                        "{item}"
+                    }
                 }
             })}
         }

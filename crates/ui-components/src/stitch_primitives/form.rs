@@ -918,11 +918,13 @@ pub fn OtpInput(
     value: String,
     length: Option<usize>,
     disabled: Option<bool>,
+    readonly: Option<bool>,
     onchange: EventHandler<String>,
     component_id: Option<String>,
 ) -> Element {
     let length = length.unwrap_or(6).clamp(1, 12);
     let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let slots = (0..length)
         .map(|index| {
             value
@@ -934,8 +936,15 @@ pub fn OtpInput(
         })
         .collect::<Vec<_>>();
     let resolved_component_id = component_id.unwrap_or_else(|| "otp-input-default".to_string());
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
-        div { class: "stitch-otp-input", role: "group", aria_label: "验证码输入", "data-component-id": resolved_component_id, "data-component-type": "otp-input", "data-component-variant": "default",
+        div { class: "stitch-otp-input", role: "group", aria_label: "验证码输入", "data-component-id": resolved_component_id, "data-component-type": "otp-input", "data-component-variant": variant,
             {slots.iter().enumerate().map(|(index, slot_value)| {
                 let current = shared_str(&value);
                 let slot_value = shared_str(slot_value);
@@ -946,12 +955,19 @@ pub fn OtpInput(
                         r#type: "text",
                         value: "{slot_value}",
                         disabled,
+                        readonly,
                         aria_label: format!("验证码第 {} 位", index + 1),
                         inputmode: "numeric",
                         pattern: "[0-9]*",
                         maxlength: "1",
                         autocomplete: "one-time-code",
-                        oninput: move |evt| { let next = replace_otp_character(&current, index, &evt.value()); onchange.call(next); },
+                        oninput: move |evt| {
+                            if input_event_blocked(disabled, readonly) {
+                                return;
+                            }
+                            let next = replace_otp_character(&current, index, &evt.value());
+                            onchange.call(next);
+                        },
                     }
                 }
             })}

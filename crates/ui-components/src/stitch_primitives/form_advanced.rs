@@ -740,17 +740,27 @@ pub fn PromptInput(
     pending: bool,
     oninput: EventHandler<String>,
     onsubmit: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let placeholder = placeholder.unwrap_or_else(|| "输入指令…".to_string());
-    let can_submit = !value.trim().is_empty() && !pending;
+    let blocked = pending || disabled;
+    let can_submit = !value.trim().is_empty() && !blocked;
     let submit_value = shared_str(&value);
     let resolved_component_id = component_id.unwrap_or_else(|| "prompt-input-default".to_string());
     let field_id = next_field_id("prompt-input");
+    let variant = if disabled {
+        "disabled"
+    } else if pending {
+        "pending"
+    } else {
+        "default"
+    };
     rsx! {
-        form { class: "stitch-prompt-input", aria_label: "提示输入", "data-component-id": resolved_component_id, "data-component-type": "prompt-input", "data-component-variant": "default",
+        form { class: "stitch-prompt-input", aria_label: "提示输入", "data-component-id": resolved_component_id, "data-component-type": "prompt-input", "data-component-variant": variant,
             onsubmit: move |evt| { evt.prevent_default(); if can_submit { onsubmit.call(submit_value.to_string()); } },
-            textarea { class: "field-input", id: field_id, value: "{value}", placeholder, disabled: pending, aria_label: "提示", oninput: move |evt| { if toggle_event_blocked(pending) { return; } oninput.call(evt.value()) } }
+            textarea { class: "field-input", id: field_id, value: "{value}", placeholder, disabled: blocked, aria_label: "提示", oninput: move |evt| { if toggle_event_blocked(blocked) { return; } oninput.call(evt.value()) } }
             button { class: "btn-primary", r#type: "submit", disabled: !can_submit, aria_busy: pending.to_string(), if pending { "运行中…" } else { "发送" } }
         }
     }

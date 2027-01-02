@@ -768,8 +768,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "otp-input",
         title: "OtpInput",
         category: "forms",
-        summary: "验证码输入：受控 value + length + onchange；disabled 时阻止编辑，可选 component_id。",
-        props: &["value", "length", "disabled", "onchange", "component_id"],
+        summary: "验证码输入：受控 value + length + onchange，支持 disabled/readonly。",
+        props: &["value", "length", "disabled", "readonly", "onchange", "component_id"],
         snippet: "value, length: Some(6), onchange",
     },
     PrimitiveDoc {
@@ -872,8 +872,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "prompt-input",
         title: "PromptInput",
         category: "forms",
-        summary: "提示词输入：受控 value + oninput/onsubmit，pending 时禁用提交。",
-        props: &["value", "placeholder", "pending: bool", "oninput", "onsubmit", "component_id"],
+        summary: "提示词输入：受控 value + oninput/onsubmit，支持 pending/disabled。",
+        props: &["value", "placeholder", "pending: bool", "oninput", "onsubmit", "disabled", "component_id"],
         snippet: "value, pending: false, oninput, onsubmit",
     },
     PrimitiveDoc {
@@ -1184,8 +1184,8 @@ const PRIMITIVE_DOCS: &[PrimitiveDoc] = &[
         id: "segmented-control",
         title: "SegmentedControl",
         category: "data",
-        summary: "分段控制：受控 items/active + onchange，可选 aria_label/component_id。",
-        props: &["items: Vec<String>", "active", "onchange", "aria_label", "component_id"],
+        summary: "分段控制：受控 items/active + onchange，支持 disabled。",
+        props: &["items: Vec<String>", "active", "onchange", "aria_label", "disabled", "component_id"],
         snippet: "items: vec![\"日\".to_string(), \"周\".to_string()], active, onchange",
     },
     PrimitiveDoc {
