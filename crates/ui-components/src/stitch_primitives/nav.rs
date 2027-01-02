@@ -124,14 +124,27 @@ pub fn PageHeader(
     badge: Option<String>,
     actions: Option<Element>,
     onback: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "page-header-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        header { class: "stitch-page-header w-full p-5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap items-center justify-between gap-4", "data-component-id": resolved_component_id, "data-component-type": "page-header", "data-component-variant": "default",
+        header { class: "stitch-page-header w-full p-5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap items-center justify-between gap-4", "data-component-id": resolved_component_id, "data-component-type": "page-header", "data-component-variant": variant,
             div { class: "flex items-start gap-3 min-w-0",
                 if let Some(onback) = onback {
-                    button { class: "mt-0.5 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-light-outline-variant text-light-on-surface", r#type: "button", aria_label: "返回上一页", onclick: move |evt| onback.call(evt),
+                    button {
+                        class: "mt-0.5 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-light-outline-variant text-light-on-surface",
+                        r#type: "button",
+                        aria_label: "返回上一页",
+                        disabled,
+                        onclick: move |evt| {
+                            if disabled {
+                                return;
+                            }
+                            onback.call(evt);
+                        },
                         {Icon("arrow_back", "material-symbols-outlined text-lg")}
                     }
                 }
@@ -155,18 +168,21 @@ pub fn Sidebar(
     active: String,
     title: Option<String>,
     onchange: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let title = title.unwrap_or_else(|| "导航".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "sidebar-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        aside { class: "stitch-sidebar", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "sidebar", "data-component-variant": "default",
+        aside { class: "stitch-sidebar", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "sidebar", "data-component-variant": variant,
             h3 { class: "m-0 font-headline text-title-md", "{title}" }
             ul { class: "sidebar-menu",
                 {items.iter().map(|item| {
                     let value = shared_str(item);
                     let selected = active == *item;
-                    rsx! { li { button { class: if selected { "menu-item active" } else { "menu-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{item}" } } }
+                    rsx! { li { button { class: if selected { "menu-item active" } else { "menu-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, disabled, onclick: move |_| { if disabled { return; } onchange.call(value.to_string()); }, "{item}" } } }
                 })}
             }
         }
@@ -192,17 +208,20 @@ pub fn Navbar(
     active: String,
     onchange: EventHandler<String>,
     actions: Option<Element>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "navbar-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        nav { class: "stitch-navbar", aria_label: "主导航", "data-component-id": resolved_component_id, "data-component-type": "navbar", "data-component-variant": "default",
+        nav { class: "stitch-navbar", aria_label: "主导航", "data-component-id": resolved_component_id, "data-component-type": "navbar", "data-component-variant": variant,
             BrandMark { brand, children: rsx! {} }
             div { class: "navbar-items",
                 {items.iter().map(|item| {
                     let value = shared_str(item);
                     let selected = active == *item;
-                    rsx! { button { class: if selected { "navbar-link active" } else { "navbar-link" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{item}" } }
+                    rsx! { button { class: if selected { "navbar-link active" } else { "navbar-link" }, r#type: "button", aria_current: if selected { "page" } else { "" }, disabled, onclick: move |_| { if disabled { return; } onchange.call(value.to_string()); }, "{item}" } }
                 })}
             }
             if let Some(actions) = actions { div { class: "navbar-actions", {actions} } }
@@ -216,15 +235,18 @@ pub fn BottomNav(
     items: Vec<String>,
     active: String,
     onchange: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "bottom-nav-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        nav { class: "stitch-bottom-nav", aria_label: "底部导航", "data-component-id": resolved_component_id, "data-component-type": "bottom-nav", "data-component-variant": "default",
+        nav { class: "stitch-bottom-nav", aria_label: "底部导航", "data-component-id": resolved_component_id, "data-component-type": "bottom-nav", "data-component-variant": variant,
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 let selected = active == *item;
-                rsx! { button { class: if selected { "bottom-nav-item active" } else { "bottom-nav-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, onclick: move |_| onchange.call(value.to_string()), "{item}" } }
+                rsx! { button { class: if selected { "bottom-nav-item active" } else { "bottom-nav-item" }, r#type: "button", aria_current: if selected { "page" } else { "" }, disabled, onclick: move |_| { if disabled { return; } onchange.call(value.to_string()); }, "{item}" } }
             })}
         }
     }
@@ -702,7 +724,21 @@ pub fn ServerAction(
     let resolved_component_id = component_id.unwrap_or_else(|| "server-action".to_string());
     rsx! {
         div { class: "stitch-server-action", "data-component-id": resolved_component_id, "data-component-type": "server-action", "data-component-variant": if pending { "pending" } else { "default" },
-            button { class: "btn-primary", r#type: "button", disabled, aria_busy: pending.to_string(), onclick: move |evt| { if let Some(onclick) = onclick { onclick.call(evt); } }, if pending { "体检中…" } else { "{label}" } }
+            button {
+                class: "btn-primary",
+                r#type: "button",
+                disabled,
+                aria_busy: pending.to_string(),
+                onclick: move |evt| {
+                    if disabled {
+                        return;
+                    }
+                    if let Some(onclick) = onclick {
+                        onclick.call(evt);
+                    }
+                },
+                if pending { "体检中…" } else { "{label}" }
+            }
             if let Some(success) = success { span { class: "badge", role: "status", "{success}" } }
         }
     }
@@ -715,14 +751,31 @@ pub fn CodeBlock(
     language: String,
     filename: String,
     oncopy: EventHandler<String>,
+    disabled: Option<bool>,
+    component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let code_to_copy = shared_str(&code);
+    let resolved_component_id = component_id.unwrap_or_else(|| "code-block-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        section { class: "stitch-code-block code-block-shell",
+        section { class: "stitch-code-block code-block-shell", "data-component-id": resolved_component_id, "data-component-type": "code-block", "data-component-variant": variant,
             header { class: "stitch-code-head",
                 span { class: "mono", "{filename}" }
                 span { class: "badge", "{language}" }
-                button { class: "btn-ghost", r#type: "button", aria_label: "复制代码", onclick: move |_| oncopy.call(code_to_copy.to_string()), "复制" }
+                button {
+                    class: "btn-ghost",
+                    r#type: "button",
+                    aria_label: "复制代码",
+                    disabled,
+                    onclick: move |_| {
+                        if disabled {
+                            return;
+                        }
+                        oncopy.call(code_to_copy.to_string());
+                    },
+                    "复制"
+                }
             }
             pre { class: "code-block", code { "{code}" } }
         }

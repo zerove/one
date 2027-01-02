@@ -21,6 +21,7 @@ pub fn Table(
     sorted_column: Option<String>,
     sort_direction: Option<String>,
     onsort: Option<EventHandler<String>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
     let mut rendered_class = "stitch-table".to_string();
@@ -52,6 +53,7 @@ pub fn Table(
     let column_count = headers.len().max(1) + leading_columns;
     let is_empty = rows.is_empty();
     let empty_message = empty_message.unwrap_or_else(|| "暂无数据".to_string());
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
         if rendered_variant == "sortable-selectable" {
             "table-sortable-selectable".to_string()
@@ -59,13 +61,18 @@ pub fn Table(
             "table-standard".to_string()
         }
     });
+    let variant_attr = if disabled {
+        format!("{rendered_variant}-disabled")
+    } else {
+        rendered_variant
+    };
     rsx! {
         table {
             class: rendered_class,
             id,
             "data-component-id": resolved_component_id,
             "data-component-type": "table",
-            "data-component-variant": rendered_variant.as_str(),
+            "data-component-variant": variant_attr,
             "data-component-density": rendered_density,
             if let Some(caption) = caption.filter(|text| !text.is_empty()) { caption { "{caption}" } }
             thead {
@@ -77,8 +84,13 @@ pub fn Table(
                                 aria_label: "全选",
                                 checked: all_selected,
                                 aria_checked: if all_selected { "true" } else if any_selected { "mixed" } else { "false" },
-                                disabled: is_empty,
-                                onchange: move |evt| { if let Some(ontoggle_all) = ontoggle_all { ontoggle_all.call(evt.checked()); } },
+                                disabled: is_empty || disabled,
+                                onchange: move |evt| {
+                                    if disabled || is_empty {
+                                        return;
+                                    }
+                                    if let Some(ontoggle_all) = ontoggle_all { ontoggle_all.call(evt.checked()); }
+                                },
                             }
                         }
                     }
@@ -94,7 +106,13 @@ pub fn Table(
                                     button {
                                         r#type: "button",
                                         class: sorted_class,
-                                        onclick: move |_| { if let Some(onsort) = onsort { onsort.call(event_header.to_string()); } },
+                                        disabled,
+                                        onclick: move |_| {
+                                            if disabled {
+                                                return;
+                                            }
+                                            if let Some(onsort) = onsort { onsort.call(event_header.to_string()); }
+                                        },
                                         span { "{h}" }
                                         {Icon(icon, "material-symbols-outlined")}
                                     }
@@ -119,7 +137,13 @@ pub fn Table(
                                             r#type: "checkbox",
                                             aria_label: format!("选择第 {} 行", row_index + 1),
                                             checked,
-                                            onchange: move |_| { if let Some(ontoggle_row) = ontoggle_row { ontoggle_row.call(row_index); } },
+                                            disabled,
+                                            onchange: move |_| {
+                                                if disabled {
+                                                    return;
+                                                }
+                                                if let Some(ontoggle_row) = ontoggle_row { ontoggle_row.call(row_index); }
+                                            },
                                         }
                                     }
                                 }
