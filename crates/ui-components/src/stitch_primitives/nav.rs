@@ -314,13 +314,38 @@ pub fn FilterBar(
     query: String,
     onchange: EventHandler<String>,
     oninput: EventHandler<String>,
+    disabled: Option<bool>,
+    readonly: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
+    let readonly = readonly.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "filter-bar-default".to_string());
+    let variant = if disabled {
+        "disabled"
+    } else if readonly {
+        "readonly"
+    } else {
+        "default"
+    };
     rsx! {
-        section { class: "stitch-filter-bar", "data-component-id": resolved_component_id, "data-component-type": "filter-bar", "data-component-variant": "default",
-            input { class: "field-input", r#type: "search", value: "{query}", placeholder: "搜索…", aria_label: "搜索", oninput: move |evt| oninput.call(evt.value()) }
-            QuickFilterPills { items: filters, active, onchange }
+        section { class: "stitch-filter-bar", "data-component-id": resolved_component_id, "data-component-type": "filter-bar", "data-component-variant": variant,
+            input {
+                class: "field-input",
+                r#type: "search",
+                value: "{query}",
+                placeholder: "搜索…",
+                aria_label: "搜索",
+                disabled,
+                readonly,
+                oninput: move |evt| {
+                    if disabled || readonly {
+                        return;
+                    }
+                    oninput.call(evt.value());
+                }
+            }
+            QuickFilterPills { items: filters, active, onchange, disabled: Some(disabled) }
         }
     }
 }
@@ -331,16 +356,33 @@ pub fn QuickFilterPills(
     items: Vec<String>,
     active: String,
     onchange: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id =
         component_id.unwrap_or_else(|| "quick-filter-pills-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-quick-filter-pills", role: "group", aria_label: "快速筛选", "data-component-id": resolved_component_id, "data-component-type": "quick-filter-pills", "data-component-variant": "default",
+        div { class: "stitch-quick-filter-pills", role: "group", aria_label: "快速筛选", "data-component-id": resolved_component_id, "data-component-type": "quick-filter-pills", "data-component-variant": variant,
             {items.iter().map(|item| {
                 let value = shared_str(item);
                 let selected = active == *item;
-                rsx! { button { class: if selected { "quick-filter-pill active" } else { "quick-filter-pill" }, r#type: "button", aria_pressed: selected.to_string(), onclick: move |_| onchange.call(value.to_string()), "{item}" } }
+                rsx! {
+                    button {
+                        class: if selected { "quick-filter-pill active" } else { "quick-filter-pill" },
+                        r#type: "button",
+                        aria_pressed: selected.to_string(),
+                        disabled,
+                        onclick: move |_| {
+                            if disabled {
+                                return;
+                            }
+                            onchange.call(value.to_string());
+                        },
+                        "{item}"
+                    }
+                }
             })}
         }
     }
@@ -497,24 +539,35 @@ pub fn SplitButton(
     onclick: EventHandler<MouseEvent>,
     ontoggle: EventHandler<bool>,
     onchoose: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| {
-        if open {
+        if disabled {
+            "split-button-disabled".to_string()
+        } else if open {
             "split-button-dark".to_string()
         } else {
             "split-button-primary".to_string()
         }
     });
+    let variant = if disabled {
+        "disabled"
+    } else if open {
+        "open"
+    } else {
+        "default"
+    };
     rsx! {
-        div { class: "stitch-split-button", "data-component-id": resolved_component_id, "data-component-type": "split-button", "data-component-variant": if open { "open" } else { "default" },
-            button { class: "split-button-main", r#type: "button", onclick: move |evt| onclick.call(evt), "{label}" }
-            button { class: "split-button-toggle", r#type: "button", aria_label: "更多操作", aria_expanded: open.to_string(), aria_haspopup: "menu", onclick: move |_| ontoggle.call(!open), "▾" }
-            if open {
+        div { class: "stitch-split-button", "data-component-id": resolved_component_id, "data-component-type": "split-button", "data-component-variant": variant,
+            button { class: "split-button-main", r#type: "button", disabled, onclick: move |evt| { if disabled { return; } onclick.call(evt); }, "{label}" }
+            button { class: "split-button-toggle", r#type: "button", aria_label: "更多操作", aria_expanded: open.to_string(), aria_haspopup: "menu", disabled, onclick: move |_| { if disabled { return; } ontoggle.call(!open); }, "▾" }
+            if open && !disabled {
                 ul { class: "stitch-dropdown-menu", role: "menu",
                     {menu_items.iter().map(|item| {
                         let value = shared_str(item);
-                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
+                        rsx! { li { button { r#type: "button", role: "menuitem", onclick: move |_| { if disabled { return; } onchoose.call(value.to_string()); ontoggle.call(false); }, "{item}" } } }
                     })}
                 }
             }
