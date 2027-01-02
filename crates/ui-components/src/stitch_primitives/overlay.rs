@@ -337,13 +337,21 @@ pub fn Drawer(
     children: Element,
     open: bool,
     ontoggle: EventHandler<bool>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let resolved_component_id = component_id.unwrap_or_else(|| "drawer".to_string());
     let panel_id = next_field_id("drawer-panel");
+    let variant = if disabled { "disabled" } else { "standard" };
     rsx! {
-        div { class: "stitch-drawer", "data-component-id": resolved_component_id, "data-component-type": "drawer", "data-component-variant": "standard", onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
-            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open { Some(panel_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{title}" }
+        div { class: "stitch-drawer", "data-component-id": resolved_component_id, "data-component-type": "drawer", "data-component-variant": variant, onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
+                if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); }
+            },
+            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open && !disabled { Some(panel_id.as_str()) } else { None }, disabled, onclick: move |_| { if disabled { return; } ontoggle.call(!open); }, "{title}" }
             if open { aside { class: "stitch-drawer-panel", id: panel_id.as_str(), role: "dialog", aria_modal: "true", aria_label: title, {children} } }
         }
     }
@@ -360,8 +368,10 @@ pub fn Modal(
     close_label: Option<String>,
     size: Option<String>,
     non_modal: Option<bool>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let close_label = close_label.unwrap_or_else(|| "关闭".to_string());
     let non_modal = non_modal.unwrap_or(false);
     let size = match size.as_deref() {
@@ -388,19 +398,32 @@ pub fn Modal(
     };
     let title_id = next_field_id("modal-title");
     let dialog_id = next_field_id("modal-dialog");
+    let variant = if disabled {
+        format!("{size}-disabled")
+    } else {
+        size.to_string()
+    };
     rsx! {
         div {
             class: "stitch-modal-wrap",
             "data-component-id": resolved_component_id,
             "data-component-type": "modal",
-            "data-component-variant": size,
-            onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { evt.prevent_default(); ontoggle.call(false); } },
-            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open { Some(dialog_id.as_str()) } else { None }, onclick: move |_| ontoggle.call(!open), "{title}" }
+            "data-component-variant": variant,
+            onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
+                if evt.key() == dioxus::html::Key::Escape {
+                    evt.prevent_default();
+                    ontoggle.call(false);
+                }
+            },
+            button { r#type: "button", aria_expanded: open.to_string(), aria_haspopup: "dialog", aria_controls: if open && !disabled { Some(dialog_id.as_str()) } else { None }, disabled, onclick: move |_| { if disabled { return; } ontoggle.call(!open); }, "{title}" }
             if open {
                 div { class: dialog_class, id: dialog_id.as_str(), role: "dialog", aria_modal: if non_modal { "false" } else { "true" }, aria_label: title.as_str(), aria_labelledby: title_id.as_str(), style: format!("max-width:{max_width};width:min({max_width}, calc(100vw - 32px));"),
                     div { class: "modal-head", style: "display:flex;align-items:center;justify-content:space-between;gap:8px;",
                         h3 { class: "m-0", id: title_id.as_str(), "{title}" }
-                        button { class: "btn-ghost", r#type: "button", aria_label: "关闭弹窗", onclick: move |_| ontoggle.call(false), "{close_label}" }
+                        button { class: "btn-ghost", r#type: "button", aria_label: "关闭弹窗", disabled, onclick: move |_| { if disabled { return; } ontoggle.call(false); }, "{close_label}" }
                     }
                     div { class: "modal-body", {children} }
                     if let Some(actions) = actions {
@@ -440,8 +463,10 @@ pub fn Toast(
     variant: Option<String>,
     actions: Option<Element>,
     onclose: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let variant = variant.unwrap_or_else(|| "default".to_string());
     let variant = match variant.as_str() {
         "success" => "success",
@@ -457,11 +482,16 @@ pub fn Toast(
         _ => "info",
     };
     let resolved_component_id = component_id.unwrap_or_else(|| format!("toast-{variant}"));
-    rsx! { div { class: format!("stitch-toast toast-{variant}"), role: if variant == "error" { "alert" } else { "status" }, "data-component-id": resolved_component_id, "data-component-type": "toast", "data-component-variant": variant,
+    let variant_attr = if disabled {
+        format!("{variant}-disabled")
+    } else {
+        variant.to_string()
+    };
+    rsx! { div { class: format!("stitch-toast toast-{variant}"), role: if variant == "error" { "alert" } else { "status" }, "data-component-id": resolved_component_id, "data-component-type": "toast", "data-component-variant": variant_attr,
         {Icon(icon, "material-symbols-outlined")}
         div { class: "toast-body", if let Some(title) = title { strong { "{title}" } } p { class: "m-0", "{message}" } }
         if let Some(actions) = actions { div { class: "toast-actions", {actions} } }
-        if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭通知", onclick: move |evt| onclose.call(evt), "×" } }
+        if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭通知", disabled, onclick: move |evt| { if disabled { return; } onclose.call(evt); }, "×" } }
     } }
 }
 
@@ -473,8 +503,10 @@ pub fn Alert(
     variant: Option<String>,
     actions: Option<Element>,
     onclose: Option<EventHandler<MouseEvent>>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let variant = variant.unwrap_or_else(|| "info".to_string());
     let variant = match variant.as_str() {
         "success" => "success",
@@ -497,10 +529,15 @@ pub fn Alert(
         "error" => "bg-light-error-container text-light-on-error-container border-light-error",
         _ => "bg-light-surface-container-low text-light-on-surface border-light-outline-variant",
     };
-    rsx! { div { class: format!("stitch-alert flex items-center justify-between gap-gutter-md border rounded-md px-gutter-md py-gutter-sm {tone_class}"), role: "alert", "data-component-id": resolved_component_id, "data-component-type": "alert", "data-component-variant": variant,
+    let variant_attr = if disabled {
+        format!("{variant}-disabled")
+    } else {
+        variant.to_string()
+    };
+    rsx! { div { class: format!("stitch-alert flex items-center justify-between gap-gutter-md border rounded-md px-gutter-md py-gutter-sm {tone_class}"), role: "alert", "data-component-id": resolved_component_id, "data-component-type": "alert", "data-component-variant": variant_attr,
         div { class: "flex items-center gap-gutter-sm min-w-0", {Icon(icon, "material-symbols-outlined text-title-md shrink-0")} div { class: "min-w-0", if let Some(title) = title { strong { "{title}" } } p { class: "m-0 font-body text-body-md", "{message}" } } }
         if let Some(actions) = actions { div { class: "flex items-center gap-gutter-xs shrink-0", {actions} } }
-        if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭提示", onclick: move |evt| onclose.call(evt), "×" } }
+        if let Some(onclose) = onclose { button { class: "btn-ghost", r#type: "button", aria_label: "关闭提示", disabled, onclick: move |evt| { if disabled { return; } onclose.call(evt); }, "×" } }
     } }
 }
 
@@ -623,11 +660,13 @@ pub fn ConfirmDialog(
     destructive: Option<bool>,
     ontoggle: EventHandler<bool>,
     onconfirm: EventHandler<MouseEvent>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
     if !open {
         return rsx! {};
     }
+    let disabled = disabled.unwrap_or(false);
     let cancel_label = cancel_label.unwrap_or_else(|| "取消".to_string());
     let destructive = destructive.unwrap_or(false);
     let confirm_class = if destructive {
@@ -643,6 +682,13 @@ pub fn ConfirmDialog(
         }
     });
     let title_id = next_field_id("confirm-dialog-title");
+    let variant = if disabled {
+        "disabled"
+    } else if destructive {
+        "destructive"
+    } else {
+        "default"
+    };
     rsx! {
         div {
             class: "stitch-confirm-dialog bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md shadow-sm max-w-md w-full",
@@ -652,8 +698,13 @@ pub fn ConfirmDialog(
             aria_labelledby: title_id.as_str(),
             "data-component-id": resolved_component_id,
             "data-component-type": "confirm-dialog",
-            "data-component-variant": if destructive { "destructive" } else { "default" },
-            onkeydown: move |evt| { if evt.key() == dioxus::html::Key::Escape { ontoggle.call(false); } },
+            "data-component-variant": variant,
+            onkeydown: move |evt| {
+                if disabled {
+                    return;
+                }
+                if evt.key() == dioxus::html::Key::Escape { ontoggle.call(false); }
+            },
             div { class: "flex items-start gap-gutter-sm",
                 div { class: "w-10 h-10 rounded-lg bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0", aria_hidden: "true",
                     {Icon("warning", "material-symbols-outlined text-title-lg")}
@@ -664,8 +715,8 @@ pub fn ConfirmDialog(
                 }
             }
             div { class: "flex items-center justify-end gap-gutter-xs flex-wrap",
-                button { class: "px-gutter-md py-2 rounded-lg border border-light-outline-variant text-light-on-surface font-label text-label-md", r#type: "button", onclick: move |_| ontoggle.call(false), "{cancel_label}" }
-                button { class: confirm_class, r#type: "button", onclick: move |evt| { onconfirm.call(evt); ontoggle.call(false); }, "{confirm_label}" }
+                button { class: "px-gutter-md py-2 rounded-lg border border-light-outline-variant text-light-on-surface font-label text-label-md", r#type: "button", disabled, onclick: move |_| { if disabled { return; } ontoggle.call(false); }, "{cancel_label}" }
+                button { class: confirm_class, r#type: "button", disabled, onclick: move |evt| { if disabled { return; } onconfirm.call(evt); ontoggle.call(false); }, "{confirm_label}" }
             }
         }
     }
