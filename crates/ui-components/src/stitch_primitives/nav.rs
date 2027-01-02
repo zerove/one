@@ -456,8 +456,10 @@ pub fn Carousel(
     active: usize,
     onchange: EventHandler<usize>,
     aria_label: Option<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let len = items.len();
     let aria_label = aria_label.unwrap_or_else(|| "轮播".to_string());
     if len == 0 {
@@ -468,15 +470,16 @@ pub fn Carousel(
     let previous_index = wrapping_index(current_index, len, -1);
     let next_index = wrapping_index(current_index, len, 1);
     let current = items[current_index].as_str();
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        section { class: "stitch-carousel", role: "region", aria_label, aria_roledescription: "carousel", "data-component-id": resolved_component_id, "data-component-type": "carousel", "data-component-variant": "default",
-            button { class: "carousel-control", r#type: "button", aria_label: "上一项", onclick: move |_| onchange.call(previous_index), "‹" }
+        section { class: "stitch-carousel", role: "region", aria_label, aria_roledescription: "carousel", "data-component-id": resolved_component_id, "data-component-type": "carousel", "data-component-variant": variant,
+            button { class: "carousel-control", r#type: "button", aria_label: "上一项", disabled, onclick: move |_| { if disabled { return; } onchange.call(previous_index); }, "‹" }
             div { class: "carousel-stage", aria_live: "polite", "{current}" }
-            button { class: "carousel-control", r#type: "button", aria_label: "下一项", onclick: move |_| onchange.call(next_index), "›" }
+            button { class: "carousel-control", r#type: "button", aria_label: "下一项", disabled, onclick: move |_| { if disabled { return; } onchange.call(next_index); }, "›" }
             div { class: "carousel-indicators", role: "tablist", aria_label: "轮播指示器",
                 {(0..len).map(|index| {
                     let selected = index == current_index;
-                    rsx! { button { class: if selected { "selected" } else { "" }, r#type: "button", role: "tab", aria_selected: selected.to_string(), aria_label: format!("第 {} 项", index + 1), onclick: move |_| onchange.call(index) } }
+                    rsx! { button { class: if selected { "selected" } else { "" }, r#type: "button", role: "tab", aria_selected: selected.to_string(), aria_label: format!("第 {} 项", index + 1), disabled, onclick: move |_| { if disabled { return; } onchange.call(index); } } }
                 })}
             }
         }
@@ -498,12 +501,29 @@ pub fn FloatingActionButton(
     label: String,
     icon: Option<String>,
     onclick: EventHandler<MouseEvent>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let icon = icon.unwrap_or_else(|| "add".to_string());
     let resolved_component_id = component_id.unwrap_or_else(|| "fab-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        button { class: "stitch-floating-action-button", r#type: "button", aria_label: label.as_str(), title: label.as_str(), onclick: move |evt| onclick.call(evt), "data-component-id": resolved_component_id, "data-component-type": "floating-action-button", "data-component-variant": "default",
+        button {
+            class: "stitch-floating-action-button",
+            r#type: "button",
+            aria_label: label.as_str(),
+            title: label.as_str(),
+            disabled,
+            onclick: move |evt| {
+                if disabled {
+                    return;
+                }
+                onclick.call(evt);
+            },
+            "data-component-id": resolved_component_id,
+            "data-component-type": "floating-action-button",
+            "data-component-variant": variant,
             {Icon(&icon, "material-symbols-outlined")}
         }
     }
@@ -515,16 +535,33 @@ pub fn FloatingToolbar(
     items: Vec<String>,
     title: Option<String>,
     onchoose: EventHandler<String>,
+    disabled: Option<bool>,
     component_id: Option<String>,
 ) -> Element {
+    let disabled = disabled.unwrap_or(false);
     let title = title.unwrap_or_else(|| "浮动工具栏".to_string());
     let resolved_component_id =
         component_id.unwrap_or_else(|| "floating-toolbar-default".to_string());
+    let variant = if disabled { "disabled" } else { "default" };
     rsx! {
-        div { class: "stitch-floating-toolbar", role: "toolbar", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "floating-toolbar", "data-component-variant": "default",
+        div { class: "stitch-floating-toolbar", role: "toolbar", aria_label: title, "data-component-id": resolved_component_id, "data-component-type": "floating-toolbar", "data-component-variant": variant,
             {items.iter().map(|item| {
                 let value = shared_str(item);
-                rsx! { button { r#type: "button", aria_label: item.as_str(), title: item.as_str(), onclick: move |_| onchoose.call(value.to_string()), "{item}" } }
+                rsx! {
+                    button {
+                        r#type: "button",
+                        aria_label: item.as_str(),
+                        title: item.as_str(),
+                        disabled,
+                        onclick: move |_| {
+                            if disabled {
+                                return;
+                            }
+                            onchoose.call(value.to_string());
+                        },
+                        "{item}"
+                    }
+                }
             })}
         }
     }
